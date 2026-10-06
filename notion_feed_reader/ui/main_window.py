@@ -1,0 +1,601 @@
+"""Main application window."""
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Optional
+
+from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QUrl
+from PyQt6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
+from PyQt6.QtWidgets import (
+    QAbstractItemView, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSplitter, QTableView,
+    QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+)
+
+from notion_feed_reader import APP_NAME, __version__, auth
+from notion_feed_reader.export import safe_filename, write_per_entry, write_single
+from notion_feed_reader.export.html import PREVIEW_CSS, entry_to_html_fragment
+from notion_feed_reader.models import Entry, Feed, TreeNode
+from notion_feed_reader.notion import AuthError
+from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
+from notion_feed_reader.ui.export_dialog import ExportDialog, ExportOptions
+from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
+from notion_feed_reader.ui.workers import Task, TaskRunner
+
+NODE_ROLE = Qt.ItemDataRole.UserRole
+PLACEHOLDER = "__placeholder__"
+MAX_RECENT = 10
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle(f"{APP_NAME} {__version__}")
+        self.resize(1400, 860)
+        self.settings = QSettings()
+        self.runner = TaskRunner(self)
+        self.source = None
+        self.creds: Optional[auth.Credentials] = None
+        self.feed: Optional[Feed] = None
+        self.loading_bodies: set[str] = set()
+        self.export_options = self._load_export_options()
+
+        self._build_actions()
+        self._build_workspace_dock()
+        self._build_central()
+        self.user_label = QLabel("Not signed in")
+        self.statusBar().addPermanentWidget(self.user_label)
+        self._set_signed_in(False)
+
+        geometry = self.settings.value("geometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+
+    # ------------------------------------------------------------------ build
+    def _build_actions(self) -> None:
+        tb = self.addToolBar("Main")
+        tb.setObjectName("main_toolbar")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(16, 16))
+        self.act_login = QAction("Sign inâ€¦", self, triggered=self.sign_in)
+        self.act_logout = QAction("Sign out", self, triggered=self.sign_out)
+        self.act_refresh = QAction("Refresh workspaces", self, triggered=self.refresh_workspaces,
+                                   shortcut=QKeySequence("F5"))
+        self.act_reload = QAction("Reload feed", self, triggered=self.reload_feed,
+                                  shortcut=QKeySequence("Ctrl+R"))
+        self.act_export = QAction("Exportâ€¦", self, triggered=self.export, shortcut=QKeySequence("Ctrl+E"))
+        for a in (self.act_login, self.act_logout, None, self.act_refresh, self.act_reload, None, self.act_export):
+            tb.addSeparator() if a is None else tb.addAction(a)
+
+        file_menu = self.menuBar().addMenu("&File")
+        file_menu.addActions([self.act_login, self.act_logout])
+        file_menu.addSeparator()
+        file_menu.addAction(self.act_export)
+        file_menu.addSeparator()
+        file_menu.addAction(QAction("E&xit", self, triggered=self.close, shortcut=QKeySequence("Ctrl+Q")))
+        view_menu = self.menuBar().addMenu("&View")
+        view_menu.addActions([self.act_refresh, self.act_reload])
+        help_menu = self.menuBar().addMenu("&Help")
+        help_menu.addAction(QAction("About", self, triggered=self._about))
+
+    def _build_workspace_dock(self) -> None:
+        dock = QDockWidget("Workspaces", self)
+        dock.setObjectName("workspaces_dock")
+        dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
+        w = QWidget()
+
+        self.url_edit = QLineEdit()
+        self.url_edit.setPlaceholderText("Paste a Notion page or database linkâ€¦")
+        self.url_edit.returnPressed.connect(self.load_from_url)
+        load_btn = QPushButton("Load")
+        load_btn.clicked.connect(self.load_from_url)
+        self.recent_btn = QToolButton()
+        self.recent_btn.setText("Recent")
+        self.recent_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.recent_menu = QMenu(self)
+        self.recent_btn.setMenu(self.recent_menu)
+        self._rebuild_recent_menu()
+
+        row = QHBoxLayout()
+        row.addWidget(self.url_edit, 1)
+        row.addWidget(load_btn)
+        row.addWidget(self.recent_btn)
+
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.itemExpanded.connect(self._on_tree_expanded)
+        self.tree.itemDoubleClicked.connect(self._on_tree_activated)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._tree_menu)
+
+        hint = QLabel("<small>Expand a workspace and double-click the release notes page or database. "
+                      "Guest workspaces only show the pages shared with you.</small>")
+        hint.setWordWrap(True)
+
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.addLayout(row)
+        layout.addWidget(self.tree, 1)
+        layout.addWidget(hint)
+        dock.setWidget(w)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
+        self.resizeDocks([dock], [360], Qt.Orientation.Horizontal)
+
+    def _build_central(self) -> None:
+        self.feed_title = QLabel("<h2>No feed loaded</h2>")
+        self.feed_title.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.feed_title.setOpenExternalLinks(True)
+
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setPlaceholderText("Filter by any column (version, date, titleâ€¦)")
+        self.filter_edit.setClearButtonEnabled(True)
+        check_all = QPushButton("Tick shown")
+        check_all.clicked.connect(lambda: self.model.set_checked(self.proxy.visible_entries(), True))
+        check_none = QPushButton("Untick all")
+        check_none.clicked.connect(lambda: self.model.set_checked(self.model.entries, False))
+        self.count_label = QLabel("")
+
+        bar = QHBoxLayout()
+        bar.addWidget(self.filter_edit, 1)
+        bar.addWidget(check_all)
+        bar.addWidget(check_none)
+        bar.addWidget(self.count_label)
+
+        self.model = EntriesModel(self)
+        self.proxy = EntriesProxy(self)
+        self.proxy.setSourceModel(self.model)
+        self.filter_edit.textChanged.connect(self._on_filter)
+        self.model.dataChanged.connect(lambda *_: self._update_counts())
+
+        self.table = QTableView()
+        self.table.setModel(self.proxy)
+        self.table.setSortingEnabled(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(False)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.selectionModel().selectionChanged.connect(self._on_selection)
+        self.table.doubleClicked.connect(self._open_selected_in_notion)
+
+        self.preview = QTextBrowser()
+        self.preview.setOpenExternalLinks(True)
+        self.preview.document().setDefaultStyleSheet(PREVIEW_CSS)
+        self.preview.setHtml("<p style='color:#888'>Select a release note to preview it.</p>")
+
+        top = QWidget()
+        tl = QVBoxLayout(top)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.addWidget(self.feed_title)
+        tl.addLayout(bar)
+        tl.addWidget(self.table, 1)
+
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.addWidget(top)
+        splitter.addWidget(self.preview)
+        splitter.setSizes([420, 420])
+
+        central = QWidget()
+        cl = QVBoxLayout(central)
+        cl.setContentsMargins(8, 0, 8, 0)
+        cl.addWidget(splitter)
+        self.setCentralWidget(central)
+
+    # --------------------------------------------------------------- session
+    def start(self) -> None:
+        """Called once the window is shown: reuse a saved session or ask to sign in."""
+        creds = auth.load()
+        if creds:
+            self._connect(creds, remember=False)
+        else:
+            self.sign_in()
+
+    def sign_in(self) -> None:
+        dialog = LoginDialog(self)
+        try:
+            if dialog.exec() != LoginDialog.DialogCode.Accepted or not dialog.credentials:
+                return
+            if dialog.remember_me:
+                if not auth.save(dialog.credentials):
+                    self.statusBar().showMessage("Could not store credentials in the credential manager.", 8000)
+            else:
+                auth.clear()
+            self._activate(dialog.credentials, dialog.display_name, load_last=not dialog.source_url)
+            if dialog.source_url:
+                self.url_edit.setText(dialog.source_url)
+                self.load_from_url()
+        finally:
+            dialog.deleteLater()
+
+    def _connect(self, creds: auth.Credentials, remember: bool) -> None:
+        self.statusBar().showMessage("Connecting to Notionâ€¦")
+        source = auth.make_source(creds)
+
+        def ok(name: str) -> None:
+            if remember:
+                auth.save(creds)
+            self._activate(creds, name, source)
+
+        def fail(exc: Exception) -> None:
+            self.statusBar().clearMessage()
+            if isinstance(exc, AuthError):
+                auth.clear()
+                QMessageBox.information(self, "Sign in again", f"{exc}")
+                self.sign_in()
+            else:
+                QMessageBox.warning(self, "Could not reach Notion", str(exc))
+                self._set_signed_in(False)
+
+        self.runner.run(source.whoami, on_done=ok, on_failed=fail, lock=None)
+
+    def _activate(self, creds: auth.Credentials, name: str, source=None, load_last: bool = True) -> None:
+        self.creds = creds
+        self.source = source or auth.make_source(creds)
+        mode = "session" if creds.mode == auth.MODE_SESSION else "integration"
+        self.user_label.setText(f"Signed in as {name} ({mode})")
+        self._set_signed_in(True)
+        self.statusBar().showMessage("Signed in.", 4000)
+        self.refresh_workspaces()
+        last = self.settings.value("last_source", "")
+        if load_last and last and not self.feed:
+            self.url_edit.setText(last)
+            self.load_from_url()
+
+    def sign_out(self) -> None:
+        if QMessageBox.question(self, "Sign out", "Sign out and forget the saved Notion session?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        auth.clear()
+        clear_browser_session()
+        self.source = None
+        self.creds = None
+        self.feed = None
+        self.model.set_feed(None)
+        self.tree.clear()
+        self.feed_title.setText("<h2>No feed loaded</h2>")
+        self.preview.clear()
+        self.user_label.setText("Not signed in")
+        self._set_signed_in(False)
+
+    def _set_signed_in(self, on: bool) -> None:
+        self.act_login.setEnabled(not on)
+        self.act_logout.setEnabled(on)
+        self.act_refresh.setEnabled(on)
+        self.act_reload.setEnabled(on)
+        self.act_export.setEnabled(on)
+
+    def _on_error(self, what: str):
+        def handler(exc: Exception) -> None:
+            self.statusBar().clearMessage()
+            if isinstance(exc, AuthError):
+                QMessageBox.information(self, "Session expired", f"{exc}")
+                auth.clear()
+                self._set_signed_in(False)
+                self.sign_in()
+                return
+            box = QMessageBox(QMessageBox.Icon.Warning, what, str(exc), parent=self)
+            details = getattr(exc, "traceback_text", "")
+            if details:
+                box.setDetailedText(details)
+            box.exec()
+        return handler
+
+    # ------------------------------------------------------------- workspaces
+    def refresh_workspaces(self) -> None:
+        if not self.source:
+            return
+        self.tree.clear()
+        loading = QTreeWidgetItem(["Loading workspacesâ€¦"])
+        self.tree.addTopLevelItem(loading)
+
+        def ok(nodes: list[TreeNode]) -> None:
+            self.tree.clear()
+            for node in nodes:
+                self.tree.addTopLevelItem(self._tree_item(node))
+            if len(nodes) == 1:
+                self.tree.topLevelItem(0).setExpanded(True)
+            if not nodes:
+                self.tree.addTopLevelItem(QTreeWidgetItem(["No workspaces found â€” paste a page link above."]))
+
+        def fail(exc: Exception) -> None:
+            self.tree.clear()
+            self.tree.addTopLevelItem(QTreeWidgetItem(["Could not list workspaces â€” paste a page link above."]))
+            self._on_error("Could not list workspaces")(exc)
+
+        self.runner.run(self.source.list_workspaces, on_done=ok, on_failed=fail)
+
+    def _tree_item(self, node: TreeNode) -> QTreeWidgetItem:
+        icon = node.icon or {"workspace": "ðŸ¢", "teamspace": "ðŸ‘¥", "page": "ðŸ“„", "database": "ðŸ—ƒï¸"}.get(node.kind, "")
+        label = f"{icon} {node.title}".strip()
+        if node.is_guest:
+            label += "  (guest)"
+        item = QTreeWidgetItem([label])
+        item.setData(0, NODE_ROLE, node)
+        item.setToolTip(0, f"{node.kind}: {node.title}")
+        if node.has_children:
+            placeholder = QTreeWidgetItem(["Loadingâ€¦"])
+            placeholder.setData(0, NODE_ROLE, PLACEHOLDER)
+            item.addChild(placeholder)
+        return item
+
+    def _on_tree_expanded(self, item: QTreeWidgetItem) -> None:
+        if item.childCount() != 1 or item.child(0).data(0, NODE_ROLE) != PLACEHOLDER:
+            return
+        node: TreeNode = item.data(0, NODE_ROLE)
+        item.child(0).setData(0, NODE_ROLE, "__loading__")
+
+        def ok(children: list[TreeNode]) -> None:
+            item.takeChildren()
+            for child in children:
+                item.addChild(self._tree_item(child))
+            if not children:
+                empty = QTreeWidgetItem(["(no sub-pages)"])
+                empty.setDisabled(True)
+                item.addChild(empty)
+
+        def fail(exc: Exception) -> None:
+            item.takeChildren()
+            err = QTreeWidgetItem([f"(could not load: {exc})"])
+            err.setDisabled(True)
+            item.addChild(err)
+
+        self.runner.run(self.source.list_children, node, on_done=ok, on_failed=fail)
+
+    def _on_tree_activated(self, item: QTreeWidgetItem) -> None:
+        node = item.data(0, NODE_ROLE)
+        if isinstance(node, TreeNode) and node.kind in ("page", "database"):
+            self.load_feed(node.id)
+
+    def _tree_menu(self, pos) -> None:
+        item = self.tree.itemAt(pos)
+        node = item.data(0, NODE_ROLE) if item else None
+        if not isinstance(node, TreeNode) or node.kind not in ("page", "database"):
+            return
+        menu = QMenu(self)
+        menu.addAction("Load release notes from here", lambda: self.load_feed(node.id))
+        menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(page_url(node.id))))
+        menu.addAction("Copy link", lambda: QGuiApplication.clipboard().setText(page_url(node.id)))
+        menu.exec(self.tree.viewport().mapToGlobal(pos))
+
+    # ------------------------------------------------------------------ feeds
+    def load_from_url(self) -> None:
+        text = self.url_edit.text().strip()
+        target = extract_id(text)
+        if not target:
+            QMessageBox.information(self, "Not a Notion link",
+                                    "Paste a link to a Notion page or database (or its 32-character id).")
+            return
+        self.load_feed(target)
+
+    def reload_feed(self) -> None:
+        if self.feed:
+            self.load_feed(self.feed.id)
+
+    def load_feed(self, target_id: str) -> None:
+        if not self.source:
+            self.sign_in()
+            return
+        self.statusBar().showMessage("Loading release notesâ€¦")
+        self.feed_title.setText("<h2>Loadingâ€¦</h2>")
+
+        def ok(feed: Feed) -> None:
+            self.feed = feed
+            self.loading_bodies.clear()
+            self.model.set_feed(feed)
+            self.table.sortByColumn(self.model.default_sort_column(), Qt.SortOrder.DescendingOrder)
+            self.table.resizeColumnsToContents()
+            for col in range(self.model.columnCount()):
+                if self.table.columnWidth(col) > 360:
+                    self.table.setColumnWidth(col, 360)
+            self.feed_title.setText(f'<h2>{_esc(feed.title)} <a href="{feed.url}" style="font-size:small">'
+                                    f"open in Notion</a></h2>")
+            self.preview.setHtml("<p style='color:#888'>Select a release note to preview it.</p>")
+            self._update_counts()
+            self.statusBar().showMessage(f"Loaded {len(feed.entries)} release note(s).", 5000)
+            self.settings.setValue("last_source", feed.url)
+            self._remember_recent(feed.title, feed.url)
+            if self.proxy.rowCount():
+                self.table.selectRow(0)
+
+        def fail(exc: Exception) -> None:
+            self.feed_title.setText("<h2>No feed loaded</h2>" if not self.feed else
+                                    f"<h2>{_esc(self.feed.title)}</h2>")
+            self._on_error("Could not load release notes")(exc)
+
+        self.runner.run(self.source.load_feed, target_id, on_done=ok, on_failed=fail)
+
+    def _on_filter(self, text: str) -> None:
+        self.proxy.setFilterFixedString(text)
+        self._update_counts()
+
+    def _update_counts(self) -> None:
+        total = len(self.model.entries)
+        shown = self.proxy.rowCount()
+        ticked = len(self.model.checked)
+        self.count_label.setText(f"{shown} of {total} shown Â· {ticked} ticked")
+
+    def _current_entry(self) -> Optional[Entry]:
+        rows = self.table.selectionModel().selectedRows()
+        return self.proxy.data(rows[0], ENTRY_ROLE) if rows else None
+
+    def _on_selection(self, _selected: QItemSelection = None, _deselected: QItemSelection = None) -> None:
+        entry = self._current_entry()
+        if not entry:
+            return
+        self._show_entry(entry)
+        if not entry.body_loaded and entry.id not in self.loading_bodies:
+            self.loading_bodies.add(entry.id)
+
+            def ok(blocks, e=entry) -> None:
+                e.blocks = blocks
+                self.loading_bodies.discard(e.id)
+                if self._current_entry() is e:
+                    self._show_entry(e)
+
+            def fail(exc: Exception, e=entry) -> None:
+                self.loading_bodies.discard(e.id)
+                if isinstance(exc, AuthError):
+                    self._on_error("Could not load page")(exc)
+                elif self._current_entry() is e:
+                    self.preview.setHtml(f"<p style='color:#b00'>Could not load this page: {_esc(str(exc))}</p>")
+
+            self.runner.run(self.source.load_body, entry, on_done=ok, on_failed=fail)
+
+    def _show_entry(self, entry: Entry) -> None:
+        order = self.feed.property_names if self.feed else None
+        self.preview.setHtml(entry_to_html_fragment(entry, order))
+
+    def _open_selected_in_notion(self) -> None:
+        entry = self._current_entry()
+        if entry and entry.url:
+            QDesktopServices.openUrl(QUrl(entry.url))
+
+    # ----------------------------------------------------------------- export
+    def export(self) -> None:
+        if not self.feed or not self.model.entries:
+            QMessageBox.information(self, "Nothing to export", "Load a release notes page or database first.")
+            return
+        visible = self.proxy.visible_entries()
+        checked_visible = [e for e in visible if e.id in self.model.checked]
+        shown_ids = {e.id for e in visible}
+        checked_hidden = [e for e in self.model.entries if e.id in self.model.checked and e.id not in shown_ids]
+        checked = checked_visible + checked_hidden
+
+        dialog = ExportDialog(len(checked), len(visible), self.export_options, self)
+        if dialog.exec() != ExportDialog.DialogCode.Accepted:
+            return
+        opts = dialog.options()
+        self.export_options = opts
+        self.settings.setValue("export_options", json.dumps(asdict(opts)))
+        entries = checked if opts.checked_only else visible
+        if not entries:
+            QMessageBox.information(self, "Nothing to export", "No release notes match the selection.")
+            return
+
+        ext = ".md" if opts.fmt == "markdown" else ".html"
+        start_dir = self.settings.value("export_dir", str(Path.home() / "Documents"))
+        if opts.per_entry:
+            folder = QFileDialog.getExistingDirectory(self, "Choose a folder for the exported files", start_dir)
+            if not folder:
+                return
+            target = Path(folder) / safe_filename(self.feed.title)
+            self.settings.setValue("export_dir", folder)
+        else:
+            suggested = str(Path(start_dir) / (safe_filename(self.feed.title) + ext))
+            filt = "Markdown (*.md)" if opts.fmt == "markdown" else "HTML (*.html *.htm)"
+            path, _ = QFileDialog.getSaveFileName(self, "Export release notes", suggested, filt)
+            if not path:
+                return
+            target = Path(path)
+            self.settings.setValue("export_dir", str(target.parent))
+
+        feed = self.feed
+        source = self.source
+
+        def job(progress, cancelled):
+            todo = [e for e in entries if not e.body_loaded] if opts.include_body else []
+            for i, e in enumerate(todo, start=1):
+                if cancelled():
+                    return None
+                progress(i - 1, len(todo), f"Downloading â€œ{e.title}â€ ({i}/{len(todo)})â€¦")
+                e.blocks = source.load_body(e)
+            progress(len(todo), len(todo), "Writing filesâ€¦")
+            out = entries if opts.include_body else [replace(e, blocks=None) for e in entries]
+            if opts.per_entry:
+                return write_per_entry(target, opts.fmt, feed.title, out, opts.include_properties,
+                                       feed.property_names, feed.url)
+            return [write_single(target, opts.fmt, feed.title, out, opts.include_properties,
+                                 feed.property_names, feed.url)]
+
+        dlg = QProgressDialog("Preparing exportâ€¦", "Cancel", 0, 0, self)
+        dlg.setWindowTitle("Exporting")
+        dlg.setWindowModality(Qt.WindowModality.WindowModal)
+        dlg.setMinimumDuration(0)
+        task = Task(job, report_progress=True)
+        dlg.canceled.connect(task.cancel)
+
+        def on_progress(done: int, total: int, text: str) -> None:
+            dlg.setMaximum(max(total, 1))
+            dlg.setValue(done)
+            dlg.setLabelText(text)
+
+        def ok(paths) -> None:
+            dlg.reset()
+            dlg.deleteLater()
+            if paths is None:
+                self.statusBar().showMessage("Export cancelled.", 5000)
+                return
+            first = paths[0]
+            self.statusBar().showMessage(f"Exported {len(entries)} release note(s) to {first}", 10000)
+            box = QMessageBox(QMessageBox.Icon.Information, "Export complete",
+                              f"Exported {len(entries)} release note(s).\n\n{first}", parent=self)
+            open_btn = box.addButton("Open", QMessageBox.ButtonRole.AcceptRole)
+            folder_btn = box.addButton("Show folder", QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.StandardButton.Close)
+            box.exec()
+            if box.clickedButton() is open_btn:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(first)))
+            elif box.clickedButton() is folder_btn:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(first.parent)))
+            if self._current_entry():
+                self._show_entry(self._current_entry())
+
+        def fail(exc: Exception) -> None:
+            dlg.reset()
+            dlg.deleteLater()
+            self._on_error("Export failed")(exc)
+
+        self.runner.start(task, ok, fail, on_progress)
+
+    # --------------------------------------------------------------- settings
+    def _load_export_options(self) -> ExportOptions:
+        try:
+            return ExportOptions(**json.loads(self.settings.value("export_options", "{}")))
+        except (TypeError, ValueError):
+            return ExportOptions()
+
+    def _recent(self) -> list[dict]:
+        try:
+            items = json.loads(self.settings.value("recent_sources", "[]"))
+            return [i for i in items if isinstance(i, dict) and i.get("url")]
+        except ValueError:
+            return []
+
+    def _remember_recent(self, title: str, url: str) -> None:
+        items = [i for i in self._recent() if i["url"] != url]
+        items.insert(0, {"title": title, "url": url})
+        self.settings.setValue("recent_sources", json.dumps(items[:MAX_RECENT]))
+        self._rebuild_recent_menu()
+
+    def _rebuild_recent_menu(self) -> None:
+        self.recent_menu.clear()
+        items = self._recent()
+        if not items:
+            a = self.recent_menu.addAction("(nothing yet)")
+            a.setEnabled(False)
+            return
+        for item in items:
+            self.recent_menu.addAction(item["title"] or item["url"],
+                                       lambda u=item["url"]: (self.url_edit.setText(u), self.load_from_url()))
+
+    def _about(self) -> None:
+        QMessageBox.about(
+            self, "About",
+            f"<b>{APP_NAME}</b> {__version__}<br><br>Reads the Digital Warrants release notes that Altodata "
+            "maintains in Notion and exports them as Markdown or HTML.<br><br>"
+            f"Settings: {_esc(self.settings.fileName())}<br>Python {_esc(sys.version.split()[0])}",
+        )
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.settings.setValue("geometry", self.saveGeometry())
+        super().closeEvent(event)
+
+
+def _esc(text: str) -> str:
+    import html
+    return html.escape(text)
