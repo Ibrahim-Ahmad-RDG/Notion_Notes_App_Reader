@@ -200,6 +200,8 @@ class OfficialNotionClient:
         for name, prop in (page.get("properties") or {}).items():
             if prop.get("type") != "title":
                 entry.properties[name] = self.property_value(prop)
+                if prop.get("type") == "rich_text" and prop.get("rich_text"):
+                    entry.rich_properties[name] = self.rich_text(prop.get("rich_text"))
         return entry
 
     def _page_title(self, page: dict) -> str:

@@ -64,6 +64,8 @@ class Entry:
     properties: dict[str, str] = field(default_factory=dict)
     # Property name -> Notion property type (date, select, ...).
     property_types: dict[str, str] = field(default_factory=dict)
+    # Text properties (e.g. "Description") with their formatting kept, for rich display.
+    rich_properties: dict[str, list[RichText]] = field(default_factory=dict)
     created_time: Optional[datetime] = None
     last_edited_time: Optional[datetime] = None
     blocks: Optional[list[Block]] = None  # None = body not fetched yet

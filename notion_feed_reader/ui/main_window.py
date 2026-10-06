@@ -173,6 +173,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.count_label)
 
         self.model = EntriesModel(self)
+        self.model.interpret_markdown = self.act_markdown.isChecked()
         self.proxy = EntriesProxy(self)
         self.proxy.setSourceModel(self.model)
         self.filter_edit.textChanged.connect(self._on_filter)
@@ -505,7 +506,7 @@ class MainWindow(QMainWindow):
     def _show_entry(self, entry: Entry) -> None:
         order = self.feed.property_names if self.feed else None
         shown = display_entry(entry, self.act_markdown.isChecked())
-        self.preview.setHtml(entry_to_html_fragment(shown, order))
+        self.preview.setHtml(entry_to_html_fragment(shown, order, self.act_markdown.isChecked()))
 
     # ----------------------------------------------------------------- hover
     def _hover_key(self, view, index):
@@ -529,7 +530,8 @@ class MainWindow(QMainWindow):
                 return ""
             self._ensure_body(entry)
             shown = display_entry(entry, self.act_markdown.isChecked(), HOVER_MAX_BLOCKS)
-            return entry_to_html_fragment(shown, self.feed.property_names if self.feed else None)
+            return entry_to_html_fragment(shown, self.feed.property_names if self.feed else None,
+                                          self.act_markdown.isChecked())
 
         node = self.hover_nodes.get(ident)
         if not node:
@@ -546,7 +548,8 @@ class MainWindow(QMainWindow):
             self._load_page_preview(node)
         page = Entry(id=node.id, title=node.title, url=page_url(node.id), blocks=self.page_previews.get(node.id))
         hint = "<p style='color:#888'><i>Double-click to load this page as a feed.</i></p>"
-        return entry_to_html_fragment(display_entry(page, self.act_markdown.isChecked(), HOVER_MAX_BLOCKS)) + hint
+        md = self.act_markdown.isChecked()
+        return entry_to_html_fragment(display_entry(page, md, HOVER_MAX_BLOCKS), None, md) + hint
 
     def _load_page_preview(self, node: TreeNode) -> None:
         if not self.source or node.id in self.loading_bodies:
@@ -569,6 +572,14 @@ class MainWindow(QMainWindow):
 
     def _on_markdown_toggled(self, on: bool) -> None:
         self.settings.setValue("interpret_markdown", on)
+        if hasattr(self, "model"):
+            selected = self._current_entry()
+            self.model.set_interpret_markdown(on)
+            if selected:
+                rows = [r for r in range(self.proxy.rowCount())
+                        if self.proxy.data(self.proxy.index(r, 0), ENTRY_ROLE) is selected]
+                if rows:
+                    self.table.selectRow(rows[0])
         entry = self._current_entry()
         if entry:
             self._show_entry(entry)

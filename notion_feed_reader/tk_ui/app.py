@@ -72,6 +72,7 @@ class App:
 
         self.hover = HoverController(root, self._hover_content)
         self.hover.enabled = self.hover_var.get()
+        self.hover.popup.interpret_markdown = self.markdown_var.get()
         self.hover.watch(self.table, self._table_hover_key)
         self.hover.watch(self.ws_tree, self._tree_hover_key)
 
@@ -486,7 +487,8 @@ class App:
         self.table.column("tick", width=34, minwidth=34, stretch=False, anchor="center")
         for i, name in enumerate(names):
             self.table.heading(f"c{i}", text=name, anchor="w", command=lambda c=i: self._sort_by(c))
-            texts = [feed_view.cell_text(self.feed, e, i) for e in self.feed.entries[:200]] if self.feed else []
+            md = self.markdown_var.get()
+            texts = [feed_view.cell_display(self.feed, e, i, md) for e in self.feed.entries[:200]] if self.feed else []
             longest = max([len(name)] + [len(t) for t in texts])
             self.table.column(f"c{i}", width=min(360, max(70, longest * 7 + 16)),
                               stretch=i == len(names) - 1, anchor="w")
@@ -505,13 +507,14 @@ class App:
         selected = self.table.selection()
         query = _real_text(self.filter_var)
         filters = self.filter_panel.filters()
+        md = self.markdown_var.get()
         self.shown = sorted((e for e in feed.entries if feed_view.passes(feed, e, query, filters)),
-                            key=lambda e: feed_view.sort_key(feed, e, self.sort_column), reverse=self.sort_desc)
+                            key=lambda e: feed_view.sort_key(feed, e, self.sort_column, md), reverse=self.sort_desc)
         self.table.delete(*self.table.get_children())
         cols = feed_view.columns(feed)
         for row, e in enumerate(self.shown):
             values = [TICK_ON if e.id in self.checked else TICK_OFF]
-            values += [feed_view.cell_text(feed, e, c) for c in range(len(cols))]
+            values += [feed_view.cell_display(feed, e, c, md) for c in range(len(cols))]
             self.table.insert("", "end", iid=e.id, values=values, tags=("odd",) if row % 2 else ())
         for i, name in enumerate(cols):
             arrow = (" ▼" if self.sort_desc else " ▲") if i == self.sort_column else ""
@@ -619,7 +622,7 @@ class App:
 
     def _show_entry(self, entry: Entry) -> None:
         shown = display_entry(entry, self.markdown_var.get())
-        self.renderer.render(shown, self.feed.property_names if self.feed else None)
+        self.renderer.render(shown, self.feed.property_names if self.feed else None, self.markdown_var.get())
 
     # ----------------------------------------------------------------- hover
     def _table_hover_key(self, event):
@@ -678,6 +681,8 @@ class App:
 
     def _on_markdown_toggled(self) -> None:
         self.settings.set("interpret_markdown", self.markdown_var.get())
+        self.hover.popup.interpret_markdown = self.markdown_var.get()
+        self._refresh_table()
         entry = self._current_entry()
         if entry:
             self._show_entry(entry)

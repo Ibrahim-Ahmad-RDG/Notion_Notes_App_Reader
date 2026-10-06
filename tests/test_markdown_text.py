@@ -1,5 +1,7 @@
 from notion_feed_reader.export.markdown import blocks_to_md
-from notion_feed_reader.markdown_text import expand_markdown, parse_inline, parse_markdown
+from notion_feed_reader.markdown_text import (
+    expand_markdown, parse_inline, parse_markdown, property_blocks, strip_markdown,
+)
 from notion_feed_reader.models import Block, RichText, plain_text
 
 
@@ -91,6 +93,58 @@ def test_expand_keeps_native_formatting_and_does_not_mutate():
     assert any(r.bold and r.text == "pasted bold" for r in out[0].rich_text)
     assert out[1].rich_text[0].text == "No markdown here."
     assert native.rich_text[1].text == " and **pasted bold**"  # original untouched
+
+
+DESCRIPTION = "## Fixes\n- **Sync** bug\n- Login [DW-9](https://jira/DW-9)\n\n| A | B |\n|---|---|\n| 1 | 2 |"
+
+
+def test_strip_markdown_for_table_cells():
+    assert strip_markdown(DESCRIPTION) == "Fixes · Sync bug · Login DW-9 · A | B · 1 | 2"
+    assert strip_markdown("**Hotfix** for `auth`") == "Hotfix for auth"
+    assert strip_markdown("plain\ntext  here") == "plain text here"
+    assert strip_markdown("2026-01-10") == "2026-01-10"
+
+
+def test_property_blocks_inline_and_structured():
+    inline = property_blocks("**Hotfix** for `auth`")
+    assert len(inline) == 1 and inline[0].rich_text[0].bold and inline[0].rich_text[2].code
+    structured = property_blocks(DESCRIPTION)
+    assert [b.type for b in structured] == ["heading_2", "bulleted_list_item", "bulleted_list_item", "table"]
+    # Notion's own formatting is kept when there is no Markdown.
+    native = property_blocks("Done", [RichText("Done", bold=True)])
+    assert native[0].rich_text[0].bold
+    # Switched off: shown as written.
+    assert plain_text(property_blocks(DESCRIPTION, interpret=False)[0].rich_text) == DESCRIPTION
+
+
+def test_multiline_markdown_inside_callouts_and_list_items():
+    callout = Block(type="callout", icon="💡", rich_text=[RichText("Note:\n## Steps\n- one\n- two")])
+    item = Block(type="bulleted_list_item", rich_text=[RichText("Parent\n- child **bold**")])
+    with_children = Block(type="paragraph", rich_text=[RichText("- a\n- b")],
+                          children=[para("nested")])
+    out = expand_markdown([callout, item, with_children])
+    assert plain_text(out[0].rich_text) == "Note:"
+    assert [c.type for c in out[0].children] == ["heading_2", "bulleted_list_item", "bulleted_list_item"]
+    assert plain_text(out[1].rich_text) == "Parent" and out[1].children[0].rich_text[1].bold
+    assert [b.type for b in out[2:]] == ["bulleted_list_item", "bulleted_list_item"]
+    assert out[3].children[0].rich_text[0].text == "nested"
+
+
+def test_description_in_exports_has_no_markdown_syntax_left():
+    from notion_feed_reader.export.html import feed_to_html
+    from notion_feed_reader.export.markdown import feed_to_md
+    from notion_feed_reader.models import Entry
+    entry = Entry(id="e", title="**Release** 2.4", properties={"Description": DESCRIPTION, "Status": "Done"},
+                  property_types={"Description": "text", "Status": "status"}, blocks=[])
+    page = feed_to_html("DW", [entry])
+    assert "<li><strong>Sync</strong> bug</li>" in page and "<h4>Fixes</h4>" in page
+    assert "**" not in page and "## " not in page
+    md = feed_to_md("DW", [entry])
+    assert "## Release 2.4" in md
+    assert "- **Description:**\n\n  ##### Fixes\n\n  - **Sync** bug" in md
+    assert "\\*\\*" not in md  # Markdown is no longer escaped into literal asterisks
+    raw = feed_to_md("DW", [entry], interpret_markdown=False)
+    assert "\\#\\# Fixes" in raw or "## Fixes" in raw
 
 
 def test_expanded_blocks_export_as_real_markdown():

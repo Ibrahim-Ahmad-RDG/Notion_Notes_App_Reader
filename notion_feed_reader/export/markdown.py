@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 from typing import Optional
 
+from notion_feed_reader.markdown_text import is_text_property, property_blocks, strip_markdown
 from notion_feed_reader.models import Block, Entry, RichText, plain_text
 
 _ESCAPE = re.compile(r"([\\`*_\[\]<>])")
@@ -142,15 +143,34 @@ def _table(b: Block) -> Optional[str]:
     return "\n".join(lines)
 
 
+def display_title(entry: Entry, interpret_markdown: bool = True) -> str:
+    return strip_markdown(entry.title) if interpret_markdown else entry.title
+
+
+def property_value_md(entry: Entry, name: str, interpret_markdown: bool = True) -> str:
+    """A property value as Markdown: text properties keep their formatting; lists etc. are nested."""
+    value = entry.properties.get(name, "")
+    if not is_text_property(entry.property_types.get(name)):
+        return escape(value)
+    blocks = property_blocks(value, entry.rich_properties.get(name), interpret_markdown)
+    if len(blocks) == 1 and blocks[0].type == "paragraph" and not blocks[0].children:
+        return rich(blocks[0].rich_text)
+    # Nested under the property's list item: indent by the "- " marker width.
+    return "\n\n" + _indent(blocks_to_md(blocks, heading_offset=3), "  ")
+
+
 def entry_to_md(entry: Entry, heading_level: int = 2, include_properties: bool = True,
-                property_order: Optional[list[str]] = None) -> str:
-    lines = [f"{'#' * heading_level} {escape(entry.title)}", ""]
+                property_order: Optional[list[str]] = None, interpret_markdown: bool = True) -> str:
+    lines = [f"{'#' * heading_level} {escape(display_title(entry, interpret_markdown))}", ""]
     meta = []
     if include_properties:
         for name in property_order or list(entry.properties):
-            value = entry.properties.get(name, "")
-            if value:
-                meta.append(f"- **{escape(name)}:** {escape(value)}")
+            if entry.properties.get(name, ""):
+                value = property_value_md(entry, name, interpret_markdown)
+                if value.startswith("\n"):  # structured value nested under the bullet
+                    meta.append(f"- **{escape(name)}:**{value}\n")
+                else:
+                    meta.append(f"- **{escape(name)}:** {value}")
     if entry.last_edited_time:
         meta.append(f"- **Last edited:** {entry.last_edited_time.strftime('%Y-%m-%d %H:%M UTC')}")
     if entry.url:
@@ -170,7 +190,8 @@ def anchor(title: str) -> str:
 
 
 def feed_to_md(title: str, entries: list[Entry], include_properties: bool = True,
-               property_order: Optional[list[str]] = None, source_url: str = "") -> str:
+               property_order: Optional[list[str]] = None, source_url: str = "",
+               interpret_markdown: bool = True) -> str:
     out = [f"# {escape(title)}", ""]
     generated = datetime.now().strftime("%Y-%m-%d %H:%M")
     out.append(f"_Exported {generated} from Notion{f' — [source]({source_url})' if source_url else ''}. "
@@ -181,10 +202,11 @@ def feed_to_md(title: str, entries: list[Entry], include_properties: bool = True
         out.append("")
         seen: dict[str, int] = {}
         for e in entries:
-            a = anchor(e.title)
+            shown = display_title(e, interpret_markdown)
+            a = anchor(shown)
             n = seen.get(a, 0)
             seen[a] = n + 1
-            out.append(f"- [{escape(e.title)}](#{a if n == 0 else f'{a}-{n}'})")
+            out.append(f"- [{escape(shown)}](#{a if n == 0 else f'{a}-{n}'})")
         out.append("")
-    sections = [entry_to_md(e, 2, include_properties, property_order) for e in entries]
+    sections = [entry_to_md(e, 2, include_properties, property_order, interpret_markdown) for e in entries]
     return "\n".join(out) + "\n---\n\n".join(sections)

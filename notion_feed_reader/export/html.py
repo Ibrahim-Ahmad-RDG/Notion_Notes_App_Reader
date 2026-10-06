@@ -11,6 +11,7 @@ import re
 from datetime import datetime
 from typing import Optional
 
+from notion_feed_reader.markdown_text import is_text_property, property_blocks, strip_markdown
 from notion_feed_reader.models import Block, Entry, RichText, plain_text
 
 _LIST_TAGS = {"bulleted_list_item": "ul", "numbered_list_item": "ol", "to_do": "ul"}
@@ -134,13 +135,25 @@ def slug(text: str) -> str:
     return s or "entry"
 
 
-def _properties_html(entry: Entry, include_properties: bool, property_order: Optional[list[str]]) -> str:
+def property_value_html(entry: Entry, name: str, interpret_markdown: bool = True) -> str:
+    """A property value as HTML; text properties keep Notion formatting and render their Markdown."""
+    value = entry.properties.get(name, "")
+    if not is_text_property(entry.property_types.get(name)):
+        return esc(value)
+    blocks = property_blocks(value, entry.rich_properties.get(name), interpret_markdown)
+    if len(blocks) == 1 and blocks[0].type == "paragraph" and not blocks[0].children:
+        return rich(blocks[0].rich_text)
+    return f'<div class="prop-md">{blocks_to_html(blocks, heading_offset=2)}</div>'
+
+
+def _properties_html(entry: Entry, include_properties: bool, property_order: Optional[list[str]],
+                     interpret_markdown: bool = True) -> str:
     rows = []
     if include_properties:
         for name in property_order or list(entry.properties):
-            value = entry.properties.get(name, "")
-            if value:
-                rows.append(f"<tr><th>{esc(name)}</th><td>{esc(value)}</td></tr>")
+            if entry.properties.get(name, ""):
+                rows.append(f"<tr><th>{esc(name)}</th>"
+                            f"<td>{property_value_html(entry, name, interpret_markdown)}</td></tr>")
     if entry.last_edited_time:
         rows.append(f"<tr><th>Last edited</th><td>{entry.last_edited_time.strftime('%Y-%m-%d %H:%M UTC')}</td></tr>")
     if entry.url:
@@ -148,16 +161,22 @@ def _properties_html(entry: Entry, include_properties: bool, property_order: Opt
     return f'<table class="props">{"".join(rows)}</table>' if rows else ""
 
 
+def _title(entry: Entry, interpret_markdown: bool) -> str:
+    return esc(strip_markdown(entry.title) if interpret_markdown else entry.title)
+
+
 def entry_to_html(entry: Entry, anchor_id: str = "", heading_level: int = 2,
-                  include_properties: bool = True, property_order: Optional[list[str]] = None) -> str:
+                  include_properties: bool = True, property_order: Optional[list[str]] = None,
+                  interpret_markdown: bool = True) -> str:
     aid = f' id="{esc(anchor_id)}"' if anchor_id else ""
     body = blocks_to_html(entry.blocks or [], heading_offset=heading_level)
-    return (f'<article class="entry"{aid}><h{heading_level}>{esc(entry.title)}</h{heading_level}>'
-            f"{_properties_html(entry, include_properties, property_order)}"
+    return (f'<article class="entry"{aid}><h{heading_level}>{_title(entry, interpret_markdown)}</h{heading_level}>'
+            f"{_properties_html(entry, include_properties, property_order, interpret_markdown)}"
             f'<div class="body">{body}</div></article>')
 
 
-def entry_to_html_fragment(entry: Entry, property_order: Optional[list[str]] = None) -> str:
+def entry_to_html_fragment(entry: Entry, property_order: Optional[list[str]] = None,
+                           interpret_markdown: bool = True) -> str:
     """HTML for the in-app preview (Qt's rich-text engine supports a subset of HTML/CSS)."""
     if entry.blocks is None:
         body = "<p><i>Loading page content…</i></p>"
@@ -165,7 +184,8 @@ def entry_to_html_fragment(entry: Entry, property_order: Optional[list[str]] = N
         body = "<p><i>This page has no content.</i></p>"
     else:
         body = blocks_to_html(entry.blocks, heading_offset=1)
-    return (f"<h1>{esc(entry.title)}</h1>{_properties_html(entry, True, property_order)}<hr>{body}")
+    return (f"<h1>{_title(entry, interpret_markdown)}</h1>"
+            f"{_properties_html(entry, True, property_order, interpret_markdown)}<hr>{body}")
 
 
 PREVIEW_CSS = """
@@ -200,6 +220,8 @@ article.entry { border-top: 1px solid var(--border); padding-top: 8px; margin-to
 table.props { border-collapse: collapse; margin: 8px 0 16px; font-size: 14px; }
 table.props th { text-align: left; color: var(--muted); font-weight: 500; padding: 2px 16px 2px 0; vertical-align: top; }
 table.props td { padding: 2px 0; }
+table.props .prop-md > :first-child { margin-top: 0; } table.props .prop-md > :last-child { margin-bottom: 0; }
+table.props .prop-md ul, table.props .prop-md ol { padding-left: 20px; }
 pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow-x: auto; }
 code { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; }
 :not(pre) > code { background: var(--surface); padding: 1px 4px; border-radius: 4px; }
@@ -219,7 +241,8 @@ figure { margin: 16px 0; } figcaption { color: var(--muted); font-size: 14px; }
 
 
 def feed_to_html(title: str, entries: list[Entry], include_properties: bool = True,
-                 property_order: Optional[list[str]] = None, source_url: str = "") -> str:
+                 property_order: Optional[list[str]] = None, source_url: str = "",
+                 interpret_markdown: bool = True) -> str:
     generated = datetime.now().strftime("%Y-%m-%d %H:%M")
     ids: list[str] = []
     seen: dict[str, int] = {}
@@ -231,11 +254,12 @@ def feed_to_html(title: str, entries: list[Entry], include_properties: bool = Tr
 
     toc = ""
     if len(entries) > 1:
-        items = "".join(f'<li><a href="#{esc(a)}">{esc(e.title)}</a></li>' for e, a in zip(entries, ids))
+        items = "".join(f'<li><a href="#{esc(a)}">{_title(e, interpret_markdown)}</a></li>'
+                        for e, a in zip(entries, ids))
         toc = f'<nav class="toc"><h2>Contents</h2><ol>{items}</ol></nav>'
     source = f' — <a href="{esc(source_url)}">source</a>' if source_url else ""
     articles = "\n".join(
-        entry_to_html(e, a, 2, include_properties, property_order) for e, a in zip(entries, ids)
+        entry_to_html(e, a, 2, include_properties, property_order, interpret_markdown) for e, a in zip(entries, ids)
     )
     header = (f'<header class="doc"><h1>{esc(title)}</h1>\n'
               f"<p>Exported {generated} from Notion{source} · {len(entries)} release note(s)</p></header>")
@@ -243,8 +267,9 @@ def feed_to_html(title: str, entries: list[Entry], include_properties: bool = Tr
 
 
 def single_entry_html(entry: Entry, include_properties: bool = True,
-                      property_order: Optional[list[str]] = None) -> str:
-    return page(entry.title, entry_to_html(entry, "", 1, include_properties, property_order))
+                      property_order: Optional[list[str]] = None, interpret_markdown: bool = True) -> str:
+    title = strip_markdown(entry.title) if interpret_markdown else entry.title
+    return page(title, entry_to_html(entry, "", 1, include_properties, property_order, interpret_markdown))
 
 
 def page(title: str, inner: str) -> str:

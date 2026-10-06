@@ -32,6 +32,7 @@ class HoverPopup:
         sb.pack(side="right", fill="y")
         self.renderer = PreviewRenderer(self.text)
         self.key: Optional[Hashable] = None
+        self.interpret_markdown = True
 
     @property
     def visible(self) -> bool:
@@ -39,7 +40,7 @@ class HoverPopup:
 
     def show_at(self, key: Hashable, entry: Entry, order: Optional[list[str]], x: int, y: int) -> None:
         self.key = key
-        self.renderer.render(entry, order)
+        self.renderer.render(entry, order, self.interpret_markdown)
         self.win.update_idletasks()
         w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
@@ -54,7 +55,7 @@ class HoverPopup:
 
     def update(self, entry: Entry, order: Optional[list[str]]) -> None:
         top = self.text.yview()[0]
-        self.renderer.render(entry, order)
+        self.renderer.render(entry, order, self.interpret_markdown)
         self.text.yview_moveto(top)
 
     def hide(self) -> None:

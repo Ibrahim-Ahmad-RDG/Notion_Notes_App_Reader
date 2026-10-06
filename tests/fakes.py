@@ -14,17 +14,26 @@ class FakeSource:
     def list_children(self, node):
         return [TreeNode(id="db", title="DW Release Notes", kind="database", has_children=False)]
 
+    # "Description" text property holding Markdown pasted into Notion.
+    DESCRIPTIONS = {
+        1: "",
+        2: "**Hotfix** for the `auth` service",
+        3: "## Fixes\n- **Sync** bug in warrant export\n- Login issue [DW-9](https://jira.example/DW-9)",
+    }
+
     def load_feed(self, target_id):
+        types = {"Version": "text", "Release date": "date", "Description": "text"}
+
         def mk(i, version, date):
             return Entry(
                 id=f"e{i}", title=f"Release {version}", url=f"https://www.notion.so/e{i}",
-                properties={"Version": version, "Release date": date},
-                property_types={"Version": "text", "Release date": "date"},
+                properties={"Version": version, "Release date": date, "Description": self.DESCRIPTIONS[i]},
+                property_types=types,
                 created_time=datetime(2026, 1, i, tzinfo=timezone.utc))
 
         return Feed(id="db", title="DW Release Notes", url="https://www.notion.so/db",
-                    property_names=["Version", "Release date"],
-                    property_types={"Version": "text", "Release date": "date"},
+                    property_names=["Version", "Release date", "Description"],
+                    property_types=types,
                     entries=[mk(1, "1.0.0", "2026-01-10"), mk(2, "1.1.0", "2026-02-10"),
                              mk(3, "1.2.0", "2026-03-10")])
 
