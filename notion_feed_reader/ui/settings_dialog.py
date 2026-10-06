@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
 
 from notion_feed_reader import themes
 from notion_feed_reader.export import ExportOptions
-from notion_feed_reader.preferences import LIMITS, Preferences
+from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 
 
 class SettingsDialog(QDialog):
@@ -23,14 +23,22 @@ class SettingsDialog(QDialog):
     def __init__(self, prefs: Preferences, parent=None, *,
                  clear_recent: Optional[Callable[[], None]] = None,
                  clear_filters: Optional[Callable[[], None]] = None,
-                 open_data_folder: Optional[Callable[[], None]] = None) -> None:
+                 open_data_folder: Optional[Callable[[], None]] = None,
+                 account_status: Optional[Callable[[], list[str]]] = None,
+                 is_signed_in: Optional[Callable[[], bool]] = None,
+                 sign_in: Optional[Callable[[], None]] = None,
+                 sign_out: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(560)
         self._base = prefs
+        self._account_status = account_status or (lambda: ["Not signed in."])
+        self._is_signed_in = is_signed_in or (lambda: False)
+        self._sign_in, self._sign_out = sign_in, sign_out
 
-        tabs = QTabWidget()
+        self.tabs = tabs = QTabWidget()
         tabs.addTab(self._general_tab(clear_recent, clear_filters, open_data_folder), "General")
+        tabs.addTab(self._account_tab(), "Account")
         tabs.addTab(self._appearance_tab(), "Appearance")
         tabs.addTab(self._export_tab(), "Export")
 
@@ -80,6 +88,63 @@ class SettingsDialog(QDialog):
         layout.addWidget(data)
         layout.addStretch(1)
         return w
+
+    def _account_tab(self) -> QWidget:
+        w = QWidget()
+        account = QGroupBox("Account")
+        al = QVBoxLayout(account)
+        self.account_label = QLabel()
+        self.account_label.setWordWrap(True)
+        self.sign_in_btn = QPushButton("Sign in…")
+        self.sign_in_btn.clicked.connect(self._do_sign_in)
+        self.sign_out_btn = QPushButton("Sign out")
+        self.sign_out_btn.clicked.connect(self._do_sign_out)
+        row = QHBoxLayout()
+        row.addWidget(self.sign_in_btn)
+        row.addWidget(self.sign_out_btn)
+        row.addStretch(1)
+        al.addWidget(self.account_label)
+        al.addLayout(row)
+
+        options = QGroupBox("Login options")
+        self.remember_sign_in = QCheckBox("Keep me signed in on this computer (Windows Credential Manager)")
+        self.auto_sign_in = QCheckBox("Sign in automatically when the app starts")
+        self.login_method = QComboBox()
+        for key, label in LOGIN_METHODS:
+            self.login_method.addItem(label, key)
+        self.clear_browser = QCheckBox("Signing out also clears the Notion login in the sign-in window")
+        self.remember_sign_in.toggled.connect(self.auto_sign_in.setEnabled)
+        form = QFormLayout(options)
+        form.addRow(self.remember_sign_in)
+        form.addRow(self.auto_sign_in)
+        form.addRow("Sign-in window opens on", self.login_method)
+        form.addRow(self.clear_browser)
+        form.addRow(QLabel("<small>Turning off <i>Keep me signed in</i> removes the saved sign-in when you "
+                           "press Apply; you stay signed in until the app closes.</small>"))
+
+        layout = QVBoxLayout(w)
+        layout.addWidget(account)
+        layout.addWidget(options)
+        layout.addStretch(1)
+        self.refresh_account()
+        return w
+
+    def refresh_account(self) -> None:
+        self.account_label.setText("<br>".join(self._account_status()))
+        signed_in = self._is_signed_in()
+        self.sign_in_btn.setText("Switch account…" if signed_in else "Sign in…")
+        self.sign_in_btn.setEnabled(self._sign_in is not None)
+        self.sign_out_btn.setEnabled(signed_in and self._sign_out is not None)
+
+    def _do_sign_in(self) -> None:
+        if self._sign_in:
+            self._sign_in()
+        self.refresh_account()
+
+    def _do_sign_out(self) -> None:
+        if self._sign_out:
+            self._sign_out()
+        self.refresh_account()
 
     def _appearance_tab(self) -> QWidget:
         w = QWidget()
@@ -154,6 +219,11 @@ class SettingsDialog(QDialog):
         self.body.setChecked(e.include_body)
         self.export_md.setChecked(e.interpret_markdown)
         self.export_dir.setText(p.export_dir)
+        self.remember_sign_in.setChecked(p.remember_sign_in)
+        self.auto_sign_in.setChecked(p.auto_sign_in)
+        self.auto_sign_in.setEnabled(p.remember_sign_in)
+        self.login_method.setCurrentIndex(max(0, self.login_method.findData(p.login_method)))
+        self.clear_browser.setChecked(p.clear_browser_on_sign_out)
 
     def values(self) -> Preferences:
         export = ExportOptions(
@@ -165,7 +235,11 @@ class SettingsDialog(QDialog):
                        theme=self.theme.currentData(), preview_font_size=self.font_size.value(),
                        interpret_markdown=self.markdown.isChecked(), hover_preview=self.hover.isChecked(),
                        hover_delay_ms=self.hover_delay.value(), export_options=export,
-                       export_dir=self.export_dir.text().strip()).normalized()
+                       export_dir=self.export_dir.text().strip(),
+                       remember_sign_in=self.remember_sign_in.isChecked(),
+                       auto_sign_in=self.auto_sign_in.isChecked(),
+                       login_method=self.login_method.currentData(),
+                       clear_browser_on_sign_out=self.clear_browser.isChecked()).normalized()
 
     # ------------------------------------------------------------ actions
     def _browse(self) -> None:

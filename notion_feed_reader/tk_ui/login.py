@@ -54,7 +54,10 @@ def helper_command(out_file: str) -> list[str]:
 
 
 class LoginDialog(tk.Toplevel):
-    def __init__(self, master: tk.Misc, runner: TaskRunner) -> None:
+    METHOD_TABS = {"browser": 0, "session_token": 1, "integration": 2}
+
+    def __init__(self, master: tk.Misc, runner: TaskRunner, default_method: str = "browser",
+                 remember_default: bool = True) -> None:
         super().__init__(master)
         self.title("Sign in to Notion")
         self.transient(master)
@@ -72,8 +75,9 @@ class LoginDialog(tk.Toplevel):
         self.notebook.add(self._browser_tab(), text="Sign in with Notion")
         self.notebook.add(self._token_tab(), text="Session token")
         self.notebook.add(self._integration_tab(), text="Integration token")
+        self.notebook.select(self.METHOD_TABS.get(default_method, 0))
 
-        self.remember = tk.BooleanVar(value=True)
+        self.remember = tk.BooleanVar(value=remember_default)
         ttk.Checkbutton(outer, text="Keep me signed in on this computer (stored in Windows Credential Manager)",
                         variable=self.remember).pack(anchor="w", pady=(10, 0))
 

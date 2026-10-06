@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.7.0] - 2026-10-06
+
+### Added
+- **Account** tab in Settings (also *File → Account & login options…*), in both editions:
+  - Account status: who you are signed in as, the method (Notion session and host, or integration
+    token), and whether the sign-in is saved on this computer.
+  - **Sign in… / Switch account…** and **Sign out** buttons. Switching account clears what the previous
+    account had loaded.
+  - Login options: *Keep me signed in on this computer* (turning it off removes the saved sign-in straight
+    away), *Sign in automatically when the app starts*, which method the sign-in window opens on, and
+    whether signing out also clears the Notion login in the sign-in window.
+- The *Keep me signed in* box in the sign-in window starts from the setting, and your choice there updates
+  it.
+
 ## [1.6.0] - 2026-10-06
 
 ### Changed

@@ -89,7 +89,9 @@ def _host_for(cookie: QNetworkCookie) -> str:
 
 
 class LoginDialog(QDialog):
-    def __init__(self, parent=None) -> None:
+    METHOD_TABS = {"browser": 0, "session_token": 1, "integration": 2}
+
+    def __init__(self, parent=None, default_method: str = "browser", remember_default: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Sign in to Notion")
         self.resize(980, 760)
@@ -105,9 +107,10 @@ class LoginDialog(QDialog):
         self.tabs.addTab(self._build_browser_tab(), "Sign in with Notion")
         self.tabs.addTab(self._build_token_tab(), "Session token")
         self.tabs.addTab(self._build_integration_tab(), "Integration token")
+        self.tabs.setCurrentIndex(self.METHOD_TABS.get(default_method, 0))
 
         self.remember = QCheckBox("Keep me signed in on this computer (stored in Windows Credential Manager)")
-        self.remember.setChecked(True)
+        self.remember.setChecked(remember_default)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.continue_btn = self.buttons.addButton("Continue", QDialogButtonBox.ButtonRole.AcceptRole)

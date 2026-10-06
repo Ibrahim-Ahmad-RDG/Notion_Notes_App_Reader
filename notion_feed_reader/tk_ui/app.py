@@ -49,6 +49,7 @@ class App:
         self.runner = TaskRunner(root)
         self.source = None
         self.creds: Optional[auth.Credentials] = None
+        self.account_name = ""
         self.feed: Optional[Feed] = None
         self.checked: set[str] = set()
         self.shown: list[Entry] = []
@@ -128,6 +129,7 @@ class App:
         self.file_menu = tk.Menu(menubar, tearoff=False)
         self.file_menu.add_command(label="Sign in…", command=self.sign_in)
         self.file_menu.add_command(label="Sign out", command=self.sign_out)
+        self.file_menu.add_command(label="Account & login options…", command=lambda: self.open_settings("Account"))
         self.file_menu.add_separator()
         self.file_menu.add_command(label="Export…", accelerator="Ctrl+E", command=self.export)
         self.file_menu.add_separator()
@@ -336,22 +338,28 @@ class App:
 
     # --------------------------------------------------------------- session
     def start(self) -> None:
-        creds = auth.load()
+        creds = auth.load() if self.prefs.auto_sign_in else None
         if creds:
             self._connect(creds)
         else:
             self.sign_in()
 
     def sign_in(self) -> None:
-        dialog = LoginDialog(self.root, self.runner)
+        """Open the sign-in window (also used to switch account)."""
+        dialog = LoginDialog(self.root, self.runner, self.prefs.login_method, self.prefs.remember_sign_in)
         creds = dialog.show()
         if not creds:
             return
+        if dialog.remember_me != self.prefs.remember_sign_in:  # the choice made here becomes the setting
+            self.prefs.remember_sign_in = dialog.remember_me
+            self.settings.set("remember_sign_in", dialog.remember_me)
         if dialog.remember_me:
             if not auth.save(creds):
                 self.show_status("Could not store credentials in the credential manager.", 8000)
         else:
             auth.clear()
+        if self.creds:
+            self._reset_view()  # switching account: drop what the previous account loaded
         self._activate(creds, dialog.display_name)
 
     def _connect(self, creds: auth.Credentials) -> None:
@@ -374,6 +382,7 @@ class App:
 
     def _activate(self, creds: auth.Credentials, name: str, source=None, load_last: bool = True) -> None:
         self.creds = creds
+        self.account_name = name
         self.source = source or auth.make_source(creds)
         mode = "session" if creds.mode == auth.MODE_SESSION else "integration"
         self.user_label.configure(text=f"Signed in as {name} ({mode})")
@@ -386,11 +395,22 @@ class App:
             self.load_from_url()
 
     def sign_out(self) -> None:
-        if not messagebox.askyesno("Sign out", "Sign out and forget the saved Notion session?", parent=self.root):
+        also = (" and clear the Notion login in the sign-in window"
+                if self.prefs.clear_browser_on_sign_out else "")
+        if not messagebox.askyesno("Sign out", f"Sign out, forget the saved sign-in{also}?", parent=self.root):
             return
         auth.clear()
-        clear_browser_session()
-        self.source = self.creds = self.feed = None
+        if self.prefs.clear_browser_on_sign_out:
+            clear_browser_session()
+        self._reset_view()
+        self.source = self.creds = None
+        self.account_name = ""
+        self.user_label.configure(text="Not signed in")
+        self._set_signed_in(False)
+
+    def _reset_view(self) -> None:
+        """Forget everything loaded through the current account."""
+        self.feed = None
         self.checked.clear()
         self.hover.hide()
         self.page_previews.clear()
@@ -403,8 +423,7 @@ class App:
         self.feed_link.configure(text="")
         self.renderer.clear("Select a release note to preview it.")
         self.count_label.configure(text="")
-        self.user_label.configure(text="Not signed in")
-        self._set_signed_in(False)
+        self.workspace_nodes = {}
 
     def _set_signed_in(self, on: bool) -> None:
         state_on, state_off = (["!disabled"], ["disabled"])
@@ -856,15 +875,26 @@ class App:
                                report_progress=True)
 
     # --------------------------------------------------------------- settings
-    def open_settings(self) -> None:
-        SettingsDialog(self.root, Preferences.load(self.settings.get), self.apply_preferences,
-                       clear_recent=self._clear_recent, clear_filters=self._clear_filters,
-                       open_data_folder=lambda: _open_path(log_dir()))
+    def open_settings(self, tab: str = "") -> SettingsDialog:
+        return SettingsDialog(self.root, Preferences.load(self.settings.get), self.apply_preferences,
+                              clear_recent=self._clear_recent, clear_filters=self._clear_filters,
+                              open_data_folder=lambda: _open_path(log_dir()),
+                              account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
+                              sign_in=self.sign_in, sign_out=self.sign_out, tab=tab)
+
+    def _account_status(self) -> list[str]:
+        saved = (auth.load() is not None) if self.creds else None
+        return auth.describe(self.creds, self.account_name, saved)
 
     def apply_preferences(self, prefs: Preferences) -> None:
         """Save the settings and apply them to the running window."""
         prefs.save(self.settings.set)
         self.prefs = prefs
+        # Keep me signed in: remove or (re)store the saved sign-in to match.
+        if not prefs.remember_sign_in:
+            auth.clear()
+        elif self.creds and auth.load() is None:
+            auth.save(self.creds)
         self.export_options = prefs.export_options
         self.hover.delay_ms = prefs.hover_delay_ms
         self.recent.set_limit(prefs.recent_limit)
