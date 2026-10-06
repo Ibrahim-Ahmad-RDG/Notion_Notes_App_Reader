@@ -89,23 +89,79 @@ def resolve(key: str, system_dark: bool | None = None) -> Theme:
     return DARK if dark else LIGHT
 
 
-def set_dark_title_bar(hwnd: int, dark: bool) -> None:
-    """Match the Windows title bar to the theme (Windows 10 20H1+ / 11)."""
+DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR = 34, 35, 36
+WINDOWS_11_BUILD = 22000
+
+
+def colorref(colour: str) -> int:
+    """'#RRGGBB' -> Windows COLORREF (0x00BBGGRR)."""
+    c = colour.lstrip("#")
+    r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+    return (b << 16) | (g << 8) | r
+
+
+def supports_caption_colours() -> bool:
+    """Custom title bar colours need Windows 11."""
+    return sys.platform == "win32" and sys.getwindowsversion().build >= WINDOWS_11_BUILD
+
+
+def style_title_bar(hwnd: int, theme: "Theme") -> bool:
+    """Make a window's title bar blend with the theme.
+
+    Windows 11: title bar background = the theme's window colour (so it runs
+    into the toolbar), title text = text colour, border = border colour.
+    Windows 10 only supports a light or dark title bar, which is set either way.
+    Returns True when the theme's colours were applied.
+    """
     if sys.platform != "win32" or not hwnd:
-        return
+        return False
+    applied = False
     try:
         import ctypes
-        value = ctypes.c_int(1 if dark else 0)
+        dwm = ctypes.windll.dwmapi
+
+        def set_attr(attribute: int, value) -> bool:
+            return dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attribute, ctypes.byref(value),
+                                             ctypes.sizeof(value)) == 0
+
+        dark = ctypes.c_int(1 if theme.dark else 0)  # also picks matching caption button glyphs
         for attribute in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (new id, then pre-20H1 id)
-            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                    ctypes.c_void_p(hwnd), attribute, ctypes.byref(value), ctypes.sizeof(value)) == 0:
+            if set_attr(attribute, dark):
                 break
+        if supports_caption_colours():
+            applied = all([
+                set_attr(DWMWA_CAPTION_COLOR, ctypes.c_uint(colorref(theme.window))),
+                set_attr(DWMWA_TEXT_COLOR, ctypes.c_uint(colorref(theme.text))),
+                set_attr(DWMWA_BORDER_COLOR, ctypes.c_uint(colorref(theme.border))),
+            ])
         # Repaint the frame now rather than on the next activation.
         swp_nosize, swp_nomove, swp_nozorder, swp_framechanged = 0x1, 0x2, 0x4, 0x20
         ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(hwnd), None, 0, 0, 0, 0,
                                           swp_nosize | swp_nomove | swp_nozorder | swp_framechanged)
     except Exception:
-        pass
+        return False
+    return applied
+
+
+def set_native_menus_dark(dark: bool) -> bool:
+    """Make this process's native Windows menus (drop-down menus) dark or light.
+
+    Uses uxtheme's SetPreferredAppMode / FlushMenuThemes (exported by ordinal
+    only, Windows 10 1903+). Widely used by desktop apps, but undocumented, so
+    any failure just leaves the menus as they are.
+    """
+    if sys.platform != "win32" or sys.getwindowsversion().build < 18362:
+        return False
+    try:
+        import ctypes
+        uxtheme = ctypes.WinDLL("uxtheme")
+        set_preferred_app_mode, flush_menu_themes = uxtheme[135], uxtheme[136]
+        force_dark, force_light = 2, 3
+        set_preferred_app_mode(force_dark if dark else force_light)
+        flush_menu_themes()
+        return True
+    except Exception:
+        return False
 
 
 # ------------------------------------------------------------------ contrast

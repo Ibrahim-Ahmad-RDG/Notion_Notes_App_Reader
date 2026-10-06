@@ -103,11 +103,11 @@ class ThemeManager(QObject):
         self.app.setStyleSheet(stylesheet(self.theme))
         for w in self.app.topLevelWidgets():
             if w.isWindow() and w.isVisible():
-                themes.set_dark_title_bar(int(w.winId()), self.theme.dark)
+                themes.style_title_bar(int(w.winId()), self.theme)
         self.changed.emit(self.theme)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
         # New windows and dialogs get a matching title bar when first shown.
         if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
-            themes.set_dark_title_bar(int(obj.winId()), self.theme.dark)
+            themes.style_title_bar(int(obj.winId()), self.theme)
         return False

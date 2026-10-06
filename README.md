@@ -88,8 +88,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      match. Filters are remembered for each database.
    - **Themes:** *View → Theme* offers *System* (follows Windows light or dark mode, and switches when
      Windows does), *Light*, *Dark*, *Sepia*, *Ocean* and *High contrast*. Every theme meets WCAG AA
-     contrast for text, secondary text, links and selected rows. Dark themes also darken the Windows title
-     bar. The choice is remembered.
+     contrast for text, secondary text, links and selected rows. On Windows 11 the title bar takes the
+     theme's colours so it blends into the menu bar and toolbar (Windows 10 gets a light or dark title
+     bar). The choice is remembered.
    - **Settings** (*File → Settings…*, `Ctrl+,` or the toolbar button) brings the options together:
      - *General*: reopen the last release notes on start-up, how many recent items to keep (5–50), clear
        the recent list or saved filters, and open the app data folder (settings and error log).

@@ -43,6 +43,15 @@ def apply(root: tk.Misc, t: Theme) -> None:
               foreground=[("disabled", t.muted)])
     style.configure("TMenubutton", background=t.button, foreground=t.text)
     style.map("TMenubutton", background=[("active", t.alt_row)])
+    # Menu bar: flat buttons without the drop-down arrow, on the window colour.
+    style.configure("Menubar.TFrame", background=t.window)
+    style.layout("Menubar.TMenubutton", [("Menubutton.padding", {"sticky": "nswe", "children": [
+        ("Menubutton.label", {"sticky": "nswe"})]})])
+    style.configure("Menubar.TMenubutton", background=t.window, foreground=t.text, padding=(8, 3),
+                    relief="flat", borderwidth=0)
+    style.map("Menubar.TMenubutton", background=[("pressed", t.accent), ("active", t.alt_row)],
+              foreground=[("pressed", t.accent_text), ("active", t.text)])
+    themes.set_native_menus_dark(t.dark)  # drop-down menus are native Windows menus
     style.configure("TEntry", fieldbackground=t.input, foreground=t.text, insertcolor=t.text)
     style.configure("Hint.TEntry", fieldbackground=t.input, foreground=t.muted, insertcolor=t.text)
     style.configure("TCombobox", fieldbackground=t.input, foreground=t.text, background=t.button,
@@ -97,7 +106,7 @@ def _restyle_existing(widget: tk.Misc, t: Theme) -> None:
 
 
 def title_bars(root: tk.Misc, t: Theme) -> None:
-    """Dark or light Windows title bar for the main window and every dialog."""
+    """Title bar in the theme's colours for the main window and every dialog."""
     for window in [root] + [w for w in _all_toplevels(root)]:
         set_title_bar(window, t)
 
@@ -108,7 +117,7 @@ def set_title_bar(window: tk.Misc, t: Theme | None = None) -> None:
     try:
         import ctypes
         hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
-        themes.set_dark_title_bar(hwnd, (t or _current).dark)
+        themes.style_title_bar(hwnd, t or _current)
     except (tk.TclError, Exception):
         pass
 
