@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0] - 2026-10-06
+
+### Added
+- **Themes** in *View → Theme*, in both editions: System (follows Windows light or dark mode, live),
+  Light, Dark, Sepia, Ocean and High contrast. They cover windows, tables, preview, hover popups, filters,
+  dialogs and the Windows title bar. All themes are tested for WCAG AA contrast, and the choice is
+  remembered.
+
 ## [1.2.1] - 2026-10-06
 
 ### Fixed

@@ -32,7 +32,7 @@ class FilterRow(ttk.Frame):
         self.value_frame = ttk.Frame(self)
         self.value_frame.pack(side="left", fill="x", expand=True)
         self.value = ttk.Combobox(self.value_frame, textvariable=self.value_var, width=30)
-        self.hint = ttk.Label(self.value_frame, text="", foreground="#888")
+        self.hint = ttk.Label(self.value_frame, text="", style="Muted.TLabel")
         ttk.Button(self, text="✕", width=3, command=lambda: on_remove(self)).pack(side="left", padx=(4, 0))
 
         self._configure(keep_op=True)
@@ -70,7 +70,7 @@ class FilterRow(ttk.Frame):
             text = self.value_var.get().strip()
             valid = not text or bool(_DATE_OK.match(text))
             self.hint.configure(text="YYYY-MM-DD" if valid else "use YYYY-MM-DD",
-                                foreground="#888" if valid else "#b00")
+                                style="Muted.TLabel" if valid else "Error.TLabel")
             if not valid:
                 return
         self.on_change()
@@ -97,7 +97,7 @@ class FilterPanel(ttk.Frame):
         self.add_btn = ttk.Button(buttons, text="+ Add filter", command=self.add_filter)
         self.add_btn.pack(side="left")
         ttk.Button(buttons, text="Clear all", command=self.clear).pack(side="left", padx=4)
-        ttk.Label(buttons, text="Release notes must match every filter.", foreground="#777").pack(side="left", padx=6)
+        ttk.Label(buttons, text="Release notes must match every filter.", style="Muted.TLabel").pack(side="left", padx=6)
 
     def set_feed(self, feed: Optional[Feed], filters: list[FieldFilter]) -> None:
         for row in self.rows:

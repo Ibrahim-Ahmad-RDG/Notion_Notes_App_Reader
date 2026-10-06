@@ -109,6 +109,20 @@ def test_main_window_flow(app, tmp_path):
     w.model.set_checked(w.proxy.visible_entries(), True)
     assert w.model.checked == {"e2"}
 
+    # Themes: palette, preview stylesheet and saved setting.
+    from PyQt6.QtGui import QPalette
+    from notion_feed_reader import themes
+    for key, theme in themes.THEMES.items():
+        w.set_theme(key)
+        pal = QApplication.instance().palette()
+        assert pal.color(QPalette.ColorRole.Base).name() == theme.surface
+        assert pal.color(QPalette.ColorRole.Highlight).name() == theme.accent
+        assert theme.code_bg in w.preview.document().defaultStyleSheet()
+        assert w.theme_actions[key].isChecked()
+    w.set_theme("system")
+    from PyQt6.QtCore import QSettings
+    assert QSettings().value("theme") == "system"
+
     out = write_single(tmp_path / "notes.md", "markdown", w.feed.title, w.proxy.visible_entries())
     assert "## Release 1.1.0" in out.read_text(encoding="utf-8")
     w.close()

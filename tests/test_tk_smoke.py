@@ -127,6 +127,23 @@ def test_tk_main_window_flow(root, tmp_path):
     app._sort_by(1)
     assert [e.properties["Version"] for e in app.shown] == ["1.0.0", "1.1.0", "1.2.0"]
 
+    # Themes: every theme restyles the widgets, preview and hover popup; the choice is saved.
+    from tkinter import ttk
+    from notion_feed_reader import themes
+    style = ttk.Style(root)
+    for key, theme in themes.THEMES.items():
+        app.set_theme(key)
+        assert style.lookup("Treeview", "background") == theme.surface
+        assert style.lookup("Muted.TLabel", "foreground") == theme.muted
+        assert str(app.preview.cget("background")) == theme.surface
+        assert str(app.preview.tag_cget("link", "foreground")) == theme.link
+        assert str(app.table.tag_configure("odd", "background")) == theme.alt_row
+        assert str(app.hover.popup.text.cget("background")) == theme.surface
+    assert style.theme_use() == "clam"
+    app.set_theme("light")
+    app.set_theme("system")
+    assert app.settings.get("theme") == "system"
+
     # Recent sources are remembered.
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert saved["recent_sources"][0]["title"] == "DW Release Notes"

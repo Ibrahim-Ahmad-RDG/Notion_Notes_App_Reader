@@ -17,7 +17,7 @@ class HoverPopup(QFrame):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("hoverPopup")
-        self.setStyleSheet("#hoverPopup { border: 1px solid #b9b9b9; background: palette(base); }")
+        self.setStyleSheet("#hoverPopup { border: 1px solid palette(mid); background: palette(base); }")
         self.browser = QTextBrowser(self)
         self.browser.setOpenExternalLinks(True)
         self.browser.setFrameShape(QFrame.Shape.NoFrame)
@@ -41,6 +41,9 @@ class HoverPopup(QFrame):
             y = max(area.top(), area.bottom() - self.height())
         self.move(x, y)
         self.show()
+
+    def set_css(self, css: str) -> None:
+        self.browser.document().setDefaultStyleSheet(css)
 
     def update_html(self, html: str) -> None:
         bar = self.browser.verticalScrollBar()
