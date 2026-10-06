@@ -105,7 +105,7 @@ class LoginDialog(tk.Toplevel):
         )).pack(anchor="w")
         self.browser_btn = ttk.Button(f, text="Open Notion sign-in window…", command=self._start_browser_login)
         self.browser_btn.pack(anchor="w", pady=12)
-        self.browser_status = ttk.Label(f, wraplength=580, justify="left", foreground="#555")
+        self.browser_status = ttk.Label(f, wraplength=580, justify="left", style="Muted.TLabel")
         self.browser_status.pack(anchor="w")
         if not browser_login_available():
             self.browser_btn.state(["disabled"])
@@ -133,7 +133,7 @@ class LoginDialog(tk.Toplevel):
         self.user_var = tk.StringVar()
         ttk.Entry(f, textvariable=self.user_var, width=60).grid(row=3, column=1, sticky="ew", pady=(6, 0))
         ttk.Label(f, text="optional — only needed if you are signed in to several accounts",
-                  foreground="#777").grid(row=4, column=1, sticky="w")
+                  style="Muted.TLabel").grid(row=4, column=1, sticky="w")
         f.columnconfigure(1, weight=1)
         return f
 

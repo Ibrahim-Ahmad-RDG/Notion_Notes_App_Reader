@@ -82,6 +82,10 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      *Release date is on or after 2026-09-01*, or *Tags contains Security*. The operators depend on the
      field type, the value pickers offer the values that exist in the database, and every condition must
      match. Filters are remembered for each database.
+   - **Themes:** *View → Theme* offers *System* (follows Windows light or dark mode, and switches when
+     Windows does), *Light*, *Dark*, *Sepia*, *Ocean* and *High contrast*. Every theme meets WCAG AA
+     contrast for text, secondary text, links and selected rows. Dark themes also darken the Windows title
+     bar. The choice is remembered.
 4. **Export** (`Ctrl+E`):
    - Markdown or a standalone HTML page (light and dark theme, table of contents)
    - ticked rows, or every row currently shown

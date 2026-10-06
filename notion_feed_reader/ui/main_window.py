@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QUrl
-from PyQt6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
+from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QKeySequence
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSplitter, QTableView,
@@ -17,7 +17,8 @@ from PyQt6.QtWidgets import (
 
 from notion_feed_reader import APP_NAME, __version__, auth
 from notion_feed_reader.export import ExportOptions, run_export, safe_filename
-from notion_feed_reader.export.html import PREVIEW_CSS, entry_to_html_fragment
+from notion_feed_reader import themes
+from notion_feed_reader.export.html import entry_to_html_fragment
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
@@ -26,6 +27,7 @@ from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, Entrie
 from notion_feed_reader.ui.export_dialog import ExportDialog
 from notion_feed_reader.ui.filter_panel import FilterPanel
 from notion_feed_reader.ui.hover import HoverController
+from notion_feed_reader.ui.theming import ThemeManager, preview_css
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
 from notion_feed_reader.ui.workers import Task, TaskRunner
 
@@ -52,7 +54,10 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_workspace_dock()
         self._build_central()
+        self.theme_manager = ThemeManager(self.settings.value("theme", themes.DEFAULT), self)
+        self.theme_manager.changed.connect(self._on_theme_changed)
         self.hover = HoverController(self, self._hover_key, self._hover_html)
+        self._on_theme_changed(self.theme_manager.theme)
         self.hover.enabled = self.act_hover.isChecked()
         self.hover.watch(self.table)
         self.hover.watch(self.tree)
@@ -96,6 +101,21 @@ class MainWindow(QMainWindow):
         view_menu.addActions([self.act_refresh, self.act_reload])
         view_menu.addSeparator()
         view_menu.addActions([self.act_markdown, self.act_hover])
+        view_menu.addSeparator()
+        theme_menu = view_menu.addMenu("&Theme")
+        self.theme_group = QActionGroup(self)
+        self.theme_group.setExclusive(True)
+        current = self.settings.value("theme", themes.DEFAULT)
+        self.theme_actions: dict[str, QAction] = {}
+        for key, label in themes.CHOICES:
+            action = QAction(label, self, checkable=True)
+            action.setChecked(key == current)
+            action.triggered.connect(lambda _=False, k=key: self.set_theme(k))
+            self.theme_group.addAction(action)
+            theme_menu.addAction(action)
+            self.theme_actions[key] = action
+            if key == themes.SYSTEM:
+                theme_menu.addSeparator()
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(QAction("About", self, triggered=self._about))
 
@@ -193,7 +213,6 @@ class MainWindow(QMainWindow):
 
         self.preview = QTextBrowser()
         self.preview.setOpenExternalLinks(True)
-        self.preview.document().setDefaultStyleSheet(PREVIEW_CSS)
         self.preview.setHtml("<p style='color:#888'>Select a release note to preview it.</p>")
 
         top = QWidget()
@@ -430,8 +449,7 @@ class MainWindow(QMainWindow):
             for col in range(self.model.columnCount()):
                 if self.table.columnWidth(col) > 360:
                     self.table.setColumnWidth(col, 360)
-            self.feed_title.setText(f'<h2>{_esc(feed.title)} <a href="{feed.url}" style="font-size:small">'
-                                    f"open in Notion</a></h2>")
+            self._render_feed_title()
             self.preview.setHtml("<p style='color:#888'>Select a release note to preview it.</p>")
             self._update_counts()
             self.statusBar().showMessage(f"Loaded {len(feed.entries)} release note(s).", 5000)
@@ -583,6 +601,33 @@ class MainWindow(QMainWindow):
         entry = self._current_entry()
         if entry:
             self._show_entry(entry)
+
+    def set_theme(self, key: str) -> None:
+        self.settings.setValue("theme", key)
+        if key in self.theme_actions:
+            self.theme_actions[key].setChecked(True)
+        self.theme_manager.set_key(key)
+
+    def _render_feed_title(self) -> None:
+        """Feed title with its link; the link colour is fixed when the label text is set."""
+        if not self.feed:
+            return
+        link = self.theme_manager.theme.link
+        self.feed_title.setText(f'<h2>{_esc(self.feed.title)} <a href="{self.feed.url}" '
+                                f'style="font-size:small; color:{link}">open in Notion</a></h2>')
+
+    def _on_theme_changed(self, theme) -> None:
+        self._render_feed_title()
+        css = preview_css(theme)
+        self.preview.document().setDefaultStyleSheet(css)
+        self.hover.popup.set_css(css)
+        entry = self._current_entry()
+        if entry:
+            self._show_entry(entry)
+        else:
+            self.preview.setHtml(self.preview.toHtml())
+        if self.hover.popup.isVisible() and self.hover.popup.key:
+            self.hover.refresh(self.hover.popup.key)
 
     def _on_hover_toggled(self, on: bool) -> None:
         self.settings.setValue("hover_preview", on)

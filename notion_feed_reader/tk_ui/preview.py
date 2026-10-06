@@ -14,6 +14,8 @@ from typing import Optional
 
 from notion_feed_reader.markdown_text import is_text_property, property_blocks, strip_markdown
 from notion_feed_reader.models import Block, Entry, RichText, plain_text
+from notion_feed_reader.themes import Theme
+from notion_feed_reader.tk_ui import theming
 
 INDENT = 22
 BULLETS = ("•", "◦", "▪")
@@ -42,20 +44,30 @@ class PreviewRenderer:
 
         t = text
         t.configure(wrap="word", padx=14, pady=10, spacing1=2, spacing3=2, cursor="arrow")
-        t.tag_configure("muted", foreground="#6b6b6b")
-        t.tag_configure("prop_name", foreground="#6b6b6b")
         t.tag_configure("underline", underline=True)
         t.tag_configure("strike", overstrike=True)
-        t.tag_configure("inline_code", background="#efeee9")
-        t.tag_configure("link", foreground="#0b6bcb", underline=True)
-        t.tag_configure("block_code", background="#f4f3ef", lmargin1=INDENT, lmargin2=INDENT, rmargin=INDENT,
-                        spacing1=0, spacing3=0)
-        t.tag_configure("quote", foreground="#4a4a4a", lmargin1=INDENT, lmargin2=INDENT)
-        t.tag_configure("callout", background="#f1f0ec", lmargin1=INDENT // 2, lmargin2=INDENT // 2)
+        t.tag_configure("link", underline=True)
+        t.tag_configure("block_code", lmargin1=INDENT, lmargin2=INDENT, rmargin=INDENT, spacing1=0, spacing3=0)
+        t.tag_configure("quote", lmargin1=INDENT, lmargin2=INDENT)
+        t.tag_configure("callout", lmargin1=INDENT // 2, lmargin2=INDENT // 2)
         t.tag_configure("heading", spacing1=10, spacing3=4)
-        t.tag_configure("divider", foreground="#c8c8c8")
         t.tag_bind("link", "<Enter>", lambda _e: t.configure(cursor="hand2"))
         t.tag_bind("link", "<Leave>", lambda _e: t.configure(cursor="arrow"))
+        self.apply_theme(theming.current())
+
+    def apply_theme(self, th: Theme) -> None:
+        """Colours of the text widget and of every formatting tag."""
+        t = self.text
+        t.configure(background=th.surface, foreground=th.text, insertbackground=th.text,
+                    selectbackground=th.accent, selectforeground=th.accent_text,
+                    highlightbackground=th.border, highlightcolor=th.accent)
+        for tag in ("muted", "prop_name", "quote"):
+            t.tag_configure(tag, foreground=th.muted)
+        t.tag_configure("inline_code", background=th.code_bg)
+        t.tag_configure("block_code", background=th.code_bg)
+        t.tag_configure("callout", background=th.callout_bg)
+        t.tag_configure("link", foreground=th.link)
+        t.tag_configure("divider", foreground=th.border)
 
     # ------------------------------------------------------------ tag helpers
     def _font_tag(self, size: int, bold: bool = False, italic: bool = False, mono: bool = False) -> str:
