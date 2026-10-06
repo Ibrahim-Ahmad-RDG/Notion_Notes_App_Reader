@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
@@ -16,13 +16,13 @@ from PyQt6.QtWidgets import (
 )
 
 from notion_feed_reader import APP_NAME, __version__, auth
-from notion_feed_reader.export import safe_filename, write_per_entry, write_single
+from notion_feed_reader.export import ExportOptions, run_export, safe_filename
 from notion_feed_reader.export.html import PREVIEW_CSS, entry_to_html_fragment
 from notion_feed_reader.models import Entry, Feed, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
-from notion_feed_reader.ui.export_dialog import ExportDialog, ExportOptions
+from notion_feed_reader.ui.export_dialog import ExportDialog
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
 from notion_feed_reader.ui.workers import Task, TaskRunner
 
@@ -494,29 +494,11 @@ class MainWindow(QMainWindow):
             target = Path(path)
             self.settings.setValue("export_dir", str(target.parent))
 
-        feed = self.feed
-        source = self.source
-
-        def job(progress, cancelled):
-            todo = [e for e in entries if not e.body_loaded] if opts.include_body else []
-            for i, e in enumerate(todo, start=1):
-                if cancelled():
-                    return None
-                progress(i - 1, len(todo), f"Downloading “{e.title}” ({i}/{len(todo)})…")
-                e.blocks = source.load_body(e)
-            progress(len(todo), len(todo), "Writing files…")
-            out = entries if opts.include_body else [replace(e, blocks=None) for e in entries]
-            if opts.per_entry:
-                return write_per_entry(target, opts.fmt, feed.title, out, opts.include_properties,
-                                       feed.property_names, feed.url)
-            return [write_single(target, opts.fmt, feed.title, out, opts.include_properties,
-                                 feed.property_names, feed.url)]
-
         dlg = QProgressDialog("Preparing export…", "Cancel", 0, 0, self)
         dlg.setWindowTitle("Exporting")
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumDuration(0)
-        task = Task(job, report_progress=True)
+        task = Task(run_export, self.source, self.feed, entries, opts, target, report_progress=True)
         dlg.canceled.connect(task.cancel)
 
         def on_progress(done: int, total: int, text: str) -> None:
