@@ -74,6 +74,24 @@ def test_main_window_flow(app, tmp_path):
     assert w.hover.popup.isVisible()
     w.hover.hide()
 
+    # Field filters.
+    w.filters_btn.setChecked(True)
+    row = w.filter_panel.rows[0]
+    assert row.field.currentText() == "Version" and row.op.currentText() == "contains"
+    row.value_widget.setText("1.2")
+    assert [e.title for e in w.proxy.visible_entries()] == ["Release 1.2.0"]
+    assert w.filters_btn.text() == "Filters (1)"
+    row.field.setCurrentText("Release date")
+    row.op.setCurrentText("is on or before")
+    from PyQt6.QtCore import QDate
+    row.value_widget.setDate(QDate(2026, 2, 10))
+    assert [e.title for e in w.proxy.visible_entries()] == ["Release 1.1.0", "Release 1.0.0"]
+    w.load_feed("db")  # filters are remembered per database
+    _wait(app, lambda: w.filter_panel.rows and w.filter_panel.rows[0].value() == "2026-02-10")
+    assert w.proxy.rowCount() == 2
+    w.filter_panel.clear()
+    assert w.proxy.rowCount() == 3
+
     w.filter_edit.setText("1.1")
     assert [e.title for e in w.proxy.visible_entries()] == ["Release 1.1.0"]
     w.model.set_checked(w.proxy.visible_entries(), True)

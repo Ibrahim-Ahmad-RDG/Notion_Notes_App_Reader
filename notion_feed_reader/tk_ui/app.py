@@ -18,11 +18,12 @@ from typing import Optional
 
 from notion_feed_reader import APP_NAME, __version__, auth, feed_view
 from notion_feed_reader.export import ExportOptions, run_export, safe_filename
-from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry
+from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
+from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui.hover import HoverController
 from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
 from notion_feed_reader.tk_ui.preview import PreviewRenderer
@@ -177,13 +178,20 @@ class App:
         filt.pack(side="left", fill="x", expand=True)
         _placeholder(filt, self.filter_var, FILTER_HINT)
         self.filter_var.trace_add("write", lambda *_: self._refresh_table())
+        self.filters_btn = ttk.Button(bar, text="Filters ▾", command=self._toggle_filters)
+        self.filters_btn.pack(side="left", padx=(4, 0))
         ttk.Button(bar, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)).pack(side="left", padx=4)
         ttk.Button(bar, text="Untick all",
                    command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False)).pack(side="left")
         self.count_label = ttk.Label(bar, text="", foreground="#555")
         self.count_label.pack(side="left", padx=(8, 0))
 
+        self.filter_panel = FilterPanel(top, on_change=self._on_filters_changed)
+        self.filter_panel.add_btn.state(["disabled"])
+        self.filters_visible = False
+
         table_frame = ttk.Frame(top)
+        self.table_frame = table_frame
         table_frame.pack(fill="both", expand=True)
         self.table = ttk.Treeview(table_frame, show="headings", selectmode="browse")
         ys = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
@@ -293,6 +301,9 @@ class App:
         self.page_previews.clear()
         self.ws_tree.delete(*self.ws_tree.get_children())
         self._set_columns([])
+        self.filter_panel.set_feed(None, [])
+        if self.filters_visible:
+            self._toggle_filters()
         self.feed_title.configure(text="No feed loaded")
         self.feed_link.configure(text="")
         self.renderer.clear("Select a release note to preview it.")
@@ -442,7 +453,10 @@ class App:
             self.sort_column = feed_view.default_sort_column(feed)
             self.sort_desc = True
             self._set_columns(feed_view.columns(feed))
-            self._refresh_table()
+            saved = (self.settings.get("filters", {}) or {}).get(feed.id, [])
+            self.filter_panel.set_feed(feed, filters_from_json(feed, saved))  # also refreshes the table
+            if self.filter_panel.rows and not self.filters_visible:
+                self._toggle_filters()
             self.feed_title.configure(text=feed.title)
             self.feed_link.configure(text="open in Notion")
             self.renderer.clear("Select a release note to preview it.")
@@ -488,7 +502,8 @@ class App:
         feed = self.feed
         selected = self.table.selection()
         query = _real_text(self.filter_var)
-        self.shown = sorted((e for e in feed.entries if feed_view.matches(feed, e, query)),
+        filters = self.filter_panel.filters()
+        self.shown = sorted((e for e in feed.entries if feed_view.passes(feed, e, query, filters)),
                             key=lambda e: feed_view.sort_key(feed, e, self.sort_column), reverse=self.sort_desc)
         self.table.delete(*self.table.get_children())
         cols = feed_view.columns(feed)
@@ -508,6 +523,31 @@ class App:
     def _update_counts(self) -> None:
         total = len(self.feed.entries) if self.feed else 0
         self.count_label.configure(text=f"{len(self.shown)} of {total} shown · {len(self.checked)} ticked")
+
+    def _toggle_filters(self) -> None:
+        self.filters_visible = not self.filters_visible
+        if self.filters_visible:
+            self.filter_panel.pack(fill="x", pady=(0, 6), before=self.table_frame)
+            if self.feed and not self.filter_panel.rows:
+                self.filter_panel.add_filter()
+        else:
+            self.filter_panel.pack_forget()
+        self._update_filters_button()
+
+    def _update_filters_button(self) -> None:
+        active = self.filter_panel.active_count()
+        arrow = "▴" if self.filters_visible else "▾"
+        self.filters_btn.configure(text=f"Filters ({active}) {arrow}" if active else f"Filters {arrow}")
+
+    def _on_filters_changed(self) -> None:
+        if not hasattr(self, "table"):
+            return  # still building the window
+        if self.feed:
+            saved = dict(self.settings.get("filters", {}) or {})
+            saved[self.feed.id] = filters_to_json(self.filter_panel.filters())
+            self.settings.set("filters", saved)
+        self._update_filters_button()
+        self._refresh_table()
 
     def _entry(self, iid: str) -> Optional[Entry]:
         if not self.feed:
