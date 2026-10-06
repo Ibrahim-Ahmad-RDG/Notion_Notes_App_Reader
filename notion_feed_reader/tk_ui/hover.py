@@ -6,6 +6,8 @@ from tkinter import ttk
 from typing import Callable, Hashable, Optional
 
 from notion_feed_reader.models import Entry
+from notion_feed_reader.themes import Theme
+from notion_feed_reader.tk_ui import theming
 from notion_feed_reader.tk_ui.preview import PreviewRenderer
 
 # content(key) -> (entry to render, property order) or None
@@ -20,12 +22,12 @@ class HoverPopup:
         self.win.withdraw()
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
-        border = tk.Frame(self.win, background="#b9b9b9", padx=1, pady=1)
-        border.pack(fill="both", expand=True)
-        inner = tk.Frame(border, background="white")
-        inner.pack(fill="both", expand=True)
-        self.text = tk.Text(inner, width=66, height=22, relief="flat", borderwidth=0,
-                            highlightthickness=0, background="white")
+        self.border = tk.Frame(self.win, padx=1, pady=1)
+        self.border.pack(fill="both", expand=True)
+        self.inner = tk.Frame(self.border)
+        self.inner.pack(fill="both", expand=True)
+        inner = self.inner
+        self.text = tk.Text(inner, width=66, height=22, relief="flat", borderwidth=0, highlightthickness=0)
         sb = ttk.Scrollbar(inner, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=sb.set)
         self.text.pack(side="left", fill="both", expand=True)
@@ -33,6 +35,12 @@ class HoverPopup:
         self.renderer = PreviewRenderer(self.text)
         self.key: Optional[Hashable] = None
         self.interpret_markdown = True
+        self.apply_theme(theming.current())
+
+    def apply_theme(self, th: Theme) -> None:
+        self.border.configure(background=th.border)
+        self.inner.configure(background=th.surface)
+        self.renderer.apply_theme(th)
 
     @property
     def visible(self) -> bool:

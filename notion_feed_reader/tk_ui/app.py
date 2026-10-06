@@ -16,7 +16,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
-from notion_feed_reader import APP_NAME, __version__, auth, feed_view
+from notion_feed_reader import APP_NAME, __version__, auth, feed_view, themes
 from notion_feed_reader.errors import log_exception
 from notion_feed_reader.export import ExportOptions, run_export, safe_filename
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
@@ -26,6 +26,7 @@ from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.resources import ICON_ICO, ICON_PNG, set_windows_app_id
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
+from notion_feed_reader.tk_ui import theming
 from notion_feed_reader.tk_ui.hover import HoverController
 from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
 from notion_feed_reader.tk_ui.preview import PreviewRenderer
@@ -58,6 +59,9 @@ class App:
         self.export_options = self._load_export_options()
         self.markdown_var = tk.BooleanVar(value=self.settings.get("interpret_markdown", True))
         self.hover_var = tk.BooleanVar(value=self.settings.get("hover_preview", True))
+        self.theme_var = tk.StringVar(value=self.settings.get("theme", themes.DEFAULT))
+        self._system_dark = themes.windows_prefers_dark()
+        theming.apply(root, themes.resolve(self.theme_var.get(), self._system_dark))
 
         root.title(f"{APP_NAME} {__version__} (Tkinter)")
         root.geometry(self.settings.get("geometry", "1400x860"))
@@ -75,6 +79,40 @@ class App:
         self.hover.popup.interpret_markdown = self.markdown_var.get()
         self.hover.watch(self.table, self._table_hover_key)
         self.hover.watch(self.ws_tree, self._tree_hover_key)
+
+        # Dialogs get a title bar matching the theme when they appear.
+        root.bind_class("Toplevel", "<Map>", lambda e: theming.set_title_bar(e.widget), add="+")
+        root.bind("<Map>", lambda e: theming.set_title_bar(root) if e.widget is root else None, add="+")
+        self.apply_theme()
+        self.root.after(3000, self._follow_system_theme)
+
+    # ---------------------------------------------------------------- themes
+    def set_theme(self, key: str) -> None:
+        self.theme_var.set(key)
+        self.settings.set("theme", key)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        theme = themes.resolve(self.theme_var.get(), self._system_dark)
+        theming.apply(self.root, theme)
+        self.table.tag_configure("odd", background=theme.alt_row)
+        self.renderer.apply_theme(theme)
+        self.hover.popup.apply_theme(theme)
+        entry = self._current_entry()
+        if entry:
+            self._show_entry(entry)
+
+    def _follow_system_theme(self) -> None:
+        """While 'System' is selected, switch when Windows changes between light and dark."""
+        try:
+            if self.theme_var.get() == themes.SYSTEM:
+                dark = themes.windows_prefers_dark()
+                if dark != self._system_dark:
+                    self._system_dark = dark
+                    self.apply_theme()
+            self.root.after(3000, self._follow_system_theme)
+        except tk.TclError:
+            pass  # window closed
 
     # ------------------------------------------------------------------ build
     def _build_menu(self) -> None:
@@ -94,6 +132,14 @@ class App:
                                   command=self._on_markdown_toggled)
         view_menu.add_checkbutton(label="Preview on hover", variable=self.hover_var,
                                   command=self._on_hover_toggled)
+        view_menu.add_separator()
+        theme_menu = tk.Menu(view_menu, tearoff=False)
+        for key, label in themes.CHOICES:
+            theme_menu.add_radiobutton(label=label, value=key, variable=self.theme_var,
+                                       command=lambda k=key: self.set_theme(k))
+            if key == themes.SYSTEM:
+                theme_menu.add_separator()
+        view_menu.add_cascade(label="Theme", menu=theme_menu)
         help_menu = tk.Menu(menubar, tearoff=False)
         help_menu.add_command(label="About", command=self._about)
         menubar.add_cascade(label="File", menu=self.file_menu)
@@ -156,7 +202,7 @@ class App:
         self.ws_tree.bind("<Return>", self._on_tree_activate)
         self.ws_tree.bind("<Button-3>", self._tree_menu)
 
-        ttk.Label(f, wraplength=330, foreground="#666", justify="left", text=(
+        ttk.Label(f, wraplength=330, style="Muted.TLabel", justify="left", text=(
             "Expand a workspace and double-click the release notes page or database. "
             "Guest workspaces only show the pages shared with you."
         )).pack(anchor="w", pady=(6, 0))
@@ -170,7 +216,7 @@ class App:
         title_row.pack(fill="x")
         self.feed_title = ttk.Label(title_row, text="No feed loaded", font=("TkDefaultFont", 14, "bold"))
         self.feed_title.pack(side="left")
-        self.feed_link = ttk.Label(title_row, text="", foreground="#0b6bcb", cursor="hand2")
+        self.feed_link = ttk.Label(title_row, text="", style="Link.TLabel", cursor="hand2")
         self.feed_link.pack(side="left", padx=10)
         self.feed_link.bind("<Button-1>", lambda _e: self.feed and webbrowser.open(self.feed.url))
 
@@ -186,7 +232,7 @@ class App:
         ttk.Button(bar, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)).pack(side="left", padx=4)
         ttk.Button(bar, text="Untick all",
                    command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False)).pack(side="left")
-        self.count_label = ttk.Label(bar, text="", foreground="#555")
+        self.count_label = ttk.Label(bar, text="", style="Muted.TLabel")
         self.count_label.pack(side="left", padx=(8, 0))
 
         self.filter_panel = FilterPanel(top, on_change=self._on_filters_changed)
@@ -205,15 +251,13 @@ class App:
         xs.grid(row=1, column=0, sticky="ew")
         table_frame.rowconfigure(0, weight=1)
         table_frame.columnconfigure(0, weight=1)
-        self.table.tag_configure("odd", background="#f6f6f4")
         self.table.bind("<<TreeviewSelect>>", self._on_select)
         self.table.bind("<Button-1>", self._on_table_click, add="+")
         self.table.bind("<space>", lambda _e: self._toggle_selected())
         self.table.bind("<Double-1>", self._on_table_double)
 
         bottom = ttk.Frame(split, padding=(8, 0, 8, 6))
-        self.preview = tk.Text(bottom, relief="flat", borderwidth=1, highlightthickness=1,
-                               highlightbackground="#d0d0d0", background="white")
+        self.preview = tk.Text(bottom, relief="flat", borderwidth=1, highlightthickness=1)
         psb = ttk.Scrollbar(bottom, orient="vertical", command=self.preview.yview)
         self.preview.configure(yscrollcommand=psb.set)
         self.preview.pack(side="left", fill="both", expand=True)
@@ -230,7 +274,7 @@ class App:
         bar.pack(side="bottom", fill="x", before=self.root.pack_slaves()[0])
         self.status = ttk.Label(bar, text="")
         self.status.pack(side="left")
-        self.user_label = ttk.Label(bar, text="Not signed in", foreground="#555")
+        self.user_label = ttk.Label(bar, text="Not signed in", style="Muted.TLabel")
         self.user_label.pack(side="right")
         self._status_job: Optional[str] = None
 
@@ -810,13 +854,13 @@ def _placeholder(entry: ttk.Entry, var: tk.StringVar, text: str) -> None:
     """Grey hint text shown while the entry is empty and unfocused (ttk has no placeholder option)."""
     def show(_e=None) -> None:
         if not var.get():
-            entry.configure(foreground="#888")
+            entry.configure(style="Hint.TEntry")
             var.set(text)
 
     def hide(_e=None) -> None:
-        if var.get() == text and str(entry.cget("foreground")) == "#888":
+        if var.get() == text and str(entry.cget("style")) == "Hint.TEntry":
             var.set("")
-            entry.configure(foreground="")
+            entry.configure(style="TEntry")
 
     entry.bind("<FocusIn>", hide, add="+")
     entry.bind("<FocusOut>", show, add="+")
@@ -881,11 +925,7 @@ def main() -> int:
                              parent=root)
 
     root.report_callback_exception = report
-    try:
-        ttk.Style(root).theme_use("vista" if sys.platform == "win32" else "clam")
-    except tk.TclError:
-        pass
-    app = App(root)
+    app = App(root)  # applies the saved theme
     root.after(100, app.start)
     root.mainloop()
     return 0

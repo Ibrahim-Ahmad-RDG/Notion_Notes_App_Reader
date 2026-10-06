@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("NotionDWFeedReader")
     app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(__version__)
-    app.setStyle("Fusion")
+    app.setStyle("Fusion")  # the window's ThemeManager applies the chosen theme's palette
 
     from notion_feed_reader.ui.main_window import MainWindow
 
