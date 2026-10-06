@@ -18,11 +18,13 @@ from PyQt6.QtWidgets import (
 from notion_feed_reader import APP_NAME, __version__, auth
 from notion_feed_reader.export import ExportOptions, run_export, safe_filename
 from notion_feed_reader.export.html import PREVIEW_CSS, entry_to_html_fragment
-from notion_feed_reader.models import Entry, Feed, TreeNode
+from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry
+from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
+from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
 from notion_feed_reader.ui.workers import Task, TaskRunner
 
@@ -42,11 +44,17 @@ class MainWindow(QMainWindow):
         self.creds: Optional[auth.Credentials] = None
         self.feed: Optional[Feed] = None
         self.loading_bodies: set[str] = set()
+        self.page_previews: dict[str, list] = {}   # page id -> blocks, for workspace-tree hover
+        self.hover_nodes: dict[str, TreeNode] = {}
         self.export_options = self._load_export_options()
 
         self._build_actions()
         self._build_workspace_dock()
         self._build_central()
+        self.hover = HoverController(self, self._hover_key, self._hover_html)
+        self.hover.enabled = self.act_hover.isChecked()
+        self.hover.watch(self.table)
+        self.hover.watch(self.tree)
         self.user_label = QLabel("Not signed in")
         self.statusBar().addPermanentWidget(self.user_label)
         self._set_signed_in(False)
@@ -77,8 +85,16 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.act_export)
         file_menu.addSeparator()
         file_menu.addAction(QAction("E&xit", self, triggered=self.close, shortcut=QKeySequence("Ctrl+Q")))
+        self.act_markdown = QAction("Format Markdown typed in Notion text", self, checkable=True)
+        self.act_markdown.setChecked(self.settings.value("interpret_markdown", True, type=bool))
+        self.act_markdown.toggled.connect(self._on_markdown_toggled)
+        self.act_hover = QAction("Preview on hover", self, checkable=True)
+        self.act_hover.setChecked(self.settings.value("hover_preview", True, type=bool))
+        self.act_hover.toggled.connect(self._on_hover_toggled)
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_refresh, self.act_reload])
+        view_menu.addSeparator()
+        view_menu.addActions([self.act_markdown, self.act_hover])
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(QAction("About", self, triggered=self._about))
 
@@ -256,6 +272,8 @@ class MainWindow(QMainWindow):
         self.creds = None
         self.feed = None
         self.model.set_feed(None)
+        self.hover.hide()
+        self.page_previews.clear()
         self.tree.clear()
         self.feed_title.setText("<h2>No feed loaded</h2>")
         self.preview.clear()
@@ -289,6 +307,8 @@ class MainWindow(QMainWindow):
     def refresh_workspaces(self) -> None:
         if not self.source:
             return
+        self.hover.hide()
+        self.page_previews.clear()
         self.tree.clear()
         loading = QTreeWidgetItem(["Loading workspaces…"])
         self.tree.addTopLevelItem(loading)
@@ -316,7 +336,6 @@ class MainWindow(QMainWindow):
             label += "  (guest)"
         item = QTreeWidgetItem([label])
         item.setData(0, NODE_ROLE, node)
-        item.setToolTip(0, f"{node.kind}: {node.title}")
         if node.has_children:
             placeholder = QTreeWidgetItem(["Loading…"])
             placeholder.setData(0, NODE_ROLE, PLACEHOLDER)
@@ -428,27 +447,107 @@ class MainWindow(QMainWindow):
         if not entry:
             return
         self._show_entry(entry)
-        if not entry.body_loaded and entry.id not in self.loading_bodies:
-            self.loading_bodies.add(entry.id)
+        self._ensure_body(entry)
 
-            def ok(blocks, e=entry) -> None:
-                e.blocks = blocks
-                self.loading_bodies.discard(e.id)
-                if self._current_entry() is e:
-                    self._show_entry(e)
+    def _ensure_body(self, entry: Entry) -> None:
+        """Load the page content in the background, then refresh the preview and hover popup."""
+        if entry.body_loaded or entry.id in self.loading_bodies or not self.source:
+            return
+        self.loading_bodies.add(entry.id)
 
-            def fail(exc: Exception, e=entry) -> None:
-                self.loading_bodies.discard(e.id)
-                if isinstance(exc, AuthError):
-                    self._on_error("Could not load page")(exc)
-                elif self._current_entry() is e:
-                    self.preview.setHtml(f"<p style='color:#b00'>Could not load this page: {_esc(str(exc))}</p>")
+        def ok(blocks, e=entry) -> None:
+            e.blocks = blocks
+            self.loading_bodies.discard(e.id)
+            if self._current_entry() is e:
+                self._show_entry(e)
+            self.hover.refresh(("entry", e.id))
 
-            self.runner.run(self.source.load_body, entry, on_done=ok, on_failed=fail)
+        def fail(exc: Exception, e=entry) -> None:
+            self.loading_bodies.discard(e.id)
+            if isinstance(exc, AuthError):
+                self._on_error("Could not load page")(exc)
+            elif self._current_entry() is e:
+                self.preview.setHtml(f"<p style='color:#b00'>Could not load this page: {_esc(str(exc))}</p>")
+
+        self.runner.run(self.source.load_body, entry, on_done=ok, on_failed=fail)
 
     def _show_entry(self, entry: Entry) -> None:
         order = self.feed.property_names if self.feed else None
-        self.preview.setHtml(entry_to_html_fragment(entry, order))
+        shown = display_entry(entry, self.act_markdown.isChecked())
+        self.preview.setHtml(entry_to_html_fragment(shown, order))
+
+    # ----------------------------------------------------------------- hover
+    def _hover_key(self, view, index):
+        if not index.isValid():
+            return None
+        if view is self.table:
+            entry = self.proxy.data(index.siblingAtColumn(0), ENTRY_ROLE)
+            return ("entry", entry.id) if entry else None
+        item = self.tree.itemFromIndex(index)
+        node = item.data(0, NODE_ROLE) if item else None
+        if isinstance(node, TreeNode):
+            self.hover_nodes[node.id] = node
+            return ("node", node.id)
+        return None
+
+    def _hover_html(self, key) -> str:
+        kind, ident = key
+        if kind == "entry":
+            entry = next((e for e in self.model.entries if e.id == ident), None)
+            if not entry:
+                return ""
+            self._ensure_body(entry)
+            shown = display_entry(entry, self.act_markdown.isChecked(), HOVER_MAX_BLOCKS)
+            return entry_to_html_fragment(shown, self.feed.property_names if self.feed else None)
+
+        node = self.hover_nodes.get(ident)
+        if not node:
+            return ""
+        title = _esc(node.title)
+        if node.kind in ("workspace", "teamspace"):
+            what = ("Guest workspace: you can see the pages Altodata shared with you."
+                    if node.is_guest else node.kind.capitalize())
+            return f"<h2>{_esc(node.icon or '🏢')} {title}</h2><p>{what}</p><p style='color:#888'>Expand it to browse.</p>"
+        if node.kind == "database":
+            return (f"<h2>🗃️ {title}</h2><p>Database. Double-click to load its release notes into the table.</p>"
+                    f"<p><a href='{page_url(node.id)}'>Open in Notion</a></p>")
+        if node.id not in self.page_previews:
+            self._load_page_preview(node)
+        page = Entry(id=node.id, title=node.title, url=page_url(node.id), blocks=self.page_previews.get(node.id))
+        hint = "<p style='color:#888'><i>Double-click to load this page as a feed.</i></p>"
+        return entry_to_html_fragment(display_entry(page, self.act_markdown.isChecked(), HOVER_MAX_BLOCKS)) + hint
+
+    def _load_page_preview(self, node: TreeNode) -> None:
+        if not self.source or node.id in self.loading_bodies:
+            return
+        self.loading_bodies.add(node.id)
+        stub = Entry(id=node.id, title=node.title, url=page_url(node.id))
+
+        def ok(blocks) -> None:
+            self.loading_bodies.discard(node.id)
+            self.page_previews[node.id] = blocks
+            self.hover.refresh(("node", node.id))
+
+        def fail(exc: Exception) -> None:
+            self.loading_bodies.discard(node.id)
+            self.page_previews[node.id] = [Block(type="paragraph", rich_text=[
+                RichText(f"Could not load this page: {exc}", italic=True)])]
+            self.hover.refresh(("node", node.id))
+
+        self.runner.run(self.source.load_body, stub, on_done=ok, on_failed=fail)
+
+    def _on_markdown_toggled(self, on: bool) -> None:
+        self.settings.setValue("interpret_markdown", on)
+        entry = self._current_entry()
+        if entry:
+            self._show_entry(entry)
+
+    def _on_hover_toggled(self, on: bool) -> None:
+        self.settings.setValue("hover_preview", on)
+        if hasattr(self, "hover"):
+            self.hover.enabled = on
+            if not on:
+                self.hover.hide()
 
     def _open_selected_in_notion(self) -> None:
         entry = self._current_entry()

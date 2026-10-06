@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from notion_feed_reader.export import html as html_export
 from notion_feed_reader.export import markdown as md_export
+from notion_feed_reader.markdown_text import expand_markdown
 from notion_feed_reader.models import Entry, Feed
 
 FORMATS = {"markdown": ".md", "html": ".html"}
@@ -21,6 +22,7 @@ class ExportOptions:
     checked_only: bool = True      # ticked entries vs. every entry currently shown
     include_properties: bool = True
     include_body: bool = True
+    interpret_markdown: bool = True  # format Markdown typed into Notion as plain text
 
 
 def run_export(source, feed: Feed, entries: list[Entry], opts: ExportOptions, target: Path,
@@ -37,7 +39,12 @@ def run_export(source, feed: Feed, entries: list[Entry], opts: ExportOptions, ta
         progress(i - 1, len(todo), f"Downloading “{e.title}” ({i}/{len(todo)})…")
         e.blocks = source.load_body(e)
     progress(len(todo), len(todo), "Writing files…")
-    out = entries if opts.include_body else [replace(e, blocks=None) for e in entries]
+    if not opts.include_body:
+        out = [replace(e, blocks=None) for e in entries]
+    elif opts.interpret_markdown:
+        out = [replace(e, blocks=expand_markdown(e.blocks)) for e in entries]
+    else:
+        out = entries
     if opts.per_entry:
         return write_per_entry(target, opts.fmt, feed.title, out, opts.include_properties,
                                feed.property_names, feed.url)

@@ -58,8 +58,31 @@ def test_tk_main_window_flow(root, tmp_path):
     root.update()
     text = app.preview.get("1.0", "end")
     for expected in ("Release 1.2.0", "Version:", "Change in Release 1.2.0", "•", "◦", "1.", "2.",
-                     "☑", "SELECT 1;", "Ticket", "DW-1", "💡"):
+                     "☑", "SELECT 1;", "Ticket", "DW-1", "💡", "Pasted heading", "pasted bullet"):
         assert expected in text, expected
+    # Pasted Markdown is formatted, not shown literally.
+    assert "## Pasted" not in text and "**pasted**" not in text
+    app.markdown_var.set(False)
+    app._on_markdown_toggled()
+    assert "## Pasted heading" in app.preview.get("1.0", "end")
+    app.markdown_var.set(True)
+    app._on_markdown_toggled()
+
+    # Hover popup over a release note and over a workspace-tree page.
+    app.hover._pending_pos = (100, 100)
+    app.hover._pending = ("entry", "e1")
+    app.hover._show_pending()
+    _wait(root, lambda: app.feed.entries[0].body_loaded)
+    root.update()
+    assert app.hover.popup.visible and app.hover.popup.key == ("entry", "e1")
+    assert "Change in Release 1.0.0" in app.hover.popup.text.get("1.0", "end")
+    app.hover.hide()
+    db_iid = next(i for i, n in app.tree_nodes.items() if n.kind == "database")
+    entry, _ = app._hover_content(("node", db_iid))
+    assert "Double-click" in entry.blocks[0].rich_text[0].text
+    ws_iid = next(i for i, n in app.tree_nodes.items() if n.kind == "workspace")
+    entry, _ = app._hover_content(("node", ws_iid))
+    assert "Guest workspace" in entry.blocks[0].rich_text[0].text
 
     # Filtering and ticking.
     app.filter_var.set("1.1")

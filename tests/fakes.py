@@ -42,4 +42,7 @@ class FakeSource:
                   rows=[[[RichText("Ticket")], [RichText("Status")]], [[RichText("DW-1")], [RichText("Done")]]]),
             Block(type="divider"),
             Block(type="callout", rich_text=[RichText("Heads up")], icon="💡"),
+            # Markdown pasted into Notion as plain text, one paragraph per line.
+            Block(type="paragraph", rich_text=[RichText("## Pasted heading")]),
+            Block(type="paragraph", rich_text=[RichText("- **pasted** bullet")]),
         ]

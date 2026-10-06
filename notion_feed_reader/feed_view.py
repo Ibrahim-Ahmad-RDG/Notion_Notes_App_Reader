@@ -1,9 +1,25 @@
 """Toolkit-independent helpers for showing a feed as a table."""
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import replace
+from typing import Any, Optional
 
-from notion_feed_reader.models import Entry, Feed
+from notion_feed_reader.markdown_text import expand_markdown
+from notion_feed_reader.models import Block, Entry, Feed, RichText
+
+HOVER_MAX_BLOCKS = 40
+
+
+def display_entry(entry: Entry, interpret_markdown: bool = True, max_blocks: Optional[int] = None) -> Entry:
+    """A copy of ``entry`` prepared for display: Markdown formatted, optionally shortened."""
+    blocks = entry.blocks
+    if blocks is not None and interpret_markdown:
+        blocks = expand_markdown(blocks)
+    if blocks is not None and max_blocks and len(blocks) > max_blocks:
+        more = len(blocks) - max_blocks
+        blocks = blocks[:max_blocks] + [Block(type="paragraph", rich_text=[
+            RichText(f"… {more} more block(s). Select the release note to read all of it.", italic=True)])]
+    return replace(entry, blocks=blocks)
 
 
 def columns(feed: Feed) -> list[str]:
