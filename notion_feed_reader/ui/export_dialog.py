@@ -46,10 +46,8 @@ class ExportDialog(QDialog):
         self.props.setChecked(last.include_properties)
         self.body = QCheckBox("Include page content (downloads each page)")
         self.body.setChecked(last.include_body)
-        self.markdown = QCheckBox("Format Markdown typed into Notion as plain text (## headings, - lists, **bold**…)")
+        self.markdown = QCheckBox("Format Markdown typed into Notion (fields such as Description, and page content)")
         self.markdown.setChecked(last.interpret_markdown)
-        self.body.toggled.connect(self.markdown.setEnabled)
-        self.markdown.setEnabled(last.include_body)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Export…")

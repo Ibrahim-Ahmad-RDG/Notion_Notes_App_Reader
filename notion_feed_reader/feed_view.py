@@ -5,7 +5,7 @@ import re
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Optional
 
-from notion_feed_reader.markdown_text import expand_markdown
+from notion_feed_reader.markdown_text import expand_markdown, is_text_property, strip_markdown
 from notion_feed_reader.models import Block, Entry, Feed, RichText
 
 HOVER_MAX_BLOCKS = 40
@@ -38,9 +38,24 @@ def cell_text(feed: Feed, entry: Entry, column: int) -> str:
     return entry.properties.get(cols[column], "")
 
 
-def sort_key(feed: Feed, entry: Entry, column: int) -> Any:
-    """Numbers sort numerically; everything else (including ISO dates) as text."""
+def cell_display(feed: Feed, entry: Entry, column: int, interpret_markdown: bool = True) -> str:
+    """Cell text as shown in the table: Markdown in text fields is reduced to clean plain text.
+
+    A table cell is one line, so "## Fixes\\n- **Sync** bug" is shown as "Fixes · Sync bug";
+    the preview, hover popup and exports show it fully formatted.
+    """
     text = cell_text(feed, entry, column)
+    if not interpret_markdown:
+        return text
+    cols = columns(feed)
+    if column == 0 or (0 < column < len(cols) - 2 and is_text_property(feed.property_types.get(cols[column]))):
+        return strip_markdown(text)
+    return text
+
+
+def sort_key(feed: Feed, entry: Entry, column: int, interpret_markdown: bool = True) -> Any:
+    """Numbers sort numerically; everything else (including ISO dates) as the displayed text."""
+    text = cell_display(feed, entry, column, interpret_markdown)
     if feed.property_types.get(columns(feed)[column]) == "number":
         try:
             return (0, float(text), "")

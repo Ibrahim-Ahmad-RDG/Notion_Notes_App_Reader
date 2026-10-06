@@ -8,14 +8,23 @@ from __future__ import annotations
 
 import tkinter as tk
 import webbrowser
+from dataclasses import replace
 from tkinter import font as tkfont
 from typing import Optional
 
+from notion_feed_reader.markdown_text import is_text_property, property_blocks, strip_markdown
 from notion_feed_reader.models import Block, Entry, RichText, plain_text
 
 INDENT = 22
 BULLETS = ("•", "◦", "▪")
 HEADING_SIZES = {0: 18, 1: 15, 2: 13, 3: 12}
+
+
+def _smaller_headings(b: Block) -> Block:
+    """Headings inside a property value should not outrank the page title."""
+    if b.type in ("heading_1", "heading_2"):
+        b = replace(b, type="heading_3")
+    return replace(b, children=[_smaller_headings(c) for c in b.children])
 
 
 class PreviewRenderer:
@@ -29,6 +38,7 @@ class PreviewRenderer:
         self._font_tags: set[str] = set()
         self._indent_tags: set[str] = set()
         self._links: dict[str, str] = {}
+        self._bullet_offset = 0
 
         t = text
         t.configure(wrap="word", padx=14, pady=10, spacing1=2, spacing3=2, cursor="arrow")
@@ -102,16 +112,33 @@ class PreviewRenderer:
             self._insert(message, "muted", self._font_tag(self.size, italic=True))
         self.text.configure(state="disabled")
 
-    def render(self, entry: Entry, property_order: Optional[list[str]] = None) -> None:
+    def render(self, entry: Entry, property_order: Optional[list[str]] = None,
+               interpret_markdown: bool = True) -> None:
         self.clear()
         self.text.configure(state="normal")
-        self._insert(entry.title + "\n", self._font_tag(HEADING_SIZES[0], bold=True), "heading")
+        title = strip_markdown(entry.title) if interpret_markdown else entry.title
+        self._insert(title + "\n", self._font_tag(HEADING_SIZES[0], bold=True), "heading")
 
         for name in property_order or list(entry.properties):
             value = entry.properties.get(name, "")
-            if value:
-                self._insert(f"{name}:  ", "prop_name", self._font_tag(self.size))
+            if not value:
+                continue
+            self._insert(f"{name}:  ", "prop_name", self._font_tag(self.size))
+            if not is_text_property(entry.property_types.get(name)):
                 self._insert(value + "\n", self._font_tag(self.size))
+                continue
+            blocks = property_blocks(value, entry.rich_properties.get(name), interpret_markdown)
+            if len(blocks) == 1 and blocks[0].type == "paragraph" and not blocks[0].children:
+                self._runs(blocks[0].rich_text)  # formatted, on the same line as the name
+                self._insert("\n")
+            else:
+                # Structured Markdown (lists, headings…) shown as a small indented document.
+                self._insert("\n")
+                self._bullet_offset = 1  # indented, but its lists are still top-level lists
+                try:
+                    self._blocks([_smaller_headings(b) for b in blocks], 1)
+                finally:
+                    self._bullet_offset = 0
         if entry.last_edited_time:
             self._insert("Last edited:  ", "prop_name", self._font_tag(self.size))
             self._insert(entry.last_edited_time.strftime("%Y-%m-%d %H:%M UTC") + "\n", self._font_tag(self.size))
@@ -148,7 +175,7 @@ class PreviewRenderer:
             return
         if b.type in ("bulleted_list_item", "numbered_list_item", "to_do", "toggle"):
             if b.type == "bulleted_list_item":
-                marker = BULLETS[level % len(BULLETS)] + "  "
+                marker = BULLETS[(level - self._bullet_offset) % len(BULLETS)] + "  "
             elif b.type == "numbered_list_item":
                 marker = f"{number}.  "
             elif b.type == "to_do":

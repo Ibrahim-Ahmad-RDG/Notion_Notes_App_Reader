@@ -62,9 +62,18 @@ def test_tk_main_window_flow(root, tmp_path):
         assert expected in text, expected
     # Pasted Markdown is formatted, not shown literally.
     assert "## Pasted" not in text and "**pasted**" not in text
+    # The Description field: clean one-line text in the table, formatted in the preview.
+    assert app.table.set("e3", "c3") == "Fixes · Sync bug in warrant export · Login issue DW-9"
+    assert app.table.set("e2", "c3") == "Hotfix for the auth service"
+    assert "Fixes" in text and "Sync bug in warrant export" in text and "DW-9" in text
+    assert "## Fixes" not in text and "**Sync**" not in text and "](https" not in text
+    sync_tags = app.preview.tag_names(app.preview.search("Sync", "1.0"))
+    assert any(t.startswith("font_") and t.split("_")[2][0] == "1" for t in sync_tags)  # bold
     app.markdown_var.set(False)
     app._on_markdown_toggled()
     assert "## Pasted heading" in app.preview.get("1.0", "end")
+    assert "## Fixes" in app.preview.get("1.0", "end")
+    assert app.table.set("e3", "c3").startswith("## Fixes")
     app.markdown_var.set(True)
     app._on_markdown_toggled()
 

@@ -56,12 +56,9 @@ class ExportDialog(_Modal):
                         variable=self.props).pack(anchor="w")
         ttk.Checkbutton(self.body, text="Include page content (downloads each page)",
                         variable=self.body_var).pack(anchor="w")
-        md = ttk.Checkbutton(self.body, variable=self.markdown,
-                             text="Format Markdown typed into Notion as plain text (## headings, - lists, **bold**…)")
-        md.pack(anchor="w")
-        sync = lambda *_: md.state(["!disabled"] if self.body_var.get() else ["disabled"])  # noqa: E731
-        self.body_var.trace_add("write", sync)
-        sync()
+        ttk.Checkbutton(self.body, variable=self.markdown,
+                        text="Format Markdown typed into Notion (fields such as Description, and page content)"
+                        ).pack(anchor="w")
 
         buttons = ttk.Frame(self.body)
         buttons.pack(fill="x", pady=(14, 0))
