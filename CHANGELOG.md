@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.6.0] - 2026-10-06
+
+### Changed
+- **The title bar blends with the theme** on Windows 11. Its background takes the theme's window colour
+  (so it runs into the menu bar and toolbar), with the title in the theme's text colour and a matching
+  window border, for the main window and every dialog, and it updates as soon as the theme changes.
+  Windows 10 still gets a light or dark title bar.
+- Tkinter edition: the menu bar is now drawn in the theme's colours. Windows' own menu bar stayed white in
+  every theme. `Alt+F`, `Alt+V` and `Alt+H` open the menus. In dark themes the drop-down menus are dark
+  too.
+
 ## [1.5.0] - 2026-10-06
 
 ### Added

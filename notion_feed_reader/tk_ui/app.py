@@ -122,7 +122,9 @@ class App:
 
     # ------------------------------------------------------------------ build
     def _build_menu(self) -> None:
-        menubar = tk.Menu(self.root)
+        # Windows draws Tk's native menu bar itself and ignores colours, so it would stay
+        # white under a themed title bar. A ttk menu bar follows the theme instead.
+        menubar = self.root
         self.file_menu = tk.Menu(menubar, tearoff=False)
         self.file_menu.add_command(label="Sign in…", command=self.sign_in)
         self.file_menu.add_command(label="Sign out", command=self.sign_out)
@@ -150,15 +152,26 @@ class App:
         view_menu.add_cascade(label="Theme", menu=theme_menu)
         help_menu = tk.Menu(menubar, tearoff=False)
         help_menu.add_command(label="About", command=self._about)
-        menubar.add_cascade(label="File", menu=self.file_menu)
-        menubar.add_cascade(label="View", menu=view_menu)
-        menubar.add_cascade(label="Help", menu=help_menu)
-        self.root.configure(menu=menubar)
+
+        bar = ttk.Frame(self.root, style="Menubar.TFrame")
+        bar.pack(side="top", fill="x")
+        self.menu_buttons: dict[str, ttk.Menubutton] = {}
+        for label, menu, key in (("File", self.file_menu, "f"), ("View", view_menu, "v"), ("Help", help_menu, "h")):
+            mb = ttk.Menubutton(bar, text=label, menu=menu, underline=0, style="Menubar.TMenubutton",
+                                width=len(label))  # clam would otherwise force a wide minimum
+            mb.pack(side="left")
+            self.menu_buttons[label] = mb
+            self.root.bind_all(f"<Alt-{key}>", lambda _e, b=mb, m=menu: self._post_menu(b, m))
         self.root.bind_all("<Control-e>", lambda _e: self.export())
         self.root.bind_all("<Control-comma>", lambda _e: self.open_settings())
         self.root.bind_all("<Control-q>", lambda _e: self.close())
         self.root.bind_all("<Control-r>", lambda _e: self.reload_feed())
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
+
+    def _post_menu(self, button: ttk.Menubutton, menu: tk.Menu) -> str:
+        """Open a menu bar menu from the keyboard (Alt+F, Alt+V, Alt+H)."""
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+        return "break"
 
     def _build_toolbar(self) -> None:
         bar = ttk.Frame(self.root, padding=(8, 6))
