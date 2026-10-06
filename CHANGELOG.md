@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1] - 2026-10-06
+
+### Fixed
+- Garbled punctuation and workspace icons in the main window (for example in "Sign in…"), caused by a
+  mis-encoded source file. Added a test that rejects mis-encoded files.
+
 ## [1.0.0] - 2026-10-06
 
 ### Added
