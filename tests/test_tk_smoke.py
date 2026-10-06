@@ -147,6 +147,28 @@ def test_tk_main_window_flow(root, tmp_path):
     app.set_theme("system")
     assert app.settings.get("theme") == "system"
 
+    # Settings dialog: values come from storage; Apply saves them and updates the window.
+    from notion_feed_reader.preferences import Preferences
+    from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
+    dlg = SettingsDialog(root, Preferences.load(app.settings.get), app.apply_preferences)
+    assert dlg.values().theme == "system"
+    dlg.v["theme"].set("Ocean")
+    dlg.v["font_size"].set(14)
+    dlg.v["hover_delay"].set(5)            # out of range: corrected to the minimum
+    dlg.v["reopen"].set(False)
+    dlg.v["fmt"].set("HTML (.html)")
+    dlg._apply()
+    assert app.theme_var.get() == "ocean" and style.lookup("Treeview", "background") == themes.OCEAN.surface
+    assert app.renderer.size == 14 and app.hover.popup.renderer.size == 14
+    assert app.hover.delay_ms == 200 and dlg.v["hover_delay"].get() == 200
+    assert app.export_options.fmt == "html"
+    saved = Preferences.load(app.settings.get)
+    assert (saved.theme, saved.reopen_last, saved.preview_font_size) == ("ocean", False, 14)
+    dlg.set_values(Preferences())
+    assert Preferences.load(app.settings.get).theme == "ocean"  # Restore defaults saves nothing by itself
+    dlg._ok()
+    assert app.theme_var.get() == "system" and app.renderer.size == 10
+
     # Recent: grouped under the workspace (like the Workspaces tree), saved, reopenable, pinnable.
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert saved["recent_sources"][0]["title"] == "DW Release Notes"

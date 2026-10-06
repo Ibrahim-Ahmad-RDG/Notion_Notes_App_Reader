@@ -1,0 +1,105 @@
+"""User preferences shared by both editions (the Settings dialog edits these).
+
+Values are stored under the same keys the app already used (theme,
+interpret_markdown, export_options, ...), so existing settings carry over.
+Each edition supplies get/put functions for its own store (QSettings or the
+Tk JSON file); values read back as strings from QSettings are coerced here.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields, replace
+from typing import Any, Callable, Optional
+
+from notion_feed_reader import themes
+from notion_feed_reader.export import ExportOptions
+
+# (minimum, maximum) for numeric settings
+LIMITS = {
+    "hover_delay_ms": (200, 3000),
+    "preview_font_size": (8, 20),
+    "recent_limit": (5, 50),
+}
+
+
+@dataclass
+class Preferences:
+    theme: str = themes.DEFAULT
+    interpret_markdown: bool = True
+    hover_preview: bool = True
+    hover_delay_ms: int = 600
+    preview_font_size: int = 10
+    reopen_last: bool = True
+    recent_limit: int = 15
+    export_options: ExportOptions = field(default_factory=ExportOptions)
+    export_dir: str = ""
+
+    def normalized(self) -> "Preferences":
+        """A copy with every value valid: known theme, numbers within LIMITS."""
+        values = {}
+        for name, (lo, hi) in LIMITS.items():
+            values[name] = min(hi, max(lo, int(getattr(self, name))))
+        theme = self.theme if self.theme == themes.SYSTEM or self.theme in themes.THEMES else themes.DEFAULT
+        fmt = self.export_options.fmt if self.export_options.fmt in ("markdown", "html") else "markdown"
+        return replace(self, theme=theme, export_options=replace(self.export_options, fmt=fmt), **values)
+
+    # -------------------------------------------------------- persistence
+    @classmethod
+    def load(cls, get: Callable[[str], Any]) -> "Preferences":
+        """Read from a store; ``get(key)`` returns None for missing keys."""
+        defaults = cls()
+        values: dict[str, Any] = {}
+        for f in fields(cls):
+            raw = get(f.name)
+            if raw is None:
+                continue
+            default = getattr(defaults, f.name)
+            if f.name == "export_options":
+                values[f.name] = _export_options(raw) or default
+            elif isinstance(default, bool):
+                values[f.name] = _bool(raw, default)
+            elif isinstance(default, int):
+                values[f.name] = _int(raw, default)
+            else:
+                values[f.name] = str(raw)
+        return cls(**values).normalized()
+
+    def save(self, put: Callable[[str, Any], None]) -> None:
+        """Write every setting with ``put(key, value)``; export options as a dict."""
+        prefs = self.normalized()
+        for f in fields(prefs):
+            value = getattr(prefs, f.name)
+            put(f.name, asdict(value) if f.name == "export_options" else value)
+
+
+def _bool(raw: Any, default: bool) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw).strip().lower()
+    if text in ("true", "1", "yes", "on"):
+        return True
+    if text in ("false", "0", "no", "off"):
+        return False
+    return default
+
+
+def _int(raw: Any, default: int) -> int:
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return default
+
+
+def _export_options(raw: Any) -> Optional[ExportOptions]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    if not isinstance(raw, dict):
+        return None
+    known = {k: v for k, v in raw.items() if k in ExportOptions.__dataclass_fields__}
+    try:
+        return ExportOptions(**known)
+    except TypeError:
+        return None

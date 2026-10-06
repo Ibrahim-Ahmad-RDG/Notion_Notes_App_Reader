@@ -16,18 +16,21 @@ from PyQt6.QtWidgets import (
 )
 
 from notion_feed_reader import APP_NAME, __version__, auth
-from notion_feed_reader.export import ExportOptions, run_export, safe_filename
+from notion_feed_reader.export import run_export, safe_filename
 from notion_feed_reader import themes
 from notion_feed_reader.export.html import entry_to_html_fragment
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.errors import log_dir
+from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
 from notion_feed_reader.ui.filter_panel import FilterPanel
 from notion_feed_reader.ui.hover import HoverController
+from notion_feed_reader.ui.settings_dialog import SettingsDialog
 from notion_feed_reader.ui.theming import ThemeManager, preview_css
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
 from notion_feed_reader.ui.workers import Task, TaskRunner
@@ -50,16 +53,18 @@ class MainWindow(QMainWindow):
         self.page_previews: dict[str, list] = {}   # page id -> blocks, for workspace-tree hover
         self.hover_nodes: dict[str, TreeNode] = {}
         self.workspace_nodes: dict[str, TreeNode] = {}  # workspace id -> node (name, guest flag)
-        self.export_options = self._load_export_options()
+        self.prefs = Preferences.load(self._qget)
+        self.export_options = self.prefs.export_options
 
         self._build_actions()
         self._build_workspace_dock()
         self._build_central()
-        self.theme_manager = ThemeManager(self.settings.value("theme", themes.DEFAULT), self)
+        self.theme_manager = ThemeManager(self.prefs.theme, self)
         self.theme_manager.changed.connect(self._on_theme_changed)
         self.hover = HoverController(self, self._hover_key, self._hover_html)
         self._on_theme_changed(self.theme_manager.theme)
         self.hover.enabled = self.act_hover.isChecked()
+        self.hover.set_delay(self.prefs.hover_delay_ms)
         self.hover.watch(self.table)
         self.hover.watch(self.tree)
         self.user_label = QLabel("Not signed in")
@@ -83,7 +88,9 @@ class MainWindow(QMainWindow):
         self.act_reload = QAction("Reload feed", self, triggered=self.reload_feed,
                                   shortcut=QKeySequence("Ctrl+R"))
         self.act_export = QAction("Export…", self, triggered=self.export, shortcut=QKeySequence("Ctrl+E"))
-        for a in (self.act_login, self.act_logout, None, self.act_refresh, self.act_reload, None, self.act_export):
+        self.act_settings = QAction("Settings…", self, triggered=self.open_settings, shortcut=QKeySequence("Ctrl+,"))
+        for a in (self.act_login, self.act_logout, None, self.act_refresh, self.act_reload, None, self.act_export,
+                  None, self.act_settings):
             tb.addSeparator() if a is None else tb.addAction(a)
 
         file_menu = self.menuBar().addMenu("&File")
@@ -91,12 +98,14 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         file_menu.addAction(self.act_export)
         file_menu.addSeparator()
+        file_menu.addAction(self.act_settings)
+        file_menu.addSeparator()
         file_menu.addAction(QAction("E&xit", self, triggered=self.close, shortcut=QKeySequence("Ctrl+Q")))
         self.act_markdown = QAction("Format Markdown typed in Notion text", self, checkable=True)
-        self.act_markdown.setChecked(self.settings.value("interpret_markdown", True, type=bool))
+        self.act_markdown.setChecked(self.prefs.interpret_markdown)
         self.act_markdown.toggled.connect(self._on_markdown_toggled)
         self.act_hover = QAction("Preview on hover", self, checkable=True)
-        self.act_hover.setChecked(self.settings.value("hover_preview", True, type=bool))
+        self.act_hover.setChecked(self.prefs.hover_preview)
         self.act_hover.toggled.connect(self._on_hover_toggled)
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_refresh, self.act_reload])
@@ -106,7 +115,7 @@ class MainWindow(QMainWindow):
         theme_menu = view_menu.addMenu("&Theme")
         self.theme_group = QActionGroup(self)
         self.theme_group.setExclusive(True)
-        current = self.settings.value("theme", themes.DEFAULT)
+        current = self.prefs.theme
         self.theme_actions: dict[str, QAction] = {}
         for key, label in themes.CHOICES:
             action = QAction(label, self, checkable=True)
@@ -137,7 +146,7 @@ class MainWindow(QMainWindow):
         row.addWidget(load_btn)
 
         # Recent: release notes you opened, grouped by workspace like the tree below.
-        self.recent = RecentList.from_json(self._saved_recent())
+        self.recent = RecentList.from_json(self._saved_recent(), self.prefs.recent_limit)
         self.recent_tree = QTreeWidget()
         self.recent_tree.setHeaderHidden(True)
         self.recent_tree.setColumnCount(2)
@@ -310,7 +319,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Signed in.", 4000)
         self.refresh_workspaces()
         last = self.settings.value("last_source", "")
-        if load_last and last and not self.feed:
+        if load_last and self.prefs.reopen_last and last and not self.feed:
             self.url_edit.setText(last)
             self.load_from_url()
 
@@ -612,6 +621,7 @@ class MainWindow(QMainWindow):
 
     def _on_markdown_toggled(self, on: bool) -> None:
         self.settings.setValue("interpret_markdown", on)
+        self.prefs.interpret_markdown = on
         if hasattr(self, "model"):
             selected = self._current_entry()
             self.model.set_interpret_markdown(on)
@@ -626,6 +636,7 @@ class MainWindow(QMainWindow):
 
     def set_theme(self, key: str) -> None:
         self.settings.setValue("theme", key)
+        self.prefs.theme = key
         if key in self.theme_actions:
             self.theme_actions[key].setChecked(True)
         self.theme_manager.set_key(key)
@@ -640,7 +651,7 @@ class MainWindow(QMainWindow):
 
     def _on_theme_changed(self, theme) -> None:
         self._render_feed_title()
-        css = preview_css(theme)
+        css = preview_css(theme, self.prefs.preview_font_size)
         self.preview.document().setDefaultStyleSheet(css)
         self.hover.popup.set_css(css)
         entry = self._current_entry()
@@ -653,6 +664,7 @@ class MainWindow(QMainWindow):
 
     def _on_hover_toggled(self, on: bool) -> None:
         self.settings.setValue("hover_preview", on)
+        self.prefs.hover_preview = on
         if hasattr(self, "hover"):
             self.hover.enabled = on
             if not on:
@@ -680,13 +692,14 @@ class MainWindow(QMainWindow):
         opts = dialog.options()
         self.export_options = opts
         self.settings.setValue("export_options", json.dumps(asdict(opts)))
+        self.prefs.export_options = opts
         entries = checked if opts.checked_only else visible
         if not entries:
             QMessageBox.information(self, "Nothing to export", "No release notes match the selection.")
             return
 
         ext = ".md" if opts.fmt == "markdown" else ".html"
-        start_dir = self.settings.value("export_dir", str(Path.home() / "Documents"))
+        start_dir = self.settings.value("export_dir", "") or str(Path.home() / "Documents")
         if opts.per_entry:
             folder = QFileDialog.getExistingDirectory(self, "Choose a folder for the exported files", start_dir)
             if not folder:
@@ -743,11 +756,46 @@ class MainWindow(QMainWindow):
         self.runner.start(task, ok, fail, on_progress)
 
     # --------------------------------------------------------------- settings
-    def _load_export_options(self) -> ExportOptions:
-        try:
-            return ExportOptions(**json.loads(self.settings.value("export_options", "{}")))
-        except (TypeError, ValueError):
-            return ExportOptions()
+    def _qget(self, key: str):
+        return self.settings.value(key, None)
+
+    def _qput(self, key: str, value) -> None:
+        self.settings.setValue(key, json.dumps(value) if isinstance(value, dict) else value)
+
+    def open_settings(self) -> None:
+        dialog = SettingsDialog(Preferences.load(self._qget), self,
+                                clear_recent=self._clear_recent, clear_filters=self._clear_filters,
+                                open_data_folder=lambda: QDesktopServices.openUrl(
+                                    QUrl.fromLocalFile(str(log_dir()))))
+        dialog.applied.connect(self.apply_preferences)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def apply_preferences(self, prefs: Preferences) -> None:
+        """Save the settings and apply them to the running window."""
+        prefs.save(self._qput)
+        self.prefs = prefs
+        self.export_options = prefs.export_options
+        self.hover.set_delay(prefs.hover_delay_ms)
+        self.recent.set_limit(prefs.recent_limit)
+        self._save_recent()
+        if self.act_hover.isChecked() != prefs.hover_preview:
+            self.act_hover.setChecked(prefs.hover_preview)
+        if self.act_markdown.isChecked() != prefs.interpret_markdown:
+            self.act_markdown.setChecked(prefs.interpret_markdown)
+        if prefs.theme != self.theme_manager.key:
+            self.set_theme(prefs.theme)
+        else:
+            self._on_theme_changed(self.theme_manager.theme)  # text size may have changed
+        self.statusBar().showMessage("Settings saved.", 3000)
+
+    def _clear_recent(self) -> None:
+        self.recent.clear_unpinned()
+        self._save_recent()
+
+    def _clear_filters(self) -> None:
+        self.settings.remove("filters")
+        self.filter_panel.clear()
 
     # ----------------------------------------------------------------- recent
     def _saved_recent(self):
