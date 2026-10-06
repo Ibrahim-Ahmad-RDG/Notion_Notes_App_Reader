@@ -18,12 +18,13 @@ from PyQt6.QtWidgets import (
 from notion_feed_reader import APP_NAME, __version__, auth
 from notion_feed_reader.export import ExportOptions, run_export, safe_filename
 from notion_feed_reader.export.html import PREVIEW_CSS, entry_to_html_fragment
-from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry
+from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
+from notion_feed_reader.ui.filter_panel import FilterPanel
 from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
 from notion_feed_reader.ui.workers import Task, TaskRunner
@@ -154,9 +155,19 @@ class MainWindow(QMainWindow):
         check_none = QPushButton("Untick all")
         check_none.clicked.connect(lambda: self.model.set_checked(self.model.entries, False))
         self.count_label = QLabel("")
+        self.filters_btn = QToolButton()
+        self.filters_btn.setText("Filters")
+        self.filters_btn.setCheckable(True)
+        self.filters_btn.setToolTip("Filter by the fields of this database (status, version, dates…)")
+        self.filter_panel = FilterPanel()
+        self.filter_panel.setVisible(False)
+        self.filter_panel.set_feed(None, [])
+        self.filters_btn.toggled.connect(self._on_filters_toggled)
+        self.filter_panel.changed.connect(self._apply_filters)
 
         bar = QHBoxLayout()
         bar.addWidget(self.filter_edit, 1)
+        bar.addWidget(self.filters_btn)
         bar.addWidget(check_all)
         bar.addWidget(check_none)
         bar.addWidget(self.count_label)
@@ -189,6 +200,7 @@ class MainWindow(QMainWindow):
         tl.setContentsMargins(0, 0, 0, 0)
         tl.addWidget(self.feed_title)
         tl.addLayout(bar)
+        tl.addWidget(self.filter_panel)
         tl.addWidget(self.table, 1)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
@@ -272,6 +284,8 @@ class MainWindow(QMainWindow):
         self.creds = None
         self.feed = None
         self.model.set_feed(None)
+        self.filter_panel.set_feed(None, [])
+        self.filters_btn.setChecked(False)
         self.hover.hide()
         self.page_previews.clear()
         self.tree.clear()
@@ -406,6 +420,10 @@ class MainWindow(QMainWindow):
             self.feed = feed
             self.loading_bodies.clear()
             self.model.set_feed(feed)
+            saved = json.loads(self.settings.value(f"filters/{feed.id}", "[]") or "[]")
+            self.filter_panel.set_feed(feed, filters_from_json(feed, saved))
+            if self.filter_panel.rows:
+                self.filters_btn.setChecked(True)
             self.table.sortByColumn(self.model.default_sort_column(), Qt.SortOrder.DescendingOrder)
             self.table.resizeColumnsToContents()
             for col in range(self.model.columnCount()):
@@ -428,9 +446,22 @@ class MainWindow(QMainWindow):
 
         self.runner.run(self.source.load_feed, target_id, on_done=ok, on_failed=fail)
 
-    def _on_filter(self, text: str) -> None:
-        self.proxy.setFilterFixedString(text)
+    def _on_filter(self, _text: str = "") -> None:
+        self._apply_filters()
+
+    def _apply_filters(self) -> None:
+        filters = self.filter_panel.filters()
+        self.proxy.set_filters(self.filter_edit.text(), filters)
+        active = self.filter_panel.active_count()
+        self.filters_btn.setText(f"Filters ({active})" if active else "Filters")
+        if self.feed:
+            self.settings.setValue(f"filters/{self.feed.id}", json.dumps(filters_to_json(filters)))
         self._update_counts()
+
+    def _on_filters_toggled(self, on: bool) -> None:
+        self.filter_panel.setVisible(on)
+        if on and self.feed and not self.filter_panel.rows:
+            self.filter_panel.add_filter()
 
     def _update_counts(self) -> None:
         total = len(self.model.entries)

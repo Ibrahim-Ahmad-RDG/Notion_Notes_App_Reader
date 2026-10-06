@@ -92,6 +92,28 @@ def test_tk_main_window_flow(root, tmp_path):
     app.filter_var.set("")
     assert len(app.shown) == 3
 
+    # Field filters: open the panel, filter by Version, then by Release date.
+    app._toggle_filters()
+    row = app.filter_panel.rows[0]
+    assert row.field_var.get() == "Version" and row.op_var.get() == "contains"
+    row.value_var.set("1.1")
+    assert [e.title for e in app.shown] == ["Release 1.1.0"]
+    assert app.filters_btn.cget("text").startswith("Filters (1)")
+    row.field_var.set("Release date")
+    row._configure(keep_op=False, clear=True)
+    row.op_var.set("is on or after")
+    row._configure(keep_op=True)
+    row.value_var.set("2026-02")          # incomplete date is ignored, not an error
+    assert len(app.shown) == 3
+    row.value_var.set("2026-02-01")
+    assert [e.title for e in app.shown] == ["Release 1.2.0", "Release 1.1.0"]
+    # Filters are remembered per database and restored on reload.
+    app.load_feed("db")
+    _wait(root, lambda: app.filter_panel.rows and app.filter_panel.rows[0].value_var.get() == "2026-02-01")
+    assert len(app.shown) == 2
+    app.filter_panel.clear()
+    assert len(app.shown) == 3
+
     # Sorting by Version ascending.
     app._sort_by(1)
     assert [e.properties["Version"] for e in app.shown] == ["1.0.0", "1.1.0", "1.2.0"]
