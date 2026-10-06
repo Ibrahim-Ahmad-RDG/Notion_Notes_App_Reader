@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.1] - 2026-10-06
+
+### Fixed
+- Markdown in text fields such as **Description** was shown as raw syntax (`## Fixes`, `- item`,
+  `**bold**`). It now renders formatted in the preview, hover popups and exports, and the table cell shows
+  clean one-line text ("Fixes · Sync bug · Login DW-9"). Notion's own bold, italics and links in text
+  fields are kept as well.
+- Multi-line Markdown inside callouts, quotes, toggles and list items is now formatted too.
+
 ## [1.2.0] - 2026-10-06
 
 ### Added
