@@ -1,0 +1,115 @@
+"""Smoke tests for the Tkinter edition, driven with a fake Notion source."""
+import json
+import time
+import tkinter as tk
+
+import pytest
+
+from notion_feed_reader import auth
+from notion_feed_reader.export import ExportOptions, run_export
+from notion_feed_reader.tk_ui.browser_login import find_session
+from tests.fakes import FakeSource
+
+
+@pytest.fixture
+def root():
+    try:
+        r = tk.Tk()
+    except tk.TclError as exc:  # no display available
+        pytest.skip(f"Tk not available: {exc}")
+    r.withdraw()
+    yield r
+    try:
+        r.destroy()
+    except tk.TclError:
+        pass
+
+
+def _wait(root, condition, timeout=5.0):
+    end = time.monotonic() + timeout
+    while not condition():
+        root.update()
+        time.sleep(0.01)
+        if time.monotonic() > end:
+            raise AssertionError("timed out")
+
+
+def test_tk_main_window_flow(root, tmp_path):
+    from notion_feed_reader.tk_ui.app import App
+    from notion_feed_reader.tk_ui.settings import Settings
+
+    app = App(root, Settings(tmp_path / "settings.json"))
+    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource(), load_last=False)
+
+    # Workspace tree: single workspace is expanded and its children loaded.
+    _wait(root, lambda: any("Altodata" in app.ws_tree.item(i, "text") for i in app.ws_tree.get_children()))
+    ws = app.ws_tree.get_children()[0]
+    assert "(guest)" in app.ws_tree.item(ws, "text")
+    _wait(root, lambda: any("DW Release Notes" in app.ws_tree.item(c, "text") for c in app.ws_tree.get_children(ws)))
+
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None)
+    # Newest release date first by default.
+    assert [e.title for e in app.shown] == ["Release 1.2.0", "Release 1.1.0", "Release 1.0.0"]
+    assert app.table.heading("c2", "text").endswith("▼")
+
+    # Preview loads the body in the background and renders it.
+    _wait(root, lambda: app.feed.entries[2].body_loaded)
+    root.update()
+    text = app.preview.get("1.0", "end")
+    for expected in ("Release 1.2.0", "Version:", "Change in Release 1.2.0", "•", "◦", "1.", "2.",
+                     "☑", "SELECT 1;", "Ticket", "DW-1", "💡"):
+        assert expected in text, expected
+
+    # Filtering and ticking.
+    app.filter_var.set("1.1")
+    assert [e.title for e in app.shown] == ["Release 1.1.0"]
+    app._set_ticks(app.shown, True)
+    assert app.checked == {"e2"} and app.table.set("e2", "tick") == "☑"
+    app.filter_var.set("")
+    assert len(app.shown) == 3
+
+    # Sorting by Version ascending.
+    app._sort_by(1)
+    assert [e.properties["Version"] for e in app.shown] == ["1.0.0", "1.1.0", "1.2.0"]
+
+    # Recent sources are remembered.
+    saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert saved["recent_sources"][0]["title"] == "DW Release Notes"
+    app.close()
+
+
+def test_run_export_downloads_missing_bodies_and_can_cancel(tmp_path):
+    src = FakeSource()
+    feed = src.load_feed("db")
+    events = []
+    paths = run_export(src, feed, feed.entries, ExportOptions(fmt="html", per_entry=True), tmp_path / "out",
+                       progress=lambda d, t, s: events.append((d, t)))
+    assert [p.name for p in paths][0] == "index.html" and len(paths) == 4
+    assert all(e.body_loaded for e in feed.entries)
+    assert events[-1] == (3, 3)
+
+    feed2 = src.load_feed("db")
+    assert run_export(src, feed2, feed2.entries, ExportOptions(), tmp_path / "x.md", cancelled=lambda: True) is None
+
+    feed3 = src.load_feed("db")
+    md = run_export(src, feed3, feed3.entries, ExportOptions(include_body=False), tmp_path / "y.md")[0]
+    assert "Change in" not in md.read_text(encoding="utf-8")
+    assert not any(e.body_loaded for e in feed3.entries)
+
+
+class _Morsel(dict):
+    def __init__(self, value, domain):
+        super().__init__(domain=domain)
+        self.value = value
+
+
+def test_find_session_in_webview_cookies():
+    jars = [
+        {"__cf_bm": _Morsel("x", ".notion.com")},
+        {"token_v2": _Morsel("tok", ".notion.com")},
+        {"notion_user_id": _Morsel("u1", ".notion.com")},
+        {"token_v2": _Morsel("other", ".example.com")},
+    ]
+    assert find_session(jars) == {"token": "tok", "host": "https://app.notion.com", "user_id": "u1"}
+    assert find_session([{"notion_user_id": _Morsel("u1", ".notion.com")}]) == {}
