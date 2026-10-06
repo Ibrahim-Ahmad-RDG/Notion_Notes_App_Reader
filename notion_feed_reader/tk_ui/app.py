@@ -22,6 +22,7 @@ from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filter
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.resources import ICON_ICO, ICON_PNG, set_windows_app_id
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui.hover import HoverController
@@ -847,10 +848,24 @@ def _use_system_certificates() -> None:
         pass
 
 
+def _apply_icon(root: tk.Tk) -> None:
+    """Window/taskbar icon for the main window and every dialog."""
+    try:
+        if sys.platform == "win32":
+            root.iconbitmap(default=str(ICON_ICO))
+        else:
+            root._icon_image = tk.PhotoImage(file=str(ICON_PNG))  # type: ignore[attr-defined]
+            root.iconphoto(True, root._icon_image)  # type: ignore[attr-defined]
+    except tk.TclError:
+        pass
+
+
 def main() -> int:
     _use_system_certificates()
     _enable_dpi_awareness()
+    set_windows_app_id()
     root = tk.Tk()
+    _apply_icon(root)
     try:
         ttk.Style(root).theme_use("vista" if sys.platform == "win32" else "clam")
     except tk.TclError:
