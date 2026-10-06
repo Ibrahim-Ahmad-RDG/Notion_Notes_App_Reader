@@ -1,0 +1,79 @@
+"""Credentials and their storage in the OS credential vault.
+
+Credentials are stored with ``keyring`` (Windows Credential Manager on
+Windows), never in plain-text settings files.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from typing import Optional
+
+from notion_feed_reader.notion import AuthError
+
+KEYRING_SERVICE = "NotionDWFeedReader"
+KEYRING_KEY = "credentials"
+
+MODE_SESSION = "session"          # token_v2 cookie from a normal Notion login
+MODE_INTEGRATION = "integration"  # official API integration token
+
+
+@dataclass
+class Credentials:
+    mode: str
+    token: str
+    user_id: str = ""
+    host: str = ""  # Notion host the session cookie belongs to (session mode only)
+
+
+def make_source(creds: Credentials):
+    if creds.mode == MODE_SESSION:
+        from notion_feed_reader.notion.internal import InternalNotionClient
+        return InternalNotionClient(creds.token, creds.user_id, creds.host)
+    if creds.mode == MODE_INTEGRATION:
+        from notion_feed_reader.notion.official import OfficialNotionClient
+        return OfficialNotionClient(creds.token)
+    raise AuthError(f"Unknown credential mode {creds.mode!r}")
+
+
+def _keyring():
+    try:
+        import keyring
+        return keyring
+    except Exception:  # keyring missing or no backend available
+        return None
+
+
+def save(creds: Credentials) -> bool:
+    kr = _keyring()
+    if not kr:
+        return False
+    try:
+        kr.set_password(KEYRING_SERVICE, KEYRING_KEY, json.dumps(asdict(creds)))
+        return True
+    except Exception:
+        return False
+
+
+def load() -> Optional[Credentials]:
+    kr = _keyring()
+    if not kr:
+        return None
+    try:
+        raw = kr.get_password(KEYRING_SERVICE, KEYRING_KEY)
+        if not raw:
+            return None
+        data = json.loads(raw)
+        return Credentials(**{k: v for k, v in data.items() if k in Credentials.__dataclass_fields__})
+    except Exception:
+        return None
+
+
+def clear() -> None:
+    kr = _keyring()
+    if not kr:
+        return
+    try:
+        kr.delete_password(KEYRING_SERVICE, KEYRING_KEY)
+    except Exception:
+        pass

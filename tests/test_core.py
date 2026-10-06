@@ -25,6 +25,8 @@ def test_extract_id_variants():
 def test_unwrap_both_shapes():
     assert unwrap(_rec({"id": "x"}))["id"] == "x"
     assert unwrap(_rec({"id": "x"}, new_shape=False))["id"] == "x"
+    # Shape Notion returns for a block that does not exist / is not shared with you.
+    assert unwrap({"spaceId": "s", "value": {"role": "editor"}}) is None
 
 
 def _client_with_page():
@@ -119,6 +121,25 @@ def test_database_feed(monkeypatch):
     e = feed.entries[0]
     assert e.title == "Release 1.0"
     assert e.properties == {"Release date": "2026-09-01", "Version": "1.0", "Tags": "Hotfix,Security"}
+
+
+def test_whoami_falls_back_to_other_host(monkeypatch):
+    from notion_feed_reader.notion import AuthError
+
+    c = InternalNotionClient("tok", host="https://app.notion.com")
+    calls = []
+
+    def fake_post(endpoint, payload):
+        calls.append(c.host)
+        if c.host == "https://app.notion.com":
+            raise AuthError("nope")
+        c.store.merge({"notion_user": {"u1": _rec({"id": "u1", "name": "Ibrahim", "email": "i@example.com"})}})
+        return {"recordMap": {"notion_user": {"u1": {}}}}
+
+    monkeypatch.setattr(c, "_post", fake_post)
+    assert c.whoami() == "Ibrahim <i@example.com>"
+    assert calls == ["https://app.notion.com", "https://www.notion.so"]
+    assert c.host == "https://www.notion.so" and c.user_id == "u1"
 
 
 def test_write_files(tmp_path):

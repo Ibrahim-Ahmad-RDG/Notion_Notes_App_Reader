@@ -22,7 +22,9 @@ from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode, pl
 from notion_feed_reader.notion import AuthError, NotionError
 from notion_feed_reader.notion.ids import from_millis, page_url, to_uuid
 
-BASE_URL = "https://www.notion.so/api/v3/"
+# Notion moved its web app to app.notion.com in 2026; www.notion.so still serves
+# the same API. A session cookie is tried against its own host first.
+HOSTS = ("https://app.notion.com", "https://www.notion.so")
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
@@ -60,13 +62,17 @@ def unwrap(record: Any) -> Optional[dict]:
 
     old: {"role": "reader", "value": {...}}
     new: {"spaceId": "...", "value": {"value": {...}, "role": "reader"}}
+    missing / no access: {"spaceId": "...", "value": {"role": "..."}}  -> None
     """
     if not isinstance(record, dict):
         return None
     value = record.get("value")
-    if isinstance(value, dict) and "id" not in value and isinstance(value.get("value"), dict):
-        value = value["value"]
-    return value if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        return None
+    if "id" in value:
+        return value
+    inner = value.get("value")
+    return inner if isinstance(inner, dict) and "id" in inner else None
 
 
 def record_role(record: Any) -> str:
@@ -111,10 +117,11 @@ class RecordStore:
 
 
 class InternalNotionClient:
-    def __init__(self, token_v2: str, user_id: str = "", timeout: float = 30.0) -> None:
+    def __init__(self, token_v2: str, user_id: str = "", host: str = "", timeout: float = 30.0) -> None:
         if not token_v2:
             raise AuthError("No token_v2 session cookie supplied.")
         self.user_id = user_id
+        self.host = host.rstrip("/") or HOSTS[0]
         self.timeout = timeout
         self.store = RecordStore()
         self.session = requests.Session()
@@ -123,9 +130,10 @@ class InternalNotionClient:
             "Content-Type": "application/json",
             "Accept": "application/json",
         })
-        self.session.cookies.set("token_v2", token_v2, domain="www.notion.so")
+        # No cookie domain: the session is sent to whichever Notion host is in use.
+        self.session.cookies.set("token_v2", token_v2)
         if user_id:
-            self.session.cookies.set("notion_user_id", user_id, domain="www.notion.so")
+            self.session.cookies.set("notion_user_id", user_id)
             self.session.headers["x-notion-active-user-header"] = user_id
 
     # ------------------------------------------------------------------ HTTP
@@ -133,7 +141,7 @@ class InternalNotionClient:
         delay = 1.0
         for attempt in range(retries + 1):
             try:
-                resp = self.session.post(BASE_URL + endpoint, json=payload, timeout=self.timeout)
+                resp = self.session.post(f"{self.host}/api/v3/{endpoint}", json=payload, timeout=self.timeout)
             except requests.RequestException as exc:
                 if attempt == retries:
                     raise NotionError(f"Network error calling {endpoint}: {exc}") from exc
@@ -245,7 +253,16 @@ class InternalNotionClient:
 
     # ------------------------------------------------------------ identity
     def whoami(self) -> str:
-        data = self._post("loadUserContent", {})
+        """Check the session, switching to the other Notion host if this one rejects it."""
+        hosts = [self.host] + [h for h in HOSTS if h != self.host]
+        for i, host in enumerate(hosts):
+            self.host = host
+            try:
+                data = self._post("loadUserContent", {})
+                break
+            except AuthError:
+                if i == len(hosts) - 1:
+                    raise
         users = (data.get("recordMap") or {}).get("notion_user") or {}
         if not self.user_id and users:
             self.user_id = next(iter(users))
