@@ -37,9 +37,15 @@ def _wait(root, condition, timeout=5.0):
             raise AssertionError("timed out")
 
 
-def test_tk_main_window_flow(root, tmp_path):
+def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     from notion_feed_reader.tk_ui.app import App
     from notion_feed_reader.tk_ui.settings import Settings
+
+    # Never touch the real Windows Credential Manager from tests.
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
 
     app = App(root, Settings(tmp_path / "settings.json"))
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource(), load_last=False)
@@ -168,6 +174,48 @@ def test_tk_main_window_flow(root, tmp_path):
     assert Preferences.load(app.settings.get).theme == "ocean"  # Restore defaults saves nothing by itself
     dlg._ok()
     assert app.theme_var.get() == "system" and app.renderer.size == 10
+
+    # Account tab: status, keep-me-signed-in, default sign-in method, sign out keeps the browser login.
+    from notion_feed_reader.tk_ui import app as app_module
+    cleared = []
+    monkeypatch.setattr(app_module, "clear_browser_session", lambda: cleared.append(True))
+    app.creds = auth.Credentials(auth.MODE_SESSION, "tok", host="https://app.notion.com")
+    vault["c"] = app.creds
+    dlg = app.open_settings("Account")
+    assert dlg.notebook.tab(dlg.notebook.select(), "text") == "Account"
+    text = dlg.account_label.cget("text")
+    assert "Signed in as Test User" in text and "app.notion.com" in text and "Saved on this computer" in text
+    assert dlg.sign_in_btn.cget("text") == "Switch account…"
+    dlg.v["remember_sign_in"].set(False)
+    dlg._sync_remember()
+    assert dlg.auto_box.instate(["disabled"])
+    dlg.v["login_method"].set("Session token (token_v2)")
+    dlg.v["clear_browser"].set(False)
+    dlg._apply()
+    assert "c" not in vault and app.creds is not None
+    assert app.prefs.login_method == "session_token" and not app.prefs.remember_sign_in
+
+    opened = {}
+
+    class FakeLogin:
+        def __init__(self, master, runner, method, remember):
+            opened.update(method=method, remember=remember)
+            self.remember_me, self.display_name = remember, ""
+
+        def show(self):
+            return None
+
+    monkeypatch.setattr(app_module, "LoginDialog", FakeLogin)
+    dlg._do_sign_in()
+    assert opened == {"method": "session_token", "remember": False}
+    monkeypatch.setattr(app_module.messagebox, "askyesno", lambda *a, **k: True)
+    dlg._do_sign_out()
+    assert app.creds is None and cleared == [] and app.feed is None
+    assert dlg.account_label.cget("text") == "Not signed in." and dlg.sign_out_btn.instate(["disabled"])
+    dlg.destroy()
+    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource(), load_last=False)
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None)
 
     # Recent: grouped under the workspace (like the Workspaces tree), saved, reopenable, pinnable.
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))

@@ -14,6 +14,13 @@ from typing import Any, Callable, Optional
 from notion_feed_reader import themes
 from notion_feed_reader.export import ExportOptions
 
+# Sign-in methods, in the order of the sign-in window's tabs.
+LOGIN_METHODS: list[tuple[str, str]] = [
+    ("browser", "Sign in with Notion (recommended)"),
+    ("session_token", "Session token (token_v2)"),
+    ("integration", "Integration token (official API)"),
+]
+
 # (minimum, maximum) for numeric settings
 LIMITS = {
     "hover_delay_ms": (200, 3000),
@@ -33,6 +40,11 @@ class Preferences:
     recent_limit: int = 15
     export_options: ExportOptions = field(default_factory=ExportOptions)
     export_dir: str = ""
+    # Account / sign-in
+    remember_sign_in: bool = True           # keep the sign-in in Windows Credential Manager
+    auto_sign_in: bool = True               # use the saved sign-in at start-up
+    login_method: str = "browser"           # tab the sign-in window opens on (see LOGIN_METHODS)
+    clear_browser_on_sign_out: bool = True  # sign out also clears the Notion login cookies
 
     def normalized(self) -> "Preferences":
         """A copy with every value valid: known theme, numbers within LIMITS."""
@@ -41,7 +53,9 @@ class Preferences:
             values[name] = min(hi, max(lo, int(getattr(self, name))))
         theme = self.theme if self.theme == themes.SYSTEM or self.theme in themes.THEMES else themes.DEFAULT
         fmt = self.export_options.fmt if self.export_options.fmt in ("markdown", "html") else "markdown"
-        return replace(self, theme=theme, export_options=replace(self.export_options, fmt=fmt), **values)
+        method = self.login_method if self.login_method in dict(LOGIN_METHODS) else "browser"
+        return replace(self, theme=theme, export_options=replace(self.export_options, fmt=fmt),
+                       login_method=method, **values)
 
     # -------------------------------------------------------- persistence
     @classmethod

@@ -34,11 +34,21 @@ def test_invalid_values_are_corrected():
     assert prefs.export_options == ExportOptions()
 
 
+def test_account_settings_defaults_and_validation():
+    prefs = Preferences.load(lambda key: None)
+    assert prefs.remember_sign_in and prefs.auto_sign_in and prefs.clear_browser_on_sign_out
+    assert prefs.login_method == "browser"
+    odd = Preferences.load({"login_method": "carrier-pigeon", "auto_sign_in": "false"}.get)
+    assert odd.login_method == "browser" and odd.auto_sign_in is False
+    assert Preferences.load({"login_method": "integration"}.get).login_method == "integration"
+
+
 def test_round_trip_through_a_store():
     store: dict = {}
     prefs = Preferences(theme="dark", hover_delay_ms=1200, preview_font_size=14, reopen_last=False,
                         recent_limit=30, export_options=ExportOptions(fmt="html", include_body=False),
-                        export_dir="D:/notes")
+                        export_dir="D:/notes", remember_sign_in=False, auto_sign_in=False,
+                        login_method="session_token", clear_browser_on_sign_out=False)
     prefs.save(store.__setitem__)
     assert store["export_options"]["fmt"] == "html"  # saved as a plain dict
     assert Preferences.load(store.get) == prefs
