@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0] - 2026-10-06
+
+### Added
+- **Recent list** in the left panel of both editions, laid out like the Workspaces tree. Release notes you
+  open are grouped under their workspace (guest workspaces marked), with when you last opened each one.
+  Double-click to reopen. Right-click to pin to top, open in Notion, copy the link, remove, or clear the
+  unpinned items. Pinned items are kept permanently; otherwise the 15 most recent are kept.
+- Feeds now record their workspace and whether they are a database or a page.
+
+### Changed
+- The Recent list replaces the small *Recent* drop-down next to the link box. Existing recent items are
+  carried over.
+
 ## [1.3.1] - 2026-10-06
 
 ### Changed

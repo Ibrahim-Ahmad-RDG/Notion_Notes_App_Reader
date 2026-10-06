@@ -85,6 +85,9 @@ class Feed:
     property_names: list[str] = field(default_factory=list)
     property_types: dict[str, str] = field(default_factory=dict)
     entries: list[Entry] = field(default_factory=list)
+    kind: str = ""            # "database" or "page"
+    workspace: str = ""       # workspace name, when known
+    workspace_id: str = ""
 
 
 @dataclass
