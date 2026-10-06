@@ -1,0 +1,230 @@
+"""Render a release note into a tk.Text widget.
+
+Tk has no HTML widget, so the backend-neutral Block model is drawn directly
+with text tags: fonts for headings and inline styles, margins for nesting,
+and clickable tags for links.
+"""
+from __future__ import annotations
+
+import tkinter as tk
+import webbrowser
+from tkinter import font as tkfont
+from typing import Optional
+
+from notion_feed_reader.models import Block, Entry, RichText, plain_text
+
+INDENT = 22
+BULLETS = ("•", "◦", "▪")
+HEADING_SIZES = {0: 18, 1: 15, 2: 13, 3: 12}
+
+
+class PreviewRenderer:
+    def __init__(self, text: tk.Text) -> None:
+        self.text = text
+        base = tkfont.nametofont("TkDefaultFont").actual()
+        self.family = base["family"]
+        self.size = max(10, abs(int(base["size"])))
+        self.mono = tkfont.nametofont("TkFixedFont").actual()["family"]
+        self._measure_font = tkfont.Font(family=self.family, size=self.size)
+        self._font_tags: set[str] = set()
+        self._indent_tags: set[str] = set()
+        self._links: dict[str, str] = {}
+
+        t = text
+        t.configure(wrap="word", padx=14, pady=10, spacing1=2, spacing3=2, cursor="arrow")
+        t.tag_configure("muted", foreground="#6b6b6b")
+        t.tag_configure("prop_name", foreground="#6b6b6b")
+        t.tag_configure("underline", underline=True)
+        t.tag_configure("strike", overstrike=True)
+        t.tag_configure("inline_code", background="#efeee9")
+        t.tag_configure("link", foreground="#0b6bcb", underline=True)
+        t.tag_configure("block_code", background="#f4f3ef", lmargin1=INDENT, lmargin2=INDENT, rmargin=INDENT,
+                        spacing1=0, spacing3=0)
+        t.tag_configure("quote", foreground="#4a4a4a", lmargin1=INDENT, lmargin2=INDENT)
+        t.tag_configure("callout", background="#f1f0ec", lmargin1=INDENT // 2, lmargin2=INDENT // 2)
+        t.tag_configure("heading", spacing1=10, spacing3=4)
+        t.tag_configure("divider", foreground="#c8c8c8")
+        t.tag_bind("link", "<Enter>", lambda _e: t.configure(cursor="hand2"))
+        t.tag_bind("link", "<Leave>", lambda _e: t.configure(cursor="arrow"))
+
+    # ------------------------------------------------------------ tag helpers
+    def _font_tag(self, size: int, bold: bool = False, italic: bool = False, mono: bool = False) -> str:
+        name = f"font_{size}_{int(bold)}{int(italic)}{int(mono)}"
+        if name not in self._font_tags:
+            style = " ".join(s for s, on in (("bold", bold), ("italic", italic)) if on)
+            family = self.mono if mono else self.family
+            self.text.tag_configure(name, font=(family, size - (1 if mono else 0), style) if style
+                                    else (family, size - (1 if mono else 0)))
+            self._font_tags.add(name)
+        return name
+
+    def _indent_tag(self, level: int, hang: int = 0) -> str:
+        name = f"indent_{level}_{hang}"
+        if name not in self._indent_tags:
+            self.text.tag_configure(name, lmargin1=level * INDENT, lmargin2=level * INDENT + hang)
+            self._indent_tags.add(name)
+        return name
+
+    def _link_tag(self, url: str) -> str:
+        name = f"href_{len(self._links)}"
+        self._links[name] = url
+        self.text.tag_bind(name, "<Button-1>", lambda _e, u=url: webbrowser.open(u))
+        return name
+
+    def _insert(self, text: str, *tags: str) -> None:
+        self.text.insert("end", text, tuple(t for t in tags if t))
+
+    def _runs(self, parts: list[RichText], size: Optional[int] = None, bold: bool = False,
+              extra: tuple[str, ...] = ()) -> None:
+        size = size or self.size
+        for p in parts:
+            if not p.text:
+                continue
+            tags = [self._font_tag(size, bold or p.bold, p.italic, p.code), *extra]
+            if p.code:
+                tags.append("inline_code")
+            if p.underline:
+                tags.append("underline")
+            if p.strike:
+                tags.append("strike")
+            if p.href:
+                tags += ["link", self._link_tag(p.href)]
+            self._insert(p.text, *tags)
+
+    # ----------------------------------------------------------------- render
+    def clear(self, message: str = "") -> None:
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        for name in self._links:
+            self.text.tag_delete(name)
+        self._links.clear()
+        if message:
+            self._insert(message, "muted", self._font_tag(self.size, italic=True))
+        self.text.configure(state="disabled")
+
+    def render(self, entry: Entry, property_order: Optional[list[str]] = None) -> None:
+        self.clear()
+        self.text.configure(state="normal")
+        self._insert(entry.title + "\n", self._font_tag(HEADING_SIZES[0], bold=True), "heading")
+
+        for name in property_order or list(entry.properties):
+            value = entry.properties.get(name, "")
+            if value:
+                self._insert(f"{name}:  ", "prop_name", self._font_tag(self.size))
+                self._insert(value + "\n", self._font_tag(self.size))
+        if entry.last_edited_time:
+            self._insert("Last edited:  ", "prop_name", self._font_tag(self.size))
+            self._insert(entry.last_edited_time.strftime("%Y-%m-%d %H:%M UTC") + "\n", self._font_tag(self.size))
+        if entry.url:
+            self._insert("Open in Notion", "link", self._link_tag(entry.url), self._font_tag(self.size))
+            self._insert("\n")
+        self._insert("─" * 60 + "\n", "divider")
+
+        if entry.blocks is None:
+            self._insert("Loading page content…", "muted", self._font_tag(self.size, italic=True))
+        elif not entry.blocks:
+            self._insert("This page has no content.", "muted", self._font_tag(self.size, italic=True))
+        else:
+            self._blocks(entry.blocks, 0)
+        self.text.configure(state="disabled")
+
+    def _blocks(self, blocks: list[Block], level: int) -> None:
+        number = 0
+        prev = None
+        for b in blocks:
+            number = number + 1 if (b.type == "numbered_list_item" and prev == "numbered_list_item") else 1
+            self._block(b, level, number)
+            prev = b.type
+
+    def _block(self, b: Block, level: int, number: int) -> None:
+        size = self.size
+        indent = self._indent_tag(level)
+
+        if b.type.startswith("heading_"):
+            n = int(b.type[-1])
+            self._runs(b.rich_text, HEADING_SIZES.get(n, size), bold=True, extra=("heading", indent))
+            self._insert("\n", indent)
+            self._blocks(b.children, level + 1)
+            return
+        if b.type in ("bulleted_list_item", "numbered_list_item", "to_do", "toggle"):
+            if b.type == "bulleted_list_item":
+                marker = BULLETS[level % len(BULLETS)] + "  "
+            elif b.type == "numbered_list_item":
+                marker = f"{number}.  "
+            elif b.type == "to_do":
+                marker = ("☑" if b.checked else "☐") + "  "
+            else:
+                marker = "▸  "
+            hang = self._measure_font.measure(marker)
+            tag = self._indent_tag(level, hang)
+            self._insert(marker, tag, self._font_tag(size))
+            self._runs(b.rich_text, extra=(tag, "strike") if b.type == "to_do" and b.checked else (tag,))
+            self._insert("\n", tag)
+            self._blocks(b.children, level + 1)
+            return
+        if b.type == "paragraph":
+            self._runs(b.rich_text, extra=(indent,))
+            self._insert("\n", indent)
+            self._blocks(b.children, level + 1)
+            return
+        if b.type == "quote":
+            self._runs(b.rich_text, extra=("quote", indent))
+            self._insert("\n", "quote")
+            self._blocks(b.children, level + 1)
+            return
+        if b.type == "callout":
+            if b.icon:
+                self._insert(b.icon + "  ", "callout", indent, self._font_tag(size))
+            self._runs(b.rich_text, extra=("callout", indent))
+            self._insert("\n", "callout")
+            self._blocks(b.children, level + 1)
+            return
+        if b.type in ("code", "equation"):
+            code = plain_text(b.rich_text)
+            label = f"{b.language}\n" if b.type == "code" and b.language else ""
+            if label:
+                self._insert(label, "muted", self._font_tag(size - 2), self._indent_tag(level + 1))
+            self._insert(code + "\n", "block_code", self._font_tag(size, mono=True))
+            return
+        if b.type == "divider":
+            self._insert("─" * 60 + "\n", "divider", indent)
+            return
+        if b.type == "table":
+            self._table(b, level)
+            return
+        if b.type in ("image", "file", "bookmark", "embed", "child_page", "child_database"):
+            icon = {"image": "🖼", "file": "📎", "bookmark": "🔗", "embed": "🔗",
+                    "child_page": "📄", "child_database": "🗃"}[b.type]
+            label = plain_text(b.rich_text if b.type.startswith("child_") else b.caption) or b.url or "link"
+            self._insert(f"{icon}  ", indent, self._font_tag(size))
+            if b.url:
+                self._insert(label, "link", self._link_tag(b.url), indent, self._font_tag(size))
+            else:
+                self._insert(label, indent, self._font_tag(size))
+            self._insert("\n", indent)
+            return
+        if b.rich_text:
+            self._runs(b.rich_text, extra=(indent,))
+            self._insert("\n", indent)
+
+    def _table(self, b: Block, level: int) -> None:
+        rows = [[plain_text(c).replace("\n", " ") for c in r] for r in b.rows]
+        if not rows:
+            return
+        width = max(len(r) for r in rows)
+        rows = [r + [""] * (width - len(r)) for r in rows]
+        widths = [min(30, max(len(r[i]) for r in rows)) for i in range(width)]
+
+        def fmt(row: list[str]) -> str:
+            cells = [(c if len(c) <= w else c[: w - 1] + "…").ljust(w) for c, w in zip(row, widths)]
+            return " │ ".join(cells)
+
+        mono = self._font_tag(self.size, mono=True)
+        bold_mono = self._font_tag(self.size, bold=True, mono=True)
+        tag = self._indent_tag(level)
+        start = 0
+        if b.has_header_row:
+            self._insert(fmt(rows[0]) + "\n", bold_mono, tag)
+            start = 1
+        for r in rows[start:]:
+            self._insert(fmt(r) + "\n", mono, tag)

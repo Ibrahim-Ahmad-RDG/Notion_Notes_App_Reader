@@ -1,7 +1,6 @@
-"""Headless smoke test of the main window with a fake Notion source."""
+"""Headless smoke test of the PyQt6 main window with a fake Notion source."""
 import os
 import sys
-from datetime import datetime, timezone
 
 import pytest
 
@@ -14,32 +13,7 @@ from PyQt6.QtCore import QCoreApplication, QSettings, QThreadPool  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from notion_feed_reader.export import write_single  # noqa: E402
-from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode  # noqa: E402
-
-
-class FakeSource:
-    def whoami(self):
-        return "Test User <test@example.com>"
-
-    def list_workspaces(self):
-        return [TreeNode(id="s1", title="Altodata", kind="workspace", is_guest=True)]
-
-    def list_children(self, node):
-        return [TreeNode(id="db", title="DW Release Notes", kind="database", has_children=False)]
-
-    def load_feed(self, target_id):
-        mk = lambda i, v, d: Entry(  # noqa: E731
-            id=f"e{i}", title=f"Release {v}", url=f"https://www.notion.so/e{i}",
-            properties={"Version": v, "Release date": d}, property_types={"Version": "text", "Release date": "date"},
-            created_time=datetime(2026, 1, i, tzinfo=timezone.utc))
-        return Feed(id="db", title="DW Release Notes", url="https://www.notion.so/db",
-                    property_names=["Version", "Release date"],
-                    property_types={"Version": "text", "Release date": "date"},
-                    entries=[mk(1, "1.0.0", "2026-01-10"), mk(2, "1.1.0", "2026-02-10"), mk(3, "1.2.0", "2026-03-10")])
-
-    def load_body(self, entry):
-        return [Block(type="heading_1", rich_text=[RichText("Changes")]),
-                Block(type="bulleted_list_item", rich_text=[RichText(f"Change in {entry.title}")])]
+from tests.fakes import FakeSource  # noqa: E402
 
 
 @pytest.fixture(scope="module")
