@@ -2,15 +2,47 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 from urllib.parse import quote
 
 from notion_feed_reader.export import html as html_export
 from notion_feed_reader.export import markdown as md_export
-from notion_feed_reader.models import Entry
+from notion_feed_reader.models import Entry, Feed
 
 FORMATS = {"markdown": ".md", "html": ".html"}
+
+
+@dataclass
+class ExportOptions:
+    fmt: str = "markdown"          # "markdown" | "html"
+    per_entry: bool = False        # one file per release note + index
+    checked_only: bool = True      # ticked entries vs. every entry currently shown
+    include_properties: bool = True
+    include_body: bool = True
+
+
+def run_export(source, feed: Feed, entries: list[Entry], opts: ExportOptions, target: Path,
+               progress: Callable[[int, int, str], None] = lambda *_: None,
+               cancelled: Callable[[], bool] = lambda: False) -> Optional[list[Path]]:
+    """Download missing page bodies, then write the files.
+
+    Returns the written paths (index/combined file first), or None if cancelled.
+    """
+    todo = [e for e in entries if not e.body_loaded] if opts.include_body else []
+    for i, e in enumerate(todo, start=1):
+        if cancelled():
+            return None
+        progress(i - 1, len(todo), f"Downloading “{e.title}” ({i}/{len(todo)})…")
+        e.blocks = source.load_body(e)
+    progress(len(todo), len(todo), "Writing files…")
+    out = entries if opts.include_body else [replace(e, blocks=None) for e in entries]
+    if opts.per_entry:
+        return write_per_entry(target, opts.fmt, feed.title, out, opts.include_properties,
+                               feed.property_names, feed.url)
+    return [write_single(target, opts.fmt, feed.title, out, opts.include_properties,
+                         feed.property_names, feed.url)]
 
 
 def safe_filename(name: str, max_len: int = 80) -> str:

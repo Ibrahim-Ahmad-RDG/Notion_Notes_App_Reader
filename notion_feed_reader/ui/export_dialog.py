@@ -1,20 +1,11 @@
 """Export options."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QGroupBox, QRadioButton, QVBoxLayout,
 )
 
-
-@dataclass
-class ExportOptions:
-    fmt: str = "markdown"          # "markdown" | "html"
-    per_entry: bool = False        # one file per release note + index
-    checked_only: bool = True      # checked entries vs. every entry currently shown
-    include_properties: bool = True
-    include_body: bool = True
+from notion_feed_reader.export import ExportOptions
 
 
 class ExportDialog(QDialog):

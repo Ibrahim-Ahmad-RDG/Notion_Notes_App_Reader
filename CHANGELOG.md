@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.1.0] - 2026-10-06
+
+### Added
+- **Tkinter edition** (`python -m notion_feed_reader.tk_ui` / `run_tk.bat`) with the same features as the
+  PyQt6 app and no Qt dependency:
+  - Notion sign-in window through Edge WebView2 (`pywebview`), run as a helper process; session-token
+    and integration-token sign-in are also available
+  - workspace browser including guest workspaces, loading by link, and recent sources
+  - sortable and filterable release-notes table with ticking
+  - native preview of page content (headings, lists, to-dos, code, tables, callouts, links)
+  - Markdown/HTML export with progress and cancel
+- `requirements-tk.txt` for installing the Tkinter edition without PyQt.
+
+### Changed
+- The export job and table logic moved into shared, toolkit-neutral code (`export.run_export`,
+  `feed_view`), used by both editions.
+
 ## [1.0.1] - 2026-10-06
 
 ### Fixed

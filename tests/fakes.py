@@ -1,0 +1,45 @@
+"""A fake Notion source shared by the GUI smoke tests."""
+from datetime import datetime, timezone
+
+from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
+
+
+class FakeSource:
+    def whoami(self):
+        return "Test User <test@example.com>"
+
+    def list_workspaces(self):
+        return [TreeNode(id="s1", title="Altodata", kind="workspace", is_guest=True)]
+
+    def list_children(self, node):
+        return [TreeNode(id="db", title="DW Release Notes", kind="database", has_children=False)]
+
+    def load_feed(self, target_id):
+        def mk(i, version, date):
+            return Entry(
+                id=f"e{i}", title=f"Release {version}", url=f"https://www.notion.so/e{i}",
+                properties={"Version": version, "Release date": date},
+                property_types={"Version": "text", "Release date": "date"},
+                created_time=datetime(2026, 1, i, tzinfo=timezone.utc))
+
+        return Feed(id="db", title="DW Release Notes", url="https://www.notion.so/db",
+                    property_names=["Version", "Release date"],
+                    property_types={"Version": "text", "Release date": "date"},
+                    entries=[mk(1, "1.0.0", "2026-01-10"), mk(2, "1.1.0", "2026-02-10"),
+                             mk(3, "1.2.0", "2026-03-10")])
+
+    def load_body(self, entry):
+        return [
+            Block(type="heading_1", rich_text=[RichText("Changes")]),
+            Block(type="bulleted_list_item", rich_text=[RichText(f"Change in {entry.title}")],
+                  children=[Block(type="bulleted_list_item", rich_text=[RichText("nested", bold=True)])]),
+            Block(type="numbered_list_item", rich_text=[RichText("step one")]),
+            Block(type="numbered_list_item", rich_text=[RichText("step two")]),
+            Block(type="to_do", rich_text=[RichText("done task")], checked=True),
+            Block(type="code", rich_text=[RichText("SELECT 1;")], language="SQL"),
+            Block(type="paragraph", rich_text=[RichText("See "), RichText("ticket", href="https://example.com/DW-1")]),
+            Block(type="table", has_header_row=True,
+                  rows=[[[RichText("Ticket")], [RichText("Status")]], [[RichText("DW-1")], [RichText("Done")]]]),
+            Block(type="divider"),
+            Block(type="callout", rich_text=[RichText("Heads up")], icon="💡"),
+        ]

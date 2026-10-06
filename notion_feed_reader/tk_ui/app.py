@@ -1,0 +1,729 @@
+"""Tkinter edition of the Notion DW Release Notes Reader.
+
+Same features as the PyQt6 edition, using only the standard library GUI.
+Notion access, export and credential storage are shared with that edition.
+"""
+from __future__ import annotations
+
+import html
+import itertools
+import os
+import sys
+import tkinter as tk
+import webbrowser
+from dataclasses import asdict
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+from typing import Optional
+
+from notion_feed_reader import APP_NAME, __version__, auth, feed_view
+from notion_feed_reader.export import ExportOptions, run_export, safe_filename
+from notion_feed_reader.models import Entry, Feed, TreeNode
+from notion_feed_reader.notion import AuthError
+from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
+from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
+from notion_feed_reader.tk_ui.preview import PreviewRenderer
+from notion_feed_reader.tk_ui.settings import Settings
+from notion_feed_reader.tk_ui.tasks import TaskRunner
+
+MAX_RECENT = 10
+TICK_ON, TICK_OFF = "☑", "☐"
+URL_HINT = "Paste a Notion page or database link…"
+FILTER_HINT = "Filter by any column (version, date, title…)"
+NODE_ICONS = {"workspace": "🏢", "teamspace": "👥", "page": "📄", "database": "🗃"}
+
+
+class App:
+    def __init__(self, root: tk.Tk, settings: Optional[Settings] = None) -> None:
+        self.root = root
+        self.settings = settings or Settings()
+        self.runner = TaskRunner(root)
+        self.source = None
+        self.creds: Optional[auth.Credentials] = None
+        self.feed: Optional[Feed] = None
+        self.checked: set[str] = set()
+        self.shown: list[Entry] = []
+        self.sort_column = 0
+        self.sort_desc = True
+        self.loading_bodies: set[str] = set()
+        self.tree_nodes: dict[str, TreeNode] = {}
+        self._iid = itertools.count()
+        self.export_options = self._load_export_options()
+
+        root.title(f"{APP_NAME} {__version__} (Tkinter)")
+        root.geometry(self.settings.get("geometry", "1400x860"))
+        root.minsize(900, 560)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+        self._build_menu()
+        self._build_toolbar()
+        self._build_body()
+        self._build_statusbar()
+        self._set_signed_in(False)
+
+    # ------------------------------------------------------------------ build
+    def _build_menu(self) -> None:
+        menubar = tk.Menu(self.root)
+        self.file_menu = tk.Menu(menubar, tearoff=False)
+        self.file_menu.add_command(label="Sign in…", command=self.sign_in)
+        self.file_menu.add_command(label="Sign out", command=self.sign_out)
+        self.file_menu.add_separator()
+        self.file_menu.add_command(label="Export…", accelerator="Ctrl+E", command=self.export)
+        self.file_menu.add_separator()
+        self.file_menu.add_command(label="Exit", accelerator="Ctrl+Q", command=self.close)
+        view_menu = tk.Menu(menubar, tearoff=False)
+        view_menu.add_command(label="Refresh workspaces", accelerator="F5", command=self.refresh_workspaces)
+        view_menu.add_command(label="Reload feed", accelerator="Ctrl+R", command=self.reload_feed)
+        help_menu = tk.Menu(menubar, tearoff=False)
+        help_menu.add_command(label="About", command=self._about)
+        menubar.add_cascade(label="File", menu=self.file_menu)
+        menubar.add_cascade(label="View", menu=view_menu)
+        menubar.add_cascade(label="Help", menu=help_menu)
+        self.root.configure(menu=menubar)
+        self.root.bind_all("<Control-e>", lambda _e: self.export())
+        self.root.bind_all("<Control-q>", lambda _e: self.close())
+        self.root.bind_all("<Control-r>", lambda _e: self.reload_feed())
+        self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
+
+    def _build_toolbar(self) -> None:
+        bar = ttk.Frame(self.root, padding=(8, 6))
+        bar.pack(side="top", fill="x")
+        self.btn_login = ttk.Button(bar, text="Sign in…", command=self.sign_in)
+        self.btn_logout = ttk.Button(bar, text="Sign out", command=self.sign_out)
+        self.btn_refresh = ttk.Button(bar, text="Refresh workspaces", command=self.refresh_workspaces)
+        self.btn_reload = ttk.Button(bar, text="Reload feed", command=self.reload_feed)
+        self.btn_export = ttk.Button(bar, text="Export…", command=self.export)
+        for b in (self.btn_login, self.btn_logout):
+            b.pack(side="left", padx=(0, 4))
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
+        for b in (self.btn_refresh, self.btn_reload):
+            b.pack(side="left", padx=(0, 4))
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
+        self.btn_export.pack(side="left")
+        ttk.Separator(self.root, orient="horizontal").pack(side="top", fill="x")
+
+    def _build_body(self) -> None:
+        panes = ttk.PanedWindow(self.root, orient="horizontal")
+        panes.pack(side="top", fill="both", expand=True)
+        panes.add(self._build_workspace_panel(panes), weight=0)
+        panes.add(self._build_feed_panel(panes), weight=1)
+
+    def _build_workspace_panel(self, parent) -> ttk.Frame:
+        f = ttk.Frame(parent, padding=6, width=360)
+        ttk.Label(f, text="Workspaces", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=(6, 6))
+        self.url_var = tk.StringVar()
+        url_entry = ttk.Entry(row, textvariable=self.url_var)
+        url_entry.pack(side="left", fill="x", expand=True)
+        url_entry.bind("<Return>", lambda _e: self.load_from_url())
+        _placeholder(url_entry, self.url_var, URL_HINT)
+        ttk.Button(row, text="Load", width=6, command=self.load_from_url).pack(side="left", padx=(4, 0))
+        self.recent_menu = tk.Menu(self.root, tearoff=False)
+        recent = ttk.Menubutton(row, text="Recent", menu=self.recent_menu)
+        recent.pack(side="left", padx=(4, 0))
+        self._rebuild_recent_menu()
+
+        tree_frame = ttk.Frame(f)
+        tree_frame.pack(fill="both", expand=True)
+        self.ws_tree = ttk.Treeview(tree_frame, show="tree", selectmode="browse")
+        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.ws_tree.yview)
+        self.ws_tree.configure(yscrollcommand=sb.set)
+        self.ws_tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.ws_tree.bind("<<TreeviewOpen>>", self._on_tree_open)
+        self.ws_tree.bind("<Double-1>", self._on_tree_activate)
+        self.ws_tree.bind("<Return>", self._on_tree_activate)
+        self.ws_tree.bind("<Button-3>", self._tree_menu)
+
+        ttk.Label(f, wraplength=330, foreground="#666", justify="left", text=(
+            "Expand a workspace and double-click the release notes page or database. "
+            "Guest workspaces only show the pages shared with you."
+        )).pack(anchor="w", pady=(6, 0))
+        return f
+
+    def _build_feed_panel(self, parent) -> ttk.PanedWindow:
+        split = ttk.PanedWindow(parent, orient="vertical")
+
+        top = ttk.Frame(split, padding=(8, 6, 8, 0))
+        title_row = ttk.Frame(top)
+        title_row.pack(fill="x")
+        self.feed_title = ttk.Label(title_row, text="No feed loaded", font=("TkDefaultFont", 14, "bold"))
+        self.feed_title.pack(side="left")
+        self.feed_link = ttk.Label(title_row, text="", foreground="#0b6bcb", cursor="hand2")
+        self.feed_link.pack(side="left", padx=10)
+        self.feed_link.bind("<Button-1>", lambda _e: self.feed and webbrowser.open(self.feed.url))
+
+        bar = ttk.Frame(top)
+        bar.pack(fill="x", pady=6)
+        self.filter_var = tk.StringVar()
+        filt = ttk.Entry(bar, textvariable=self.filter_var)
+        filt.pack(side="left", fill="x", expand=True)
+        _placeholder(filt, self.filter_var, FILTER_HINT)
+        self.filter_var.trace_add("write", lambda *_: self._refresh_table())
+        ttk.Button(bar, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)).pack(side="left", padx=4)
+        ttk.Button(bar, text="Untick all",
+                   command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False)).pack(side="left")
+        self.count_label = ttk.Label(bar, text="", foreground="#555")
+        self.count_label.pack(side="left", padx=(8, 0))
+
+        table_frame = ttk.Frame(top)
+        table_frame.pack(fill="both", expand=True)
+        self.table = ttk.Treeview(table_frame, show="headings", selectmode="browse")
+        ys = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
+        xs = ttk.Scrollbar(table_frame, orient="horizontal", command=self.table.xview)
+        self.table.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        self.table.grid(row=0, column=0, sticky="nsew")
+        ys.grid(row=0, column=1, sticky="ns")
+        xs.grid(row=1, column=0, sticky="ew")
+        table_frame.rowconfigure(0, weight=1)
+        table_frame.columnconfigure(0, weight=1)
+        self.table.tag_configure("odd", background="#f6f6f4")
+        self.table.bind("<<TreeviewSelect>>", self._on_select)
+        self.table.bind("<Button-1>", self._on_table_click, add="+")
+        self.table.bind("<space>", lambda _e: self._toggle_selected())
+        self.table.bind("<Double-1>", self._on_table_double)
+
+        bottom = ttk.Frame(split, padding=(8, 0, 8, 6))
+        self.preview = tk.Text(bottom, relief="flat", borderwidth=1, highlightthickness=1,
+                               highlightbackground="#d0d0d0", background="white")
+        psb = ttk.Scrollbar(bottom, orient="vertical", command=self.preview.yview)
+        self.preview.configure(yscrollcommand=psb.set)
+        self.preview.pack(side="left", fill="both", expand=True)
+        psb.pack(side="right", fill="y")
+        self.renderer = PreviewRenderer(self.preview)
+        self.renderer.clear("Select a release note to preview it.")
+
+        split.add(top, weight=1)
+        split.add(bottom, weight=1)
+        return split
+
+    def _build_statusbar(self) -> None:
+        bar = ttk.Frame(self.root, padding=(8, 2))
+        bar.pack(side="bottom", fill="x", before=self.root.pack_slaves()[0])
+        self.status = ttk.Label(bar, text="")
+        self.status.pack(side="left")
+        self.user_label = ttk.Label(bar, text="Not signed in", foreground="#555")
+        self.user_label.pack(side="right")
+        self._status_job: Optional[str] = None
+
+    def show_status(self, text: str, timeout_ms: int = 0) -> None:
+        self.status.configure(text=text)
+        if self._status_job:
+            self.root.after_cancel(self._status_job)
+            self._status_job = None
+        if timeout_ms:
+            self._status_job = self.root.after(timeout_ms, lambda: self.status.configure(text=""))
+
+    # --------------------------------------------------------------- session
+    def start(self) -> None:
+        creds = auth.load()
+        if creds:
+            self._connect(creds)
+        else:
+            self.sign_in()
+
+    def sign_in(self) -> None:
+        dialog = LoginDialog(self.root, self.runner)
+        creds = dialog.show()
+        if not creds:
+            return
+        if dialog.remember_me:
+            if not auth.save(creds):
+                self.show_status("Could not store credentials in the credential manager.", 8000)
+        else:
+            auth.clear()
+        self._activate(creds, dialog.display_name)
+
+    def _connect(self, creds: auth.Credentials) -> None:
+        self.show_status("Connecting to Notion…")
+        source = auth.make_source(creds)
+
+        def ok(name: str) -> None:
+            self._activate(creds, name, source)
+
+        def fail(exc: Exception) -> None:
+            self.show_status("")
+            if isinstance(exc, AuthError):
+                auth.clear()
+                messagebox.showinfo("Sign in again", str(exc), parent=self.root)
+                self.sign_in()
+            else:
+                messagebox.showwarning("Could not reach Notion", str(exc), parent=self.root)
+
+        self.runner.run(source.whoami, on_done=ok, on_failed=fail, lock=None)
+
+    def _activate(self, creds: auth.Credentials, name: str, source=None, load_last: bool = True) -> None:
+        self.creds = creds
+        self.source = source or auth.make_source(creds)
+        mode = "session" if creds.mode == auth.MODE_SESSION else "integration"
+        self.user_label.configure(text=f"Signed in as {name} ({mode})")
+        self._set_signed_in(True)
+        self.show_status("Signed in.", 4000)
+        self.refresh_workspaces()
+        last = self.settings.get("last_source", "")
+        if load_last and last and not self.feed:
+            self.url_var.set(last)
+            self.load_from_url()
+
+    def sign_out(self) -> None:
+        if not messagebox.askyesno("Sign out", "Sign out and forget the saved Notion session?", parent=self.root):
+            return
+        auth.clear()
+        clear_browser_session()
+        self.source = self.creds = self.feed = None
+        self.checked.clear()
+        self.ws_tree.delete(*self.ws_tree.get_children())
+        self._set_columns([])
+        self.feed_title.configure(text="No feed loaded")
+        self.feed_link.configure(text="")
+        self.renderer.clear("Select a release note to preview it.")
+        self.count_label.configure(text="")
+        self.user_label.configure(text="Not signed in")
+        self._set_signed_in(False)
+
+    def _set_signed_in(self, on: bool) -> None:
+        state_on, state_off = (["!disabled"], ["disabled"])
+        self.btn_login.state(state_off if on else state_on)
+        for b in (self.btn_logout, self.btn_refresh, self.btn_reload, self.btn_export):
+            b.state(state_on if on else state_off)
+        self.file_menu.entryconfigure(0, state="disabled" if on else "normal")
+        self.file_menu.entryconfigure(1, state="normal" if on else "disabled")
+
+    def _on_error(self, what: str):
+        def handler(exc: Exception) -> None:
+            self.show_status("")
+            if isinstance(exc, AuthError):
+                messagebox.showinfo("Session expired", str(exc), parent=self.root)
+                auth.clear()
+                self._set_signed_in(False)
+                self.sign_in()
+                return
+            details = getattr(exc, "traceback_text", "")
+            if details:
+                print(details, file=sys.stderr)
+            messagebox.showwarning(what, str(exc), parent=self.root)
+        return handler
+
+    # ------------------------------------------------------------- workspaces
+    def refresh_workspaces(self) -> None:
+        if not self.source:
+            return
+        self.ws_tree.delete(*self.ws_tree.get_children())
+        self.tree_nodes.clear()
+        self.ws_tree.insert("", "end", text="Loading workspaces…")
+
+        def ok(nodes: list[TreeNode]) -> None:
+            self.ws_tree.delete(*self.ws_tree.get_children())
+            for node in nodes:
+                self._tree_insert("", node)
+            if len(nodes) == 1:
+                first = self.ws_tree.get_children()[0]
+                self.ws_tree.item(first, open=True)
+                self._load_tree_children(first)
+            if not nodes:
+                self.ws_tree.insert("", "end", text="No workspaces found — paste a page link above.")
+
+        def fail(exc: Exception) -> None:
+            self.ws_tree.delete(*self.ws_tree.get_children())
+            self.ws_tree.insert("", "end", text="Could not list workspaces — paste a page link above.")
+            self._on_error("Could not list workspaces")(exc)
+
+        self.runner.run(self.source.list_workspaces, on_done=ok, on_failed=fail)
+
+    def _tree_insert(self, parent: str, node: TreeNode) -> str:
+        iid = f"n{next(self._iid)}"
+        label = f"{node.icon or NODE_ICONS.get(node.kind, '')}  {node.title}".strip()
+        if node.is_guest:
+            label += "  (guest)"
+        self.ws_tree.insert(parent, "end", iid=iid, text=label)
+        self.tree_nodes[iid] = node
+        if node.has_children:
+            self.ws_tree.insert(iid, "end", iid=f"{iid}:placeholder", text="Loading…")
+        return iid
+
+    def _on_tree_open(self, _event=None) -> None:
+        self._load_tree_children(self.ws_tree.focus())
+
+    def _load_tree_children(self, iid: str) -> None:
+        placeholder = f"{iid}:placeholder"
+        if not iid or not self.ws_tree.exists(placeholder) or self.ws_tree.item(placeholder, "text") != "Loading…":
+            return
+        self.ws_tree.item(placeholder, text="Loading…  ")  # mark as in progress
+        node = self.tree_nodes[iid]
+
+        def ok(children: list[TreeNode]) -> None:
+            if not self.ws_tree.exists(iid):
+                return
+            self.ws_tree.delete(*self.ws_tree.get_children(iid))
+            for child in children:
+                self._tree_insert(iid, child)
+            if not children:
+                self.ws_tree.insert(iid, "end", text="(no sub-pages)")
+
+        def fail(exc: Exception) -> None:
+            if self.ws_tree.exists(iid):
+                self.ws_tree.delete(*self.ws_tree.get_children(iid))
+                self.ws_tree.insert(iid, "end", text=f"(could not load: {exc})")
+
+        self.runner.run(self.source.list_children, node, on_done=ok, on_failed=fail)
+
+    def _on_tree_activate(self, _event=None):
+        node = self.tree_nodes.get(self.ws_tree.focus())
+        if node and node.kind in ("page", "database"):
+            self.load_feed(node.id)
+            return "break"
+        return None
+
+    def _tree_menu(self, event) -> None:
+        iid = self.ws_tree.identify_row(event.y)
+        node = self.tree_nodes.get(iid)
+        if not node or node.kind not in ("page", "database"):
+            return
+        self.ws_tree.selection_set(iid)
+        self.ws_tree.focus(iid)
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Load release notes from here", command=lambda: self.load_feed(node.id))
+        menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(page_url(node.id)))
+        menu.add_command(label="Copy link", command=lambda: self._copy(page_url(node.id)))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _copy(self, text: str) -> None:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.show_status("Link copied.", 3000)
+
+    # ------------------------------------------------------------------ feeds
+    def load_from_url(self) -> None:
+        target = extract_id(_real_text(self.url_var))
+        if not target:
+            messagebox.showinfo("Not a Notion link",
+                                "Paste a link to a Notion page or database (or its 32-character id).",
+                                parent=self.root)
+            return
+        self.load_feed(target)
+
+    def reload_feed(self) -> None:
+        if self.feed and self.source:
+            self.load_feed(self.feed.id)
+
+    def load_feed(self, target_id: str) -> None:
+        if not self.source:
+            self.sign_in()
+            return
+        self.show_status("Loading release notes…")
+        previous = self.feed_title.cget("text")
+        self.feed_title.configure(text="Loading…")
+
+        def ok(feed: Feed) -> None:
+            self.feed = feed
+            self.checked.clear()
+            self.loading_bodies.clear()
+            self.sort_column = feed_view.default_sort_column(feed)
+            self.sort_desc = True
+            self._set_columns(feed_view.columns(feed))
+            self._refresh_table()
+            self.feed_title.configure(text=feed.title)
+            self.feed_link.configure(text="open in Notion")
+            self.renderer.clear("Select a release note to preview it.")
+            self.show_status(f"Loaded {len(feed.entries)} release note(s).", 5000)
+            self.settings.set("last_source", feed.url)
+            self._remember_recent(feed.title, feed.url)
+            rows = self.table.get_children()
+            if rows:
+                self.table.selection_set(rows[0])
+                self.table.focus(rows[0])
+
+        def fail(exc: Exception) -> None:
+            self.feed_title.configure(text=previous)
+            self._on_error("Could not load release notes")(exc)
+
+        self.runner.run(self.source.load_feed, target_id, on_done=ok, on_failed=fail)
+
+    def _set_columns(self, names: list[str]) -> None:
+        self.table.delete(*self.table.get_children())
+        ids = ["tick"] + [f"c{i}" for i in range(len(names))]
+        self.table.configure(columns=ids, displaycolumns=ids if names else ())
+        if not names:
+            return
+        self.table.heading("tick", text=TICK_ON, command=lambda: self._set_ticks(self.shown, True))
+        self.table.column("tick", width=34, minwidth=34, stretch=False, anchor="center")
+        for i, name in enumerate(names):
+            self.table.heading(f"c{i}", text=name, anchor="w", command=lambda c=i: self._sort_by(c))
+            texts = [feed_view.cell_text(self.feed, e, i) for e in self.feed.entries[:200]] if self.feed else []
+            longest = max([len(name)] + [len(t) for t in texts])
+            self.table.column(f"c{i}", width=min(360, max(70, longest * 7 + 16)),
+                              stretch=i == len(names) - 1, anchor="w")
+
+    def _sort_by(self, column: int) -> None:
+        if column == self.sort_column:
+            self.sort_desc = not self.sort_desc
+        else:
+            self.sort_column, self.sort_desc = column, False
+        self._refresh_table()
+
+    def _refresh_table(self) -> None:
+        if not self.feed:
+            return
+        feed = self.feed
+        selected = self.table.selection()
+        query = _real_text(self.filter_var)
+        self.shown = sorted((e for e in feed.entries if feed_view.matches(feed, e, query)),
+                            key=lambda e: feed_view.sort_key(feed, e, self.sort_column), reverse=self.sort_desc)
+        self.table.delete(*self.table.get_children())
+        cols = feed_view.columns(feed)
+        for row, e in enumerate(self.shown):
+            values = [TICK_ON if e.id in self.checked else TICK_OFF]
+            values += [feed_view.cell_text(feed, e, c) for c in range(len(cols))]
+            self.table.insert("", "end", iid=e.id, values=values, tags=("odd",) if row % 2 else ())
+        for i, name in enumerate(cols):
+            arrow = (" ▼" if self.sort_desc else " ▲") if i == self.sort_column else ""
+            self.table.heading(f"c{i}", text=name + arrow)
+        keep = [s for s in selected if self.table.exists(s)]
+        if keep:
+            self.table.selection_set(keep)
+            self.table.see(keep[0])
+        self._update_counts()
+
+    def _update_counts(self) -> None:
+        total = len(self.feed.entries) if self.feed else 0
+        self.count_label.configure(text=f"{len(self.shown)} of {total} shown · {len(self.checked)} ticked")
+
+    def _entry(self, iid: str) -> Optional[Entry]:
+        if not self.feed:
+            return None
+        return next((e for e in self.feed.entries if e.id == iid), None)
+
+    def _set_ticks(self, entries: list[Entry], on: bool) -> None:
+        for e in entries:
+            (self.checked.add if on else self.checked.discard)(e.id)
+            if self.table.exists(e.id):
+                self.table.set(e.id, "tick", TICK_ON if on else TICK_OFF)
+        self._update_counts()
+
+    def _toggle(self, iid: str) -> None:
+        entry = self._entry(iid)
+        if entry:
+            self._set_ticks([entry], entry.id not in self.checked)
+
+    def _toggle_selected(self):
+        for iid in self.table.selection():
+            self._toggle(iid)
+        return "break"
+
+    def _on_table_click(self, event) -> None:
+        if self.table.identify_region(event.x, event.y) == "cell" and self.table.identify_column(event.x) == "#1":
+            self._toggle(self.table.identify_row(event.y))
+
+    def _on_table_double(self, event) -> None:
+        if self.table.identify_region(event.x, event.y) != "cell" or self.table.identify_column(event.x) == "#1":
+            return
+        entry = self._entry(self.table.identify_row(event.y))
+        if entry and entry.url:
+            webbrowser.open(entry.url)
+
+    def _current_entry(self) -> Optional[Entry]:
+        sel = self.table.selection()
+        return self._entry(sel[0]) if sel else None
+
+    def _on_select(self, _event=None) -> None:
+        entry = self._current_entry()
+        if not entry:
+            return
+        self._show_entry(entry)
+        if entry.body_loaded or entry.id in self.loading_bodies:
+            return
+        self.loading_bodies.add(entry.id)
+
+        def ok(blocks, e=entry) -> None:
+            e.blocks = blocks
+            self.loading_bodies.discard(e.id)
+            if self._current_entry() is e:
+                self._show_entry(e)
+
+        def fail(exc: Exception, e=entry) -> None:
+            self.loading_bodies.discard(e.id)
+            if isinstance(exc, AuthError):
+                self._on_error("Could not load page")(exc)
+            elif self._current_entry() is e:
+                self.renderer.clear(f"Could not load this page: {exc}")
+
+        self.runner.run(self.source.load_body, entry, on_done=ok, on_failed=fail)
+
+    def _show_entry(self, entry: Entry) -> None:
+        self.renderer.render(entry, self.feed.property_names if self.feed else None)
+
+    # ----------------------------------------------------------------- export
+    def export(self) -> None:
+        if not self.feed or not self.feed.entries:
+            messagebox.showinfo("Nothing to export", "Load a release notes page or database first.", parent=self.root)
+            return
+        visible = list(self.shown)
+        shown_ids = {e.id for e in visible}
+        checked = [e for e in visible if e.id in self.checked]
+        checked += [e for e in self.feed.entries if e.id in self.checked and e.id not in shown_ids]
+
+        opts = ExportDialog(self.root, len(checked), len(visible), self.export_options).show()
+        if not opts:
+            return
+        self.export_options = opts
+        self.settings.set("export_options", asdict(opts))
+        entries = checked if opts.checked_only else visible
+        if not entries:
+            messagebox.showinfo("Nothing to export", "No release notes match the selection.", parent=self.root)
+            return
+
+        ext = ".md" if opts.fmt == "markdown" else ".html"
+        start_dir = self.settings.get("export_dir", str(Path.home() / "Documents"))
+        if opts.per_entry:
+            folder = filedialog.askdirectory(parent=self.root, initialdir=start_dir,
+                                             title="Choose a folder for the exported files")
+            if not folder:
+                return
+            target = Path(folder) / safe_filename(self.feed.title)
+            self.settings.set("export_dir", folder)
+        else:
+            types = [("Markdown", "*.md")] if opts.fmt == "markdown" else [("HTML", "*.html *.htm")]
+            path = filedialog.asksaveasfilename(parent=self.root, initialdir=start_dir, defaultextension=ext,
+                                                initialfile=safe_filename(self.feed.title) + ext,
+                                                filetypes=types, title="Export release notes")
+            if not path:
+                return
+            target = Path(path)
+            self.settings.set("export_dir", str(target.parent))
+
+        task = None
+        progress = ProgressDialog(self.root, "Exporting", on_cancel=lambda: task and task.cancel())
+
+        def ok(paths) -> None:
+            progress.destroy()
+            if paths is None:
+                self.show_status("Export cancelled.", 5000)
+                return
+            first = paths[0]
+            self.show_status(f"Exported {len(entries)} release note(s) to {first}", 10000)
+            if messagebox.askyesno("Export complete",
+                                   f"Exported {len(entries)} release note(s).\n\n{first}\n\nOpen it now?",
+                                   parent=self.root):
+                _open_path(first)
+            current = self._current_entry()
+            if current:
+                self._show_entry(current)
+
+        def fail(exc: Exception) -> None:
+            progress.destroy()
+            self._on_error("Export failed")(exc)
+
+        task = self.runner.run(run_export, self.source, self.feed, entries, opts, target,
+                               on_done=ok, on_failed=fail, on_progress=progress.update_progress,
+                               report_progress=True)
+
+    # --------------------------------------------------------------- settings
+    def _load_export_options(self) -> ExportOptions:
+        try:
+            return ExportOptions(**self.settings.get("export_options", {}))
+        except TypeError:
+            return ExportOptions()
+
+    def _recent(self) -> list[dict]:
+        items = self.settings.get("recent_sources", [])
+        return [i for i in items if isinstance(i, dict) and i.get("url")]
+
+    def _remember_recent(self, title: str, url: str) -> None:
+        items = [i for i in self._recent() if i["url"] != url]
+        items.insert(0, {"title": title, "url": url})
+        self.settings.set("recent_sources", items[:MAX_RECENT])
+        self._rebuild_recent_menu()
+
+    def _rebuild_recent_menu(self) -> None:
+        self.recent_menu.delete(0, "end")
+        items = self._recent()
+        if not items:
+            self.recent_menu.add_command(label="(nothing yet)", state="disabled")
+            return
+        for item in items:
+            self.recent_menu.add_command(label=item["title"] or item["url"],
+                                         command=lambda u=item["url"]: (self.url_var.set(u), self.load_from_url()))
+
+    def _about(self) -> None:
+        messagebox.showinfo(
+            "About",
+            f"{APP_NAME} {__version__} (Tkinter edition)\n\n"
+            "Reads the Digital Warrants release notes that Altodata maintains in Notion and exports them "
+            f"as Markdown or HTML.\n\nSettings: {self.settings.path}\nPython {sys.version.split()[0]}, "
+            f"Tk {self.root.tk.call('info', 'patchlevel')}",
+            parent=self.root,
+        )
+
+    def close(self) -> None:
+        self.settings.set("geometry", self.root.geometry())
+        self.runner.close()
+        self.root.destroy()
+
+
+# ---------------------------------------------------------------- helpers
+def _placeholder(entry: ttk.Entry, var: tk.StringVar, text: str) -> None:
+    """Grey hint text shown while the entry is empty and unfocused (ttk has no placeholder option)."""
+    def show(_e=None) -> None:
+        if not var.get():
+            entry.configure(foreground="#888")
+            var.set(text)
+
+    def hide(_e=None) -> None:
+        if var.get() == text and str(entry.cget("foreground")) == "#888":
+            var.set("")
+            entry.configure(foreground="")
+
+    entry.bind("<FocusIn>", hide, add="+")
+    entry.bind("<FocusOut>", show, add="+")
+    show()
+
+
+def _real_text(var: tk.StringVar) -> str:
+    """Entry text without the placeholder hint."""
+    text = var.get()
+    return "" if text in (URL_HINT, FILTER_HINT) else text
+
+
+def _open_path(path: Path) -> None:
+    if hasattr(os, "startfile"):
+        os.startfile(str(path))  # type: ignore[attr-defined]
+    else:
+        webbrowser.open(path.as_uri())
+
+
+def _enable_dpi_awareness() -> None:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            pass
+
+
+def _use_system_certificates() -> None:
+    """Trust the Windows certificate store, so HTTPS works behind corporate TLS inspection."""
+    try:
+        import truststore
+        truststore.inject_into_ssl()
+    except Exception:
+        pass
+
+
+def main() -> int:
+    _use_system_certificates()
+    _enable_dpi_awareness()
+    root = tk.Tk()
+    try:
+        ttk.Style(root).theme_use("vista" if sys.platform == "win32" else "clam")
+    except tk.TclError:
+        pass
+    app = App(root)
+    root.after(100, app.start)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
