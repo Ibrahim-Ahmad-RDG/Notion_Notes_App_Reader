@@ -23,6 +23,7 @@ from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filter
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
@@ -33,7 +34,6 @@ from notion_feed_reader.tk_ui.preview import PreviewRenderer
 from notion_feed_reader.tk_ui.settings import Settings
 from notion_feed_reader.tk_ui.tasks import TaskRunner
 
-MAX_RECENT = 10
 TICK_ON, TICK_OFF = "☑", "☐"
 URL_HINT = "Paste a Notion page or database link…"
 FILTER_HINT = "Filter by any column (version, date, title…)"
@@ -176,22 +176,45 @@ class App:
 
     def _build_workspace_panel(self, parent) -> ttk.Frame:
         f = ttk.Frame(parent, padding=6, width=360)
-        ttk.Label(f, text="Workspaces", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
         row = ttk.Frame(f)
-        row.pack(fill="x", pady=(6, 6))
+        row.pack(fill="x", pady=(0, 6))
         self.url_var = tk.StringVar()
         url_entry = ttk.Entry(row, textvariable=self.url_var)
         url_entry.pack(side="left", fill="x", expand=True)
         url_entry.bind("<Return>", lambda _e: self.load_from_url())
         _placeholder(url_entry, self.url_var, URL_HINT)
         ttk.Button(row, text="Load", width=6, command=self.load_from_url).pack(side="left", padx=(4, 0))
-        self.recent_menu = tk.Menu(self.root, tearoff=False)
-        recent = ttk.Menubutton(row, text="Recent", menu=self.recent_menu)
-        recent.pack(side="left", padx=(4, 0))
-        self._rebuild_recent_menu()
 
-        tree_frame = ttk.Frame(f)
-        tree_frame.pack(fill="both", expand=True)
+        sections = ttk.PanedWindow(f, orient="vertical")
+        sections.pack(fill="both", expand=True)
+
+        # Recent: release notes you opened, grouped by workspace like the tree below.
+        recent_frame = ttk.Frame(sections)
+        ttk.Label(recent_frame, text="Recent", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        recent_box = ttk.Frame(recent_frame)
+        recent_box.pack(fill="both", expand=True, pady=(2, 6))
+        self.recent_tree = ttk.Treeview(recent_box, show="tree", selectmode="browse", columns=("when",), height=6)
+        self.recent_tree.column("#0", stretch=True, width=230)
+        self.recent_tree.column("when", width=80, stretch=False, anchor="e")
+        rsb = ttk.Scrollbar(recent_box, orient="vertical", command=self.recent_tree.yview)
+        self.recent_tree.configure(yscrollcommand=rsb.set)
+        self.recent_tree.pack(side="left", fill="both", expand=True)
+        rsb.pack(side="right", fill="y")
+        self.recent_tree.bind("<Double-1>", self._on_recent_activate)
+        self.recent_tree.bind("<Return>", self._on_recent_activate)
+        self.recent_tree.bind("<Button-3>", self._recent_menu)
+        self.recent = RecentList.from_json(self.settings.get("recent_sources", []))
+        self.workspace_nodes: dict[str, TreeNode] = {}
+        self._rebuild_recent()
+        self.root.after(60_000, self._tick_recent)
+
+        tree_section = ttk.Frame(sections)
+        ttk.Label(tree_section, text="Workspaces", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        sections.add(recent_frame, weight=1)
+        sections.add(tree_section, weight=2)
+
+        tree_frame = ttk.Frame(tree_section)
+        tree_frame.pack(fill="both", expand=True, pady=(2, 0))
         self.ws_tree = ttk.Treeview(tree_frame, show="tree", selectmode="browse")
         sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.ws_tree.yview)
         self.ws_tree.configure(yscrollcommand=sb.set)
@@ -393,6 +416,8 @@ class App:
 
         def ok(nodes: list[TreeNode]) -> None:
             self.ws_tree.delete(*self.ws_tree.get_children())
+            self.workspace_nodes = {n.id: n for n in nodes if n.kind == "workspace"}
+            self._update_recent_workspaces()
             for node in nodes:
                 self._tree_insert("", node)
             if len(nodes) == 1:
@@ -509,7 +534,7 @@ class App:
             self.renderer.clear("Select a release note to preview it.")
             self.show_status(f"Loaded {len(feed.entries)} release note(s).", 5000)
             self.settings.set("last_source", feed.url)
-            self._remember_recent(feed.title, feed.url)
+            self._remember_recent(feed)
             rows = self.table.get_children()
             if rows:
                 self.table.selection_set(rows[0])
@@ -809,25 +834,81 @@ class App:
         except TypeError:
             return ExportOptions()
 
-    def _recent(self) -> list[dict]:
-        items = self.settings.get("recent_sources", [])
-        return [i for i in items if isinstance(i, dict) and i.get("url")]
+    # ----------------------------------------------------------------- recent
+    def _save_recent(self) -> None:
+        self.settings.set("recent_sources", self.recent.to_json())
+        self._rebuild_recent()
 
-    def _remember_recent(self, title: str, url: str) -> None:
-        items = [i for i in self._recent() if i["url"] != url]
-        items.insert(0, {"title": title, "url": url})
-        self.settings.set("recent_sources", items[:MAX_RECENT])
-        self._rebuild_recent_menu()
+    def _remember_recent(self, feed: Feed) -> None:
+        ws = self.workspace_nodes.get(feed.workspace_id)
+        self.recent.touch(feed.url, feed.title, feed.workspace or (ws.title if ws else ""), feed.kind,
+                          workspace_id=feed.workspace_id, is_guest=ws.is_guest if ws else None)
+        self._save_recent()
 
-    def _rebuild_recent_menu(self) -> None:
-        self.recent_menu.delete(0, "end")
-        items = self._recent()
-        if not items:
-            self.recent_menu.add_command(label="(nothing yet)", state="disabled")
+    def _update_recent_workspaces(self) -> None:
+        """Refresh workspace names / guest flags of recent items from the loaded workspace list."""
+        changed = False
+        for item in self.recent:
+            ws = self.workspace_nodes.get(item.workspace_id)
+            if ws and (item.workspace != ws.title or item.is_guest != ws.is_guest):
+                item.workspace, item.is_guest = ws.title, ws.is_guest
+                changed = True
+        if changed:
+            self._save_recent()
+
+    def _rebuild_recent(self) -> None:
+        tree = self.recent_tree
+        tree.delete(*tree.get_children())
+        self.recent_urls: dict[str, str] = {}
+        if not len(self.recent):
+            tree.insert("", "end", text="Release notes you open will appear here.", tags=("hint",))
+            tree.tag_configure("hint", foreground=theming.current().muted)
             return
-        for item in items:
-            self.recent_menu.add_command(label=item["title"] or item["url"],
-                                         command=lambda u=item["url"]: (self.url_var.set(u), self.load_from_url()))
+        for g, group in enumerate(self.recent.groups()):
+            top = tree.insert("", "end", iid=f"ws{g}", open=True,
+                              text=f"{group.icon}  {group.name}" + ("  (guest)" if group.is_guest else ""))
+            for n, item in enumerate(group.items):
+                icon = "🗃" if item.kind == "database" else "📄"
+                pin = "📌 " if item.pinned else ""
+                iid = f"r{g}_{n}"
+                tree.insert(top, "end", iid=iid, text=f"{pin}{icon}  {item.label}",
+                            values=(relative_time(item.opened_at),))
+                self.recent_urls[iid] = item.url
+
+    def _tick_recent(self) -> None:
+        """Keep the 'opened … ago' times current."""
+        try:
+            self._rebuild_recent()
+            self.root.after(60_000, self._tick_recent)
+        except tk.TclError:
+            pass
+
+    def _on_recent_activate(self, _event=None):
+        url = self.recent_urls.get(self.recent_tree.focus())
+        if url:
+            self.url_var.set(url)
+            self.load_from_url()
+            return "break"
+        return None
+
+    def _recent_menu(self, event) -> None:
+        iid = self.recent_tree.identify_row(event.y)
+        url = self.recent_urls.get(iid)
+        menu = tk.Menu(self.root, tearoff=False)
+        if url:
+            self.recent_tree.selection_set(iid)
+            self.recent_tree.focus(iid)
+            entry = self.recent.find(url)
+            menu.add_command(label="Open release notes", command=self._on_recent_activate)
+            menu.add_command(label="Unpin" if entry and entry.pinned else "Pin to top",
+                             command=lambda: (self.recent.toggle_pin(url), self._save_recent()))
+            menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(url))
+            menu.add_command(label="Copy link", command=lambda: self._copy(url))
+            menu.add_separator()
+            menu.add_command(label="Remove from list", command=lambda: (self.recent.remove(url), self._save_recent()))
+        menu.add_command(label="Clear unpinned", command=lambda: (self.recent.clear_unpinned(), self._save_recent()),
+                         state="normal" if any(not i.pinned for i in self.recent) else "disabled")
+        menu.tk_popup(event.x_root, event.y_root)
 
     def _about(self) -> None:
         messagebox.showinfo(
