@@ -136,6 +136,32 @@ def test_main_window_flow(app, tmp_path):
     w.set_theme("system")
     assert QSettings().value("theme") == "system"
 
+    # Settings dialog: values come from storage; Apply saves them and updates the window.
+    from notion_feed_reader.preferences import Preferences
+    from notion_feed_reader.ui.settings_dialog import SettingsDialog
+    dlg = SettingsDialog(Preferences.load(w._qget), w)
+    assert dlg.theme.currentData() == "system"
+    dlg.theme.setCurrentIndex(dlg.theme.findData("dark"))
+    dlg.font_size.setValue(14)
+    dlg.hover_delay.setValue(1500)
+    dlg.recent_limit.setValue(5)
+    dlg.reopen.setChecked(False)
+    dlg.fmt.setCurrentIndex(dlg.fmt.findData("html"))
+    dlg.markdown.setChecked(False)
+    dlg.applied.connect(w.apply_preferences)
+    dlg._apply()
+    assert w.theme_manager.key == "dark" and w.theme_actions["dark"].isChecked()
+    assert "body { font-size: 14pt; }" in w.preview.document().defaultStyleSheet()
+    assert w.hover._show_timer.interval() == 1500 and w.recent.limit == 5
+    assert not w.act_markdown.isChecked() and w.export_options.fmt == "html"
+    reloaded = Preferences.load(w._qget)
+    assert (reloaded.theme, reloaded.reopen_last, reloaded.preview_font_size) == ("dark", False, 14)
+    dlg.set_values(Preferences())  # Restore defaults fills the form only...
+    assert Preferences.load(w._qget).theme == "dark"  # ...nothing saved until Apply/OK
+    dlg._apply()
+    assert w.theme_manager.key == "system" and w.act_markdown.isChecked()
+    dlg.deleteLater()
+
     out = write_single(tmp_path / "notes.md", "markdown", w.feed.title, w.proxy.visible_entries())
     assert "## Release 1.1.0" in out.read_text(encoding="utf-8")
     w.close()

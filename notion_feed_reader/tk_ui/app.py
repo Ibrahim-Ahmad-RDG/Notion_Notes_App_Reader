@@ -17,18 +17,20 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
 from notion_feed_reader import APP_NAME, __version__, auth, feed_view, themes
-from notion_feed_reader.errors import log_exception
-from notion_feed_reader.export import ExportOptions, run_export, safe_filename
+from notion_feed_reader.errors import log_dir, log_exception
+from notion_feed_reader.export import run_export, safe_filename
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import theming
 from notion_feed_reader.tk_ui.hover import HoverController
+from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
 from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
 from notion_feed_reader.tk_ui.preview import PreviewRenderer
 from notion_feed_reader.tk_ui.settings import Settings
@@ -56,10 +58,11 @@ class App:
         self.tree_nodes: dict[str, TreeNode] = {}
         self.page_previews: dict[str, list] = {}  # page id -> blocks, for workspace-tree hover
         self._iid = itertools.count()
-        self.export_options = self._load_export_options()
-        self.markdown_var = tk.BooleanVar(value=self.settings.get("interpret_markdown", True))
-        self.hover_var = tk.BooleanVar(value=self.settings.get("hover_preview", True))
-        self.theme_var = tk.StringVar(value=self.settings.get("theme", themes.DEFAULT))
+        self.prefs = Preferences.load(self.settings.get)
+        self.export_options = self.prefs.export_options
+        self.markdown_var = tk.BooleanVar(value=self.prefs.interpret_markdown)
+        self.hover_var = tk.BooleanVar(value=self.prefs.hover_preview)
+        self.theme_var = tk.StringVar(value=self.prefs.theme)
         self._system_dark = themes.windows_prefers_dark()
         theming.apply(root, themes.resolve(self.theme_var.get(), self._system_dark))
 
@@ -76,7 +79,9 @@ class App:
 
         self.hover = HoverController(root, self._hover_content)
         self.hover.enabled = self.hover_var.get()
+        self.hover.delay_ms = self.prefs.hover_delay_ms
         self.hover.popup.interpret_markdown = self.markdown_var.get()
+        self.hover.popup.renderer.set_base_size(self.prefs.preview_font_size)
         self.hover.watch(self.table, self._table_hover_key)
         self.hover.watch(self.ws_tree, self._tree_hover_key)
 
@@ -90,6 +95,7 @@ class App:
     def set_theme(self, key: str) -> None:
         self.theme_var.set(key)
         self.settings.set("theme", key)
+        self.prefs.theme = key
         self.apply_theme()
 
     def apply_theme(self) -> None:
@@ -123,6 +129,8 @@ class App:
         self.file_menu.add_separator()
         self.file_menu.add_command(label="Export…", accelerator="Ctrl+E", command=self.export)
         self.file_menu.add_separator()
+        self.file_menu.add_command(label="Settings…", accelerator="Ctrl+,", command=self.open_settings)
+        self.file_menu.add_separator()
         self.file_menu.add_command(label="Exit", accelerator="Ctrl+Q", command=self.close)
         view_menu = tk.Menu(menubar, tearoff=False)
         view_menu.add_command(label="Refresh workspaces", accelerator="F5", command=self.refresh_workspaces)
@@ -147,6 +155,7 @@ class App:
         menubar.add_cascade(label="Help", menu=help_menu)
         self.root.configure(menu=menubar)
         self.root.bind_all("<Control-e>", lambda _e: self.export())
+        self.root.bind_all("<Control-comma>", lambda _e: self.open_settings())
         self.root.bind_all("<Control-q>", lambda _e: self.close())
         self.root.bind_all("<Control-r>", lambda _e: self.reload_feed())
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
@@ -166,6 +175,8 @@ class App:
             b.pack(side="left", padx=(0, 4))
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
         self.btn_export.pack(side="left")
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
+        ttk.Button(bar, text="Settings…", command=self.open_settings).pack(side="left")
         ttk.Separator(self.root, orient="horizontal").pack(side="top", fill="x")
 
     def _build_body(self) -> None:
@@ -203,7 +214,7 @@ class App:
         self.recent_tree.bind("<Double-1>", self._on_recent_activate)
         self.recent_tree.bind("<Return>", self._on_recent_activate)
         self.recent_tree.bind("<Button-3>", self._recent_menu)
-        self.recent = RecentList.from_json(self.settings.get("recent_sources", []))
+        self.recent = RecentList.from_json(self.settings.get("recent_sources", []), self.prefs.recent_limit)
         self.workspace_nodes: dict[str, TreeNode] = {}
         self._rebuild_recent()
         self.root.after(60_000, self._tick_recent)
@@ -286,6 +297,7 @@ class App:
         self.preview.pack(side="left", fill="both", expand=True)
         psb.pack(side="right", fill="y")
         self.renderer = PreviewRenderer(self.preview)
+        self.renderer.set_base_size(self.prefs.preview_font_size)
         self.renderer.clear("Select a release note to preview it.")
 
         split.add(top, weight=1)
@@ -356,7 +368,7 @@ class App:
         self.show_status("Signed in.", 4000)
         self.refresh_workspaces()
         last = self.settings.get("last_source", "")
-        if load_last and last and not self.feed:
+        if load_last and self.prefs.reopen_last and last and not self.feed:
             self.url_var.set(last)
             self.load_from_url()
 
@@ -750,6 +762,7 @@ class App:
 
     def _on_markdown_toggled(self) -> None:
         self.settings.set("interpret_markdown", self.markdown_var.get())
+        self.prefs.interpret_markdown = self.markdown_var.get()
         self.hover.popup.interpret_markdown = self.markdown_var.get()
         self._refresh_table()
         entry = self._current_entry()
@@ -758,6 +771,7 @@ class App:
 
     def _on_hover_toggled(self) -> None:
         self.settings.set("hover_preview", self.hover_var.get())
+        self.prefs.hover_preview = self.hover_var.get()
         self.hover.enabled = self.hover_var.get()
         if not self.hover.enabled:
             self.hover.hide()
@@ -777,13 +791,14 @@ class App:
             return
         self.export_options = opts
         self.settings.set("export_options", asdict(opts))
+        self.prefs.export_options = opts
         entries = checked if opts.checked_only else visible
         if not entries:
             messagebox.showinfo("Nothing to export", "No release notes match the selection.", parent=self.root)
             return
 
         ext = ".md" if opts.fmt == "markdown" else ".html"
-        start_dir = self.settings.get("export_dir", str(Path.home() / "Documents"))
+        start_dir = self.settings.get("export_dir") or str(Path.home() / "Documents")
         if opts.per_entry:
             folder = filedialog.askdirectory(parent=self.root, initialdir=start_dir,
                                              title="Choose a folder for the exported files")
@@ -828,11 +843,41 @@ class App:
                                report_progress=True)
 
     # --------------------------------------------------------------- settings
-    def _load_export_options(self) -> ExportOptions:
-        try:
-            return ExportOptions(**self.settings.get("export_options", {}))
-        except TypeError:
-            return ExportOptions()
+    def open_settings(self) -> None:
+        SettingsDialog(self.root, Preferences.load(self.settings.get), self.apply_preferences,
+                       clear_recent=self._clear_recent, clear_filters=self._clear_filters,
+                       open_data_folder=lambda: _open_path(log_dir()))
+
+    def apply_preferences(self, prefs: Preferences) -> None:
+        """Save the settings and apply them to the running window."""
+        prefs.save(self.settings.set)
+        self.prefs = prefs
+        self.export_options = prefs.export_options
+        self.hover.delay_ms = prefs.hover_delay_ms
+        self.recent.set_limit(prefs.recent_limit)
+        self._save_recent()
+        self.renderer.set_base_size(prefs.preview_font_size)
+        self.hover.popup.renderer.set_base_size(prefs.preview_font_size)
+        if self.hover_var.get() != prefs.hover_preview:
+            self.hover_var.set(prefs.hover_preview)
+            self._on_hover_toggled()
+        if self.markdown_var.get() != prefs.interpret_markdown:
+            self.markdown_var.set(prefs.interpret_markdown)
+            self._on_markdown_toggled()
+        if prefs.theme != self.theme_var.get():
+            self.set_theme(prefs.theme)
+        entry = self._current_entry()
+        if entry:
+            self._show_entry(entry)
+        self.show_status("Settings saved.", 3000)
+
+    def _clear_recent(self) -> None:
+        self.recent.clear_unpinned()
+        self._save_recent()
+
+    def _clear_filters(self) -> None:
+        self.settings.set("filters", {})
+        self.filter_panel.clear()
 
     # ----------------------------------------------------------------- recent
     def _save_recent(self) -> None:

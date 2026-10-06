@@ -19,7 +19,8 @@ from notion_feed_reader.tk_ui import theming
 
 INDENT = 22
 BULLETS = ("•", "◦", "▪")
-HEADING_SIZES = {0: 18, 1: 15, 2: 13, 3: 12}
+# Heading sizes relative to the body text size (title, h1, h2, h3).
+HEADING_STEPS = {0: 8, 1: 5, 2: 3, 3: 2}
 
 
 def _smaller_headings(b: Block) -> Block:
@@ -34,7 +35,7 @@ class PreviewRenderer:
         self.text = text
         base = tkfont.nametofont("TkDefaultFont").actual()
         self.family = base["family"]
-        self.size = max(10, abs(int(base["size"])))
+        self.size = 10
         self.mono = tkfont.nametofont("TkFixedFont").actual()["family"]
         self._measure_font = tkfont.Font(family=self.family, size=self.size)
         self._font_tags: set[str] = set()
@@ -54,6 +55,14 @@ class PreviewRenderer:
         t.tag_bind("link", "<Enter>", lambda _e: t.configure(cursor="hand2"))
         t.tag_bind("link", "<Leave>", lambda _e: t.configure(cursor="arrow"))
         self.apply_theme(theming.current())
+
+    def set_base_size(self, size: int) -> None:
+        """Body text size in points; headings scale with it."""
+        self.size = int(size)
+        self._measure_font.configure(size=self.size)
+
+    def _heading_size(self, level: int) -> int:
+        return self.size + HEADING_STEPS.get(level, 2)
 
     def apply_theme(self, th: Theme) -> None:
         """Colours of the text widget and of every formatting tag."""
@@ -129,7 +138,7 @@ class PreviewRenderer:
         self.clear()
         self.text.configure(state="normal")
         title = strip_markdown(entry.title) if interpret_markdown else entry.title
-        self._insert(title + "\n", self._font_tag(HEADING_SIZES[0], bold=True), "heading")
+        self._insert(title + "\n", self._font_tag(self._heading_size(0), bold=True), "heading")
 
         for name in property_order or list(entry.properties):
             value = entry.properties.get(name, "")
@@ -181,7 +190,7 @@ class PreviewRenderer:
 
         if b.type.startswith("heading_"):
             n = int(b.type[-1])
-            self._runs(b.rich_text, HEADING_SIZES.get(n, size), bold=True, extra=("heading", indent))
+            self._runs(b.rich_text, self._heading_size(n), bold=True, extra=("heading", indent))
             self._insert("\n", indent)
             self._blocks(b.children, level + 1)
             return

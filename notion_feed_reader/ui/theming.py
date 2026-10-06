@@ -48,10 +48,12 @@ def stylesheet(t: Theme) -> str:
             f"QTableView {{ gridline-color: {t.border}; }}\n")
 
 
-def preview_css(t: Theme) -> str:
-    """Default stylesheet for the preview and hover QTextBrowsers."""
+def preview_css(t: Theme, base_pt: int = 10) -> str:
+    """Default stylesheet for the preview and hover QTextBrowsers (headings scale with the text size)."""
+    h1, h2, h3 = round(base_pt * 2), round(base_pt * 1.6), round(base_pt * 1.3)
     return f"""
-h1 {{ font-size: 20pt; }} h2 {{ font-size: 16pt; }} h3 {{ font-size: 13pt; }}
+body {{ font-size: {base_pt}pt; }}
+h1 {{ font-size: {h1}pt; }} h2 {{ font-size: {h2}pt; }} h3 {{ font-size: {h3}pt; }}
 a {{ color: {t.link}; }}
 table.props th {{ text-align: left; padding-right: 12px; color: {t.muted}; font-weight: normal; }}
 pre {{ background: {t.code_bg}; padding: 8px; }}

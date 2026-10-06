@@ -49,7 +49,8 @@ class WorkspaceGroup:
 
 
 class RecentList:
-    def __init__(self, items: Optional[list[RecentItem]] = None) -> None:
+    def __init__(self, items: Optional[list[RecentItem]] = None, limit: Optional[int] = None) -> None:
+        self.limit = limit or MAX_UNPINNED  # unpinned items kept
         self.items: list[RecentItem] = []
         for item in items or []:
             if item.url and not self.find(item.url):
@@ -116,17 +117,22 @@ class RecentList:
     def clear_unpinned(self) -> None:
         self.items = [i for i in self.items if i.pinned]
 
+    def set_limit(self, limit: int) -> None:
+        """Change how many unpinned items are kept (trims immediately if lowered)."""
+        self.limit = max(1, int(limit))
+        self._order(trim=True)
+
     def _order(self, trim: bool = False) -> None:
         pinned = sorted((i for i in self.items if i.pinned), key=lambda i: -i.opened_at)
         others = sorted((i for i in self.items if not i.pinned), key=lambda i: -i.opened_at)
-        self.items = pinned + (others[:MAX_UNPINNED] if trim else others)
+        self.items = pinned + (others[:self.limit] if trim else others)
 
     # -------------------------------------------------------- persistence
     def to_json(self) -> list[dict]:
         return [asdict(i) for i in self.items]
 
     @classmethod
-    def from_json(cls, data: Any) -> "RecentList":
+    def from_json(cls, data: Any, limit: Optional[int] = None) -> "RecentList":
         """Load saved items; also accepts the older [{"title", "url"}] format."""
         items: list[RecentItem] = []
         for n, raw in enumerate(data if isinstance(data, list) else []):
@@ -139,7 +145,7 @@ class RecentList:
                 items.append(RecentItem(**known))
             except TypeError:
                 continue
-        return cls(items)
+        return cls(items, limit)
 
 
 def relative_time(when: float, now: Optional[float] = None) -> str:
