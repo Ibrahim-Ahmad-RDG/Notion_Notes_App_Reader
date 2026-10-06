@@ -19,6 +19,12 @@ class EntriesModel(QAbstractTableModel):
         self.feed: Optional[Feed] = None
         self.columns: list[str] = []
         self.checked: set[str] = set()
+        self.interpret_markdown = True
+
+    def set_interpret_markdown(self, on: bool) -> None:
+        self.beginResetModel()
+        self.interpret_markdown = on
+        self.endResetModel()
 
     def set_feed(self, feed: Optional[Feed]) -> None:
         self.beginResetModel()
@@ -43,14 +49,7 @@ class EntriesModel(QAbstractTableModel):
         return None
 
     def _text(self, entry: Entry, column: int) -> str:
-        name = self.columns[column]
-        if column == 0:
-            return entry.title
-        if column == len(self.columns) - 2:
-            return entry.created_time.strftime("%Y-%m-%d %H:%M") if entry.created_time else ""
-        if column == len(self.columns) - 1:
-            return entry.last_edited_time.strftime("%Y-%m-%d %H:%M") if entry.last_edited_time else ""
-        return entry.properties.get(name, "")
+        return feed_view.cell_display(self.feed, entry, column, self.interpret_markdown) if self.feed else ""
 
     def _sort_key(self, entry: Entry, column: int) -> Any:
         text = self._text(entry, column)

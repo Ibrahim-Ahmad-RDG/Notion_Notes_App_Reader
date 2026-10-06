@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from functools import lru_cache
 from typing import Optional
 
 from notion_feed_reader.models import Block, RichText, plain_text
@@ -305,6 +306,59 @@ def _is_paragraph(b: Block) -> bool:
     return b.type == "paragraph" and not b.children
 
 
+# Blocks whose own text may hold a whole pasted Markdown snippet (several lines).
+_CONTAINER_TYPES = {"quote", "callout", "toggle", "bulleted_list_item", "numbered_list_item", "to_do",
+                    "heading_1", "heading_2", "heading_3"}
+
+# Notion property types holding free text (internal API, official API, our own columns).
+TEXT_PROPERTY_TYPES = {"text", "rich_text", "title", ""}
+
+
+def is_text_property(ptype: Optional[str]) -> bool:
+    return (ptype or "") in TEXT_PROPERTY_TYPES
+
+
+def property_blocks(text: str, runs: Optional[list[RichText]] = None, interpret: bool = True) -> list[Block]:
+    """Blocks for showing a text property such as "Description".
+
+    A single paragraph means the value can be shown inline; more blocks (lists,
+    headings, tables written in Markdown) need to be shown as a small document.
+    """
+    runs = [r for r in (runs or [RichText(text)]) if r.text]
+    if not runs:
+        return []
+    if not interpret:
+        return [Block(type="paragraph", rich_text=runs)]
+    plain = plain_text(runs)
+    if has_block_syntax(plain):
+        return parse_markdown(plain)
+    return [Block(type="paragraph", rich_text=expand_inline(runs))]
+
+
+@lru_cache(maxsize=8192)
+def strip_markdown(text: str) -> str:
+    """One line of plain text without Markdown syntax, for table cells.
+
+    "## Fixes\\n- **Sync** bug\\n- Login" -> "Fixes · Sync bug · Login"
+    """
+    if not text:
+        return text
+    if not (has_block_syntax(text) or has_inline_syntax(text)):
+        return " ".join(text.split()) if "\n" in text else text
+    parts: list[str] = []
+
+    def walk(blocks: list[Block]) -> None:
+        for b in blocks:
+            if b.type == "table":
+                parts.extend(" | ".join(plain_text(c) for c in row) for row in b.rows)
+            else:
+                parts.append(plain_text(b.rich_text))
+            walk(b.children)
+
+    walk(parse_markdown(text))
+    return " · ".join(" ".join(p.split()) for p in parts if p.strip())
+
+
 def expand_markdown(blocks: Optional[list[Block]]) -> Optional[list[Block]]:
     """Return a copy of ``blocks`` with literal Markdown turned into real formatting."""
     if blocks is None:
@@ -332,6 +386,27 @@ def expand_markdown(blocks: Optional[list[Block]]) -> Optional[list[Block]]:
 
         if b.type == "code" and b.language.strip().lower() in MARKDOWN_LANGUAGES:
             out.extend(parse_markdown(text))
+            i += 1
+            continue
+
+        if b.type == "paragraph" and b.children and has_block_syntax(text):
+            # A paragraph holding pasted Markdown, with nested blocks under it.
+            parsed = parse_markdown(text) or [Block(type="paragraph")]
+            last = parsed[-1]
+            parsed[-1] = replace(last, children=last.children + (expand_markdown(b.children) or []))
+            out.extend(parsed)
+            i += 1
+            continue
+
+        if b.type in _CONTAINER_TYPES and "\n" in text and has_block_syntax(text):
+            # e.g. a callout or toggle whose text is a multi-line Markdown snippet:
+            # the first paragraph stays as its text, the rest become its children.
+            parsed = parse_markdown(text)
+            head: list[RichText] = []
+            if parsed and parsed[0].type == "paragraph":
+                head, parsed = parsed[0].rich_text, parsed[1:]
+            out.append(replace(b, rich_text=head, caption=expand_inline(b.caption),
+                               children=parsed + (expand_markdown(b.children) or [])))
             i += 1
             continue
 

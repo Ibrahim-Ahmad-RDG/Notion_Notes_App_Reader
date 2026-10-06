@@ -490,7 +490,10 @@ class InternalNotionClient:
             props = row.get("properties") or {}
             for pid in ordered:
                 spec = schema[pid]
-                entry.properties[spec.get("name", pid)] = self.property_value(spec, props.get(pid), row)
+                name = spec.get("name", pid)
+                entry.properties[name] = self.property_value(spec, props.get(pid), row)
+                if spec.get("type") == "text" and props.get(pid):
+                    entry.rich_properties[name] = self.rich_text(props.get(pid))
             entry.property_types = types
             feed.entries.append(entry)
         return feed

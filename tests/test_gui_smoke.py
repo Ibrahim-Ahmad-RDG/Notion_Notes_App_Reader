@@ -57,6 +57,18 @@ def test_main_window_flow(app, tmp_path):
     text = w.preview.toPlainText()
     assert "Change in Release 1.2.0" in text
     assert "Pasted heading" in text and "## Pasted" not in text and "**pasted**" not in text
+    # Description field: clean text in the table cell, formatted in the preview.
+    desc_col = w.model.columns.index("Description")
+    newest = w.proxy.index(0, desc_col)
+    assert w.proxy.data(newest) == "Fixes · Sync bug in warrant export · Login issue DW-9"
+    html = w.preview.toHtml()
+    assert "Sync bug in warrant export" in text and "## Fixes" not in text and "**Sync**" not in text
+    assert "https://jira.example/DW-9" in html  # rendered as a link
+    w.act_markdown.setChecked(False)
+    assert w.proxy.data(w.proxy.index(0, desc_col)).startswith("## Fixes")
+    assert "## Fixes" in w.preview.toPlainText()
+    w.act_markdown.setChecked(True)
+    assert w.proxy.data(w.proxy.index(0, desc_col)).startswith("Fixes")
 
     # Hover: table row and workspace-tree items.
     index = w.proxy.index(2, 1)

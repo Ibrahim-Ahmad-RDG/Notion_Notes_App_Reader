@@ -47,9 +47,9 @@ def run_export(source, feed: Feed, entries: list[Entry], opts: ExportOptions, ta
         out = entries
     if opts.per_entry:
         return write_per_entry(target, opts.fmt, feed.title, out, opts.include_properties,
-                               feed.property_names, feed.url)
+                               feed.property_names, feed.url, opts.interpret_markdown)
     return [write_single(target, opts.fmt, feed.title, out, opts.include_properties,
-                         feed.property_names, feed.url)]
+                         feed.property_names, feed.url, opts.interpret_markdown)]
 
 
 def safe_filename(name: str, max_len: int = 80) -> str:
@@ -59,34 +59,40 @@ def safe_filename(name: str, max_len: int = 80) -> str:
 
 
 def render_feed(fmt: str, title: str, entries: list[Entry], include_properties: bool = True,
-                property_order: Optional[list[str]] = None, source_url: str = "") -> str:
+                property_order: Optional[list[str]] = None, source_url: str = "",
+                interpret_markdown: bool = True) -> str:
     if fmt == "markdown":
-        return md_export.feed_to_md(title, entries, include_properties, property_order, source_url)
+        return md_export.feed_to_md(title, entries, include_properties, property_order, source_url,
+                                    interpret_markdown)
     if fmt == "html":
-        return html_export.feed_to_html(title, entries, include_properties, property_order, source_url)
+        return html_export.feed_to_html(title, entries, include_properties, property_order, source_url,
+                                        interpret_markdown)
     raise ValueError(f"Unknown format {fmt!r}")
 
 
 def write_single(path: Path, fmt: str, title: str, entries: list[Entry], include_properties: bool = True,
-                 property_order: Optional[list[str]] = None, source_url: str = "") -> Path:
+                 property_order: Optional[list[str]] = None, source_url: str = "",
+                 interpret_markdown: bool = True) -> Path:
     path = Path(path)
     if path.suffix.lower() != FORMATS[fmt]:
         path = path.with_suffix(FORMATS[fmt])
-    path.write_text(render_feed(fmt, title, entries, include_properties, property_order, source_url),
-                    encoding="utf-8")
+    path.write_text(render_feed(fmt, title, entries, include_properties, property_order, source_url,
+                                interpret_markdown), encoding="utf-8")
     return path
 
 
 def write_per_entry(folder: Path, fmt: str, title: str, entries: list[Entry], include_properties: bool = True,
-                    property_order: Optional[list[str]] = None, source_url: str = "") -> list[Path]:
+                    property_order: Optional[list[str]] = None, source_url: str = "",
+                    interpret_markdown: bool = True) -> list[Path]:
     """One file per entry plus an index file linking to them."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     ext = FORMATS[fmt]
     used: set[str] = set()
     written: list[Path] = []
-    for entry in entries:
-        base = safe_filename(entry.title)
+    titles = [md_export.display_title(e, interpret_markdown) for e in entries]
+    for entry, shown in zip(entries, titles):
+        base = safe_filename(shown)
         name, n = base, 1
         while name.lower() in used:
             n += 1
@@ -94,9 +100,9 @@ def write_per_entry(folder: Path, fmt: str, title: str, entries: list[Entry], in
         used.add(name.lower())
         path = folder / f"{name}{ext}"
         if fmt == "markdown":
-            text = md_export.entry_to_md(entry, 1, include_properties, property_order)
+            text = md_export.entry_to_md(entry, 1, include_properties, property_order, interpret_markdown)
         else:
-            text = html_export.single_entry_html(entry, include_properties, property_order)
+            text = html_export.single_entry_html(entry, include_properties, property_order, interpret_markdown)
         path.write_text(text, encoding="utf-8")
         written.append(path)
 
@@ -105,12 +111,12 @@ def write_per_entry(folder: Path, fmt: str, title: str, entries: list[Entry], in
         index_name = "_index" + ext
     index = folder / index_name
     if fmt == "markdown":
-        links = "\n".join(f"- [{md_export.escape(e.title)}](<{p.name}>)" for e, p in zip(entries, written))
+        links = "\n".join(f"- [{md_export.escape(t)}](<{p.name}>)" for t, p in zip(titles, written))
         src = f"\n\nSource: {source_url}" if source_url else ""
         index.write_text(f"# {md_export.escape(title)}{src}\n\n{links}\n", encoding="utf-8")
     else:
         items = "".join(
-            f'<li><a href="{quote(p.name)}">{html_export.esc(e.title)}</a></li>' for e, p in zip(entries, written)
+            f'<li><a href="{quote(p.name)}">{html_export.esc(t)}</a></li>' for t, p in zip(titles, written)
         )
         index.write_text(html_export.page(title, f"<h1>{html_export.esc(title)}</h1><ul>{items}</ul>"),
                          encoding="utf-8")
