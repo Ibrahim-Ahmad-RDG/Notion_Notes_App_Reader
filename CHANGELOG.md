@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.1] - 2026-10-06
+
+### Changed
+- **High-resolution icon for the Tkinter app.** The window now gives Windows a 256×256 icon for Alt+Tab,
+  Task View and the taskbar (it was capped at 32×32 and looked blurry when enlarged), plus a pixel-exact
+  small icon for your display scaling. Every dialog uses a sharp icon too.
+- The icon is also available as high-resolution PNGs, 16 to 1024 px, in
+  `notion_feed_reader/assets/png/`.
+
+### Fixed
+- The test suite could silently skip the Tkinter smoke test. It now fails instead on Windows, and the
+  icon test runs in its own process.
+
 ## [1.3.0] - 2026-10-06
 
 ### Added

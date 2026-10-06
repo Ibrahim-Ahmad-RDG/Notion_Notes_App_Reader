@@ -23,7 +23,7 @@ from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filter
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
-from notion_feed_reader.resources import ICON_ICO, ICON_PNG, set_windows_app_id
+from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import theming
@@ -899,15 +899,30 @@ def _use_system_certificates() -> None:
 
 
 def _apply_icon(root: tk.Tk) -> None:
-    """Window/taskbar icon for the main window and every dialog."""
+    """High-resolution window/taskbar icon for the main window and every dialog.
+
+    iconphoto gets every size (largest first) so Tk can pick a sharp one for
+    each use; on Windows the main window additionally gets the 256 px icon
+    as its "big" icon (Alt+Tab, Task View, taskbar), which Tk caps at 32 px.
+    """
     try:
         if sys.platform == "win32":
             root.iconbitmap(default=str(ICON_ICO))
-        else:
-            root._icon_image = tk.PhotoImage(file=str(ICON_PNG))  # type: ignore[attr-defined]
-            root.iconphoto(True, root._icon_image)  # type: ignore[attr-defined]
+        images = [tk.PhotoImage(master=root, file=str(p)) for p in icon_pngs(256)]
+        if images:
+            root._icon_images = images  # type: ignore[attr-defined]  # keep the images alive
+            root.iconphoto(True, *images)
     except tk.TclError:
         pass
+    if sys.platform == "win32":
+        def hires(_event=None) -> None:
+            try:
+                import ctypes
+                set_hires_window_icon(ctypes.windll.user32.GetParent(root.winfo_id()))
+            except (tk.TclError, OSError):
+                pass
+        root.after_idle(hires)
+        root.bind("<Map>", lambda e: hires() if e.widget is root else None, add="+")
 
 
 def main() -> int:

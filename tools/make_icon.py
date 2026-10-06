@@ -6,7 +6,10 @@ Notion's logo. Each size is drawn as vectors (not scaled down from a big
 bitmap) so small sizes stay crisp, and small sizes get fewer details.
 
 Usage:  python tools/make_icon.py
-Writes: notion_feed_reader/assets/app.ico, app.png (256 px), app-32.png
+Writes: notion_feed_reader/assets/app.ico          16-256 px, multi-size
+        notion_feed_reader/assets/app.png          256 px
+        notion_feed_reader/assets/app-32.png
+        notion_feed_reader/assets/png/app-<n>.png  16 ... 1024 px (window icons, high-res artwork)
 """
 from __future__ import annotations
 
@@ -18,7 +21,8 @@ from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt
 from PyQt6.QtGui import QBrush, QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
 ASSETS = Path(__file__).resolve().parents[1] / "notion_feed_reader" / "assets"
-SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)          # sizes inside app.ico
+PNG_SIZES = (16, 24, 32, 48, 64, 128, 256, 512, 1024)  # stand-alone PNGs
 
 TILE_TOP = QColor("#1b8a8f")
 TILE_BOTTOM = QColor("#27408b")
@@ -128,6 +132,10 @@ def main() -> int:
     write_ico(ASSETS / "app.ico", images)
     (ASSETS / "app.png").write_bytes(images[256])
     (ASSETS / "app-32.png").write_bytes(images[32])
+    png_dir = ASSETS / "png"
+    png_dir.mkdir(exist_ok=True)
+    for size in PNG_SIZES:
+        (png_dir / f"app-{size}.png").write_bytes(images.get(size) or png_bytes(draw(size)))
     print(f"Wrote icon set to {ASSETS}")
     return 0
 
