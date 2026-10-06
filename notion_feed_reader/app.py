@@ -10,6 +10,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
 from notion_feed_reader import APP_NAME, __version__
+from notion_feed_reader.errors import log_exception
 from notion_feed_reader.resources import ICON_ICO, set_windows_app_id
 
 
@@ -22,7 +23,21 @@ def _use_system_certificates() -> None:
         pass
 
 
+def _install_error_handler() -> None:
+    """Log unexpected errors and show them, instead of losing them in a windowed .exe."""
+    def hook(exc_type, exc, tb) -> None:
+        path = log_exception(exc_type, exc, tb)
+        if sys.stderr:
+            sys.__excepthook__(exc_type, exc, tb)
+        if QApplication.instance():
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.critical(None, "Unexpected error", f"{exc_type.__name__}: {exc}\n\nDetails were saved to:\n{path}")
+
+    sys.excepthook = hook
+
+
 def main(argv: list[str] | None = None) -> int:
+    _install_error_handler()
     _use_system_certificates()
     set_windows_app_id()
     app = QApplication(argv if argv is not None else sys.argv)

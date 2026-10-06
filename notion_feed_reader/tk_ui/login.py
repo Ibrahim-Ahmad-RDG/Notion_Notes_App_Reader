@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import tkinter as tk
 import webbrowser
@@ -39,9 +41,16 @@ def clear_browser_session() -> None:
     shutil.rmtree(browser_storage_dir(), ignore_errors=True)
 
 
-def _python_for_helper() -> str:
-    # pythonw.exe has no console window, which is what we want for the helper too.
-    return sys.executable
+def helper_command(out_file: str) -> list[str]:
+    """Command line that starts the sign-in window process.
+
+    From source it is ``python -m ...browser_login``; in a PyInstaller build
+    ``sys.executable`` is the app itself, which handles ``--browser-login``.
+    """
+    args = ["--storage", browser_storage_dir(), "--out", out_file]
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--browser-login", *args]
+    return [sys.executable, "-m", "notion_feed_reader.tk_ui.browser_login", *args]
 
 
 class LoginDialog(tk.Toplevel):
@@ -149,25 +158,31 @@ class LoginDialog(tk.Toplevel):
             return
         self.browser_btn.state(["disabled"])
         self.browser_status.configure(text="Waiting for you to sign in in the Notion window…")
-        cmd = [_python_for_helper(), "-m", "notion_feed_reader.tk_ui.browser_login",
-               "--storage", browser_storage_dir()]
+        # The helper reports through a private temp file: a windowed .exe may have no stdout.
+        fd, out_file = tempfile.mkstemp(prefix="notion-login-", suffix=".json")
+        os.close(fd)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            self._helper = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                            text=True, creationflags=flags,
+            self._helper = subprocess.Popen(helper_command(out_file), stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.PIPE, text=True, creationflags=flags,
                                             cwd=str(Path(__file__).resolve().parents[2]))
         except OSError as exc:
+            os.remove(out_file)
             self._browser_failed(f"Could not open the sign-in window: {exc}")
             return
         helper = self._helper
 
         def wait() -> None:
-            out, err = helper.communicate()
-            lines = [l for l in (out or "").splitlines() if l.strip().startswith("{")]
+            _, err = helper.communicate()
             try:
-                session = json.loads(lines[-1]) if lines else {}
-            except ValueError:
+                session = json.loads(Path(out_file).read_text(encoding="utf-8") or "{}")
+            except (OSError, ValueError):
                 session = {}
+            finally:
+                try:
+                    os.remove(out_file)
+                except OSError:
+                    pass
             self.runner.queue.put((self._on_browser_result, (session, err or "")))
 
         threading.Thread(target=wait, daemon=True).start()
