@@ -417,7 +417,16 @@ class InternalNotionClient:
         return self.store.get("collection", cid)
 
     def load_feed(self, target_id: str) -> Feed:
-        target_id = to_uuid(target_id)
+        feed = self._load_feed(to_uuid(target_id))
+        feed.kind = feed.kind or "page"
+        # Workspace the page lives in, for the Recent list.
+        block = self.store.block(to_uuid(target_id)) or {}
+        feed.workspace_id = block.get("space_id", "")
+        if feed.workspace_id:
+            feed.workspace = self.space_name(feed.workspace_id)
+        return feed
+
+    def _load_feed(self, target_id: str) -> Feed:
         block = self.get_block(target_id)
         if not block:
             raise NotionError(
@@ -481,6 +490,7 @@ class InternalNotionClient:
             url=page_url(block["id"]),
             property_names=names,
             property_types=types,
+            kind="database",
         )
         for rid in row_ids:
             row = self.store.block(rid)

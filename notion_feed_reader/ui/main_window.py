@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QUrl
+from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QKeySequence
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -23,6 +23,7 @@ from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filter
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
 from notion_feed_reader.ui.filter_panel import FilterPanel
@@ -33,7 +34,6 @@ from notion_feed_reader.ui.workers import Task, TaskRunner
 
 NODE_ROLE = Qt.ItemDataRole.UserRole
 PLACEHOLDER = "__placeholder__"
-MAX_RECENT = 10
 
 
 class MainWindow(QMainWindow):
@@ -49,6 +49,7 @@ class MainWindow(QMainWindow):
         self.loading_bodies: set[str] = set()
         self.page_previews: dict[str, list] = {}   # page id -> blocks, for workspace-tree hover
         self.hover_nodes: dict[str, TreeNode] = {}
+        self.workspace_nodes: dict[str, TreeNode] = {}  # workspace id -> node (name, guest flag)
         self.export_options = self._load_export_options()
 
         self._build_actions()
@@ -130,17 +131,22 @@ class MainWindow(QMainWindow):
         self.url_edit.returnPressed.connect(self.load_from_url)
         load_btn = QPushButton("Load")
         load_btn.clicked.connect(self.load_from_url)
-        self.recent_btn = QToolButton()
-        self.recent_btn.setText("Recent")
-        self.recent_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.recent_menu = QMenu(self)
-        self.recent_btn.setMenu(self.recent_menu)
-        self._rebuild_recent_menu()
 
         row = QHBoxLayout()
         row.addWidget(self.url_edit, 1)
         row.addWidget(load_btn)
-        row.addWidget(self.recent_btn)
+
+        # Recent: release notes you opened, grouped by workspace like the tree below.
+        self.recent = RecentList.from_json(self._saved_recent())
+        self.recent_tree = QTreeWidget()
+        self.recent_tree.setHeaderHidden(True)
+        self.recent_tree.setColumnCount(2)
+        self.recent_tree.setRootIsDecorated(True)
+        self.recent_tree.itemDoubleClicked.connect(self._on_recent_activated)
+        self.recent_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.recent_tree.customContextMenuRequested.connect(self._recent_menu)
+        self._recent_timer = QTimer(self, interval=60_000, timeout=self._rebuild_recent)
+        self._recent_timer.start()
 
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
@@ -153,12 +159,26 @@ class MainWindow(QMainWindow):
                       "Guest workspaces only show the pages shared with you.</small>")
         hint.setWordWrap(True)
 
+        def section(title: str, widget: QWidget) -> QWidget:
+            box = QWidget()
+            lay = QVBoxLayout(box)
+            lay.setContentsMargins(0, 4, 0, 0)
+            lay.addWidget(QLabel(f"<b>{title}</b>"))
+            lay.addWidget(widget, 1)
+            return box
+
+        split = QSplitter(Qt.Orientation.Vertical)
+        split.addWidget(section("Recent", self.recent_tree))
+        split.addWidget(section("Workspaces", self.tree))
+        split.setSizes([220, 420])
+
         layout = QVBoxLayout(w)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.addLayout(row)
-        layout.addWidget(self.tree, 1)
+        layout.addWidget(split, 1)
         layout.addWidget(hint)
         dock.setWidget(w)
+        self._rebuild_recent()
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
         self.resizeDocks([dock], [360], Qt.Orientation.Horizontal)
 
@@ -349,6 +369,8 @@ class MainWindow(QMainWindow):
 
         def ok(nodes: list[TreeNode]) -> None:
             self.tree.clear()
+            self.workspace_nodes = {n.id: n for n in nodes if n.kind == "workspace"}
+            self._update_recent_workspaces()
             for node in nodes:
                 self.tree.addTopLevelItem(self._tree_item(node))
             if len(nodes) == 1:
@@ -454,7 +476,7 @@ class MainWindow(QMainWindow):
             self._update_counts()
             self.statusBar().showMessage(f"Loaded {len(feed.entries)} release note(s).", 5000)
             self.settings.setValue("last_source", feed.url)
-            self._remember_recent(feed.title, feed.url)
+            self._remember_recent(feed)
             if self.proxy.rowCount():
                 self.table.selectRow(0)
 
@@ -727,29 +749,85 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             return ExportOptions()
 
-    def _recent(self) -> list[dict]:
+    # ----------------------------------------------------------------- recent
+    def _saved_recent(self):
         try:
-            items = json.loads(self.settings.value("recent_sources", "[]"))
-            return [i for i in items if isinstance(i, dict) and i.get("url")]
+            return json.loads(self.settings.value("recent_sources", "[]") or "[]")
         except ValueError:
             return []
 
-    def _remember_recent(self, title: str, url: str) -> None:
-        items = [i for i in self._recent() if i["url"] != url]
-        items.insert(0, {"title": title, "url": url})
-        self.settings.setValue("recent_sources", json.dumps(items[:MAX_RECENT]))
-        self._rebuild_recent_menu()
+    def _save_recent(self) -> None:
+        self.settings.setValue("recent_sources", json.dumps(self.recent.to_json()))
+        self._rebuild_recent()
 
-    def _rebuild_recent_menu(self) -> None:
-        self.recent_menu.clear()
-        items = self._recent()
-        if not items:
-            a = self.recent_menu.addAction("(nothing yet)")
-            a.setEnabled(False)
+    def _remember_recent(self, feed: Feed) -> None:
+        ws = self.workspace_nodes.get(feed.workspace_id)
+        self.recent.touch(feed.url, feed.title, feed.workspace or (ws.title if ws else ""), feed.kind,
+                          workspace_id=feed.workspace_id, is_guest=ws.is_guest if ws else None)
+        self._save_recent()
+
+    def _update_recent_workspaces(self) -> None:
+        """Refresh workspace names / guest flags of recent items from the loaded workspace list."""
+        changed = False
+        for item in self.recent:
+            ws = self.workspace_nodes.get(item.workspace_id)
+            if ws and (item.workspace != ws.title or item.is_guest != ws.is_guest):
+                item.workspace, item.is_guest = ws.title, ws.is_guest
+                changed = True
+        if changed:
+            self._save_recent()
+
+    def _rebuild_recent(self) -> None:
+        tree = self.recent_tree
+        tree.clear()
+        if not len(self.recent):
+            empty = QTreeWidgetItem(["Release notes you open will appear here."])
+            empty.setDisabled(True)
+            tree.addTopLevelItem(empty)
             return
-        for item in items:
-            self.recent_menu.addAction(item["title"] or item["url"],
-                                       lambda u=item["url"]: (self.url_edit.setText(u), self.load_from_url()))
+        for group in self.recent.groups():
+            ws_label = f"{group.icon} {group.name}" + ("  (guest)" if group.is_guest else "")
+            top = QTreeWidgetItem([ws_label, ""])
+            top.setData(0, NODE_ROLE, None)
+            tree.addTopLevelItem(top)
+            for item in group.items:
+                icon = "🗃️" if item.kind == "database" else "📄"
+                pin = "📌 " if item.pinned else ""
+                child = QTreeWidgetItem([f"{pin}{icon} {item.label}", relative_time(item.opened_at)])
+                child.setData(0, NODE_ROLE, item.url)
+                child.setToolTip(0, f"{item.label}\n{item.workspace or 'Unknown workspace'}\n{item.url}")
+                child.setForeground(1, self.palette().placeholderText())
+                top.addChild(child)
+            top.setExpanded(True)
+        tree.resizeColumnToContents(1)
+        tree.header().setStretchLastSection(False)
+        tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+
+    def _recent_url(self, item: Optional[QTreeWidgetItem]) -> str:
+        return item.data(0, NODE_ROLE) or "" if item else ""
+
+    def _on_recent_activated(self, item: QTreeWidgetItem) -> None:
+        url = self._recent_url(item)
+        if url:
+            self.url_edit.setText(url)
+            self.load_from_url()
+
+    def _recent_menu(self, pos) -> None:
+        item = self.recent_tree.itemAt(pos)
+        url = self._recent_url(item)
+        menu = QMenu(self)
+        if url:
+            entry = self.recent.find(url)
+            menu.addAction("Open release notes", lambda: self._on_recent_activated(item))
+            menu.addAction("Unpin" if entry and entry.pinned else "Pin to top",
+                           lambda: (self.recent.toggle_pin(url), self._save_recent()))
+            menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(url)))
+            menu.addAction("Copy link", lambda: QGuiApplication.clipboard().setText(url))
+            menu.addSeparator()
+            menu.addAction("Remove from list", lambda: (self.recent.remove(url), self._save_recent()))
+        clear = menu.addAction("Clear unpinned", lambda: (self.recent.clear_unpinned(), self._save_recent()))
+        clear.setEnabled(any(not i.pinned for i in self.recent))
+        menu.exec(self.recent_tree.viewport().mapToGlobal(pos))
 
     def _about(self) -> None:
         QMessageBox.about(

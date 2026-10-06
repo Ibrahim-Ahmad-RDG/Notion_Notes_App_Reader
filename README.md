@@ -69,7 +69,11 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      the release notes page or database.
    - Paste the page link into the box at the top of the Workspaces panel and press **Load**.
 
-   The app remembers the last source and reopens it next time (**Recent** lists earlier ones).
+   The app reopens the last source on start-up. Everything you open also goes into the **Recent** list
+   at the top of the left panel. It is laid out like the Workspaces tree: grouped under each workspace
+   (guest workspaces are marked), with when you last opened each item. Double-click to reopen. Right-click
+   to *Pin to top* (pinned items are never dropped), open in Notion, copy the link, remove an item, or
+   clear the unpinned ones. The 15 most recent unpinned items are kept between sessions.
 3. **Browse.** Each release note is a row. Sort by any column (the newest release date comes first by
    default) and filter with the search box. Select a row to preview it, or double-click to open it in Notion.
    - **Hover** over a release note, or a page in the Workspaces panel, to see a preview without selecting

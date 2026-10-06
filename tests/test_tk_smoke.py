@@ -147,9 +147,27 @@ def test_tk_main_window_flow(root, tmp_path):
     app.set_theme("system")
     assert app.settings.get("theme") == "system"
 
-    # Recent sources are remembered.
+    # Recent: grouped under the workspace (like the Workspaces tree), saved, reopenable, pinnable.
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert saved["recent_sources"][0]["title"] == "DW Release Notes"
+    assert saved["recent_sources"][0]["workspace"] == "Altodata" and saved["recent_sources"][0]["is_guest"]
+    ws_row = app.recent_tree.get_children()[0]
+    assert app.recent_tree.item(ws_row, "text") == "🏢  Altodata  (guest)"
+    item_row = app.recent_tree.get_children(ws_row)[0]
+    assert app.recent_tree.item(item_row, "text") == "🗃  DW Release Notes"
+    assert app.recent_tree.set(item_row, "when") == "just now"
+    url = app.recent_urls[item_row]
+    app.recent.toggle_pin(url)
+    app._save_recent()
+    item_row = app.recent_tree.get_children(app.recent_tree.get_children()[0])[0]
+    assert app.recent_tree.item(item_row, "text").startswith("📌")
+    app.feed = None
+    app.recent_tree.focus(item_row)
+    app._on_recent_activate()
+    _wait(root, lambda: app.feed is not None)
+    app.recent.remove(url)
+    app._save_recent()
+    assert "appear here" in app.recent_tree.item(app.recent_tree.get_children()[0], "text")
     app.close()
 
 

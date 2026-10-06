@@ -135,7 +135,12 @@ class OfficialNotionClient:
 
     # ---------------------------------------------------------------- feeds
     def load_feed(self, target_id: str) -> Feed:
-        target_id = to_uuid(target_id)
+        feed = self._load_feed(to_uuid(target_id))
+        feed.kind = feed.kind or "page"
+        feed.workspace, feed.workspace_id = self._workspace_name, "integration"
+        return feed
+
+    def _load_feed(self, target_id: str) -> Feed:
         try:
             db = self._request("GET", f"databases/{target_id}")
         except AuthError:
@@ -181,6 +186,7 @@ class OfficialNotionClient:
             url=db.get("url") or page_url(db["id"]),
             property_names=names,
             property_types=types,
+            kind="database",
         )
         for page in self._paginate("POST", f"databases/{db['id']}/query", {}):
             if page.get("archived") or page.get("in_trash"):

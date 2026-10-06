@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6.QtWebEngineWidgets")
 
 from PyQt6 import QtWebEngineWidgets  # noqa: E402,F401  (must precede QApplication)
-from PyQt6.QtCore import QCoreApplication, QSettings, QThreadPool  # noqa: E402
+from PyQt6.QtCore import QCoreApplication, QSettings, Qt, QThreadPool  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from notion_feed_reader.export import write_single  # noqa: E402
@@ -86,6 +86,20 @@ def test_main_window_flow(app, tmp_path):
     assert w.hover.popup.isVisible()
     w.hover.hide()
 
+    # Recent: grouped under the workspace, like the Workspaces tree.
+    top = w.recent_tree.topLevelItem(0)
+    assert top.text(0) == "🏢 Altodata  (guest)"
+    assert top.child(0).text(0) == "🗃️ DW Release Notes" and top.child(0).text(1) == "just now"
+    url = top.child(0).data(0, Qt.ItemDataRole.UserRole)
+    w.recent.toggle_pin(url)
+    w._save_recent()
+    assert w.recent_tree.topLevelItem(0).child(0).text(0).startswith("📌")
+    from notion_feed_reader.recent import RecentList
+    saved = RecentList.from_json(__import__("json").loads(QSettings().value("recent_sources")))
+    assert saved.items[0].pinned and saved.items[0].workspace == "Altodata"
+    w._on_recent_activated(w.recent_tree.topLevelItem(0).child(0))  # reopen from the list
+    _wait(app, lambda: w.feed is not None and w.proxy.rowCount() == 3)
+
     # Field filters.
     w.filters_btn.setChecked(True)
     row = w.filter_panel.rows[0]
@@ -120,7 +134,6 @@ def test_main_window_flow(app, tmp_path):
         assert theme.code_bg in w.preview.document().defaultStyleSheet()
         assert w.theme_actions[key].isChecked()
     w.set_theme("system")
-    from PyQt6.QtCore import QSettings
     assert QSettings().value("theme") == "system"
 
     out = write_single(tmp_path / "notes.md", "markdown", w.feed.title, w.proxy.visible_entries())
