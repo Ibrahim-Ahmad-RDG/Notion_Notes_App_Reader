@@ -5,6 +5,8 @@ from typing import Any, Optional
 
 from PyQt6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
 
+from notion_feed_reader import feed_view
+from notion_feed_reader.feed_view import FieldFilter
 from notion_feed_reader.models import Entry, Feed
 
 SORT_ROLE = Qt.ItemDataRole.UserRole
@@ -109,11 +111,24 @@ class EntriesModel(QAbstractTableModel):
 
 
 class EntriesProxy(QSortFilterProxyModel):
+    """Sorts, and filters by the quick text filter plus field filters."""
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setSortRole(SORT_ROLE)
-        self.setFilterKeyColumn(-1)
-        self.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.text = ""
+        self.field_filters: list[FieldFilter] = []
+
+    def set_filters(self, text: str, field_filters: list[FieldFilter]) -> None:
+        self.text = text
+        self.field_filters = list(field_filters)
+        self.invalidate()
+
+    def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex) -> bool:  # noqa: N802
+        model: EntriesModel = self.sourceModel()
+        if not model.feed:
+            return True
+        return feed_view.passes(model.feed, model.entries[source_row], self.text, self.field_filters)
 
     def visible_entries(self) -> list[Entry]:
         return [self.data(self.index(r, 0), ENTRY_ROLE) for r in range(self.rowCount())]

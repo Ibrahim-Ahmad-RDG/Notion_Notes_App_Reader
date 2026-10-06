@@ -1,0 +1,4 @@
+-r requirements.txt
+-r requirements-tk.txt
+pytest>=8
+pyinstaller>=6.10

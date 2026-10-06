@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.0] - 2026-10-06
+
+### Added
+- **Hover previews**: hover over a release note, or a page in the Workspaces panel, to see it rendered
+  in a popup. Page content loads on demand, and the popup can be scrolled and its links clicked.
+- **Markdown typed into Notion is formatted**: headings, lists, to-dos, quotes, tables, code fences,
+  bold/italic/strikethrough/code and links that were pasted as plain text, or kept in code blocks set to
+  *Markdown*, are shown formatted in the preview, on hover and in exports. This can be switched off in the
+  View menu and in the export dialog.
+- **Field filters** built from the database's own properties, with operators suited to each field type
+  (text, select/status, multi-select/people, date, number, checkbox) and value pickers listing the
+  existing values. Filters are remembered for each database.
+- **App icon**: a note page with a feed badge, used for windows, the taskbar and the executables.
+- **Windows executables** built with `tools/build_exe.py`: `NotionDWReader.exe` (Tkinter, single file)
+  and `NotionDWReader-Qt` (PyQt6, folder and zip).
+- Unexpected errors are logged to `%APPDATA%\NotionDWFeedReader\error.log` and shown to the user.
+
 ## [1.1.0] - 2026-10-06
 
 ### Added

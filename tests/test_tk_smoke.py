@@ -58,8 +58,31 @@ def test_tk_main_window_flow(root, tmp_path):
     root.update()
     text = app.preview.get("1.0", "end")
     for expected in ("Release 1.2.0", "Version:", "Change in Release 1.2.0", "•", "◦", "1.", "2.",
-                     "☑", "SELECT 1;", "Ticket", "DW-1", "💡"):
+                     "☑", "SELECT 1;", "Ticket", "DW-1", "💡", "Pasted heading", "pasted bullet"):
         assert expected in text, expected
+    # Pasted Markdown is formatted, not shown literally.
+    assert "## Pasted" not in text and "**pasted**" not in text
+    app.markdown_var.set(False)
+    app._on_markdown_toggled()
+    assert "## Pasted heading" in app.preview.get("1.0", "end")
+    app.markdown_var.set(True)
+    app._on_markdown_toggled()
+
+    # Hover popup over a release note and over a workspace-tree page.
+    app.hover._pending_pos = (100, 100)
+    app.hover._pending = ("entry", "e1")
+    app.hover._show_pending()
+    _wait(root, lambda: app.feed.entries[0].body_loaded)
+    root.update()
+    assert app.hover.popup.visible and app.hover.popup.key == ("entry", "e1")
+    assert "Change in Release 1.0.0" in app.hover.popup.text.get("1.0", "end")
+    app.hover.hide()
+    db_iid = next(i for i, n in app.tree_nodes.items() if n.kind == "database")
+    entry, _ = app._hover_content(("node", db_iid))
+    assert "Double-click" in entry.blocks[0].rich_text[0].text
+    ws_iid = next(i for i, n in app.tree_nodes.items() if n.kind == "workspace")
+    entry, _ = app._hover_content(("node", ws_iid))
+    assert "Guest workspace" in entry.blocks[0].rich_text[0].text
 
     # Filtering and ticking.
     app.filter_var.set("1.1")
@@ -67,6 +90,28 @@ def test_tk_main_window_flow(root, tmp_path):
     app._set_ticks(app.shown, True)
     assert app.checked == {"e2"} and app.table.set("e2", "tick") == "☑"
     app.filter_var.set("")
+    assert len(app.shown) == 3
+
+    # Field filters: open the panel, filter by Version, then by Release date.
+    app._toggle_filters()
+    row = app.filter_panel.rows[0]
+    assert row.field_var.get() == "Version" and row.op_var.get() == "contains"
+    row.value_var.set("1.1")
+    assert [e.title for e in app.shown] == ["Release 1.1.0"]
+    assert app.filters_btn.cget("text").startswith("Filters (1)")
+    row.field_var.set("Release date")
+    row._configure(keep_op=False, clear=True)
+    row.op_var.set("is on or after")
+    row._configure(keep_op=True)
+    row.value_var.set("2026-02")          # incomplete date is ignored, not an error
+    assert len(app.shown) == 3
+    row.value_var.set("2026-02-01")
+    assert [e.title for e in app.shown] == ["Release 1.2.0", "Release 1.1.0"]
+    # Filters are remembered per database and restored on reload.
+    app.load_feed("db")
+    _wait(root, lambda: app.filter_panel.rows and app.filter_panel.rows[0].value_var.get() == "2026-02-01")
+    assert len(app.shown) == 2
+    app.filter_panel.clear()
     assert len(app.shown) == 3
 
     # Sorting by Version ascending.

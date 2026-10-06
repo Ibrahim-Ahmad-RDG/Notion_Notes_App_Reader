@@ -35,6 +35,7 @@ class ExportDialog(_Modal):
         self.layout = tk.StringVar(value="many" if last.per_entry else "single")
         self.props = tk.BooleanVar(value=last.include_properties)
         self.body_var = tk.BooleanVar(value=last.include_body)
+        self.markdown = tk.BooleanVar(value=last.interpret_markdown)
 
         def group(title: str, var: tk.StringVar, options: list[tuple[str, str, bool]]) -> None:
             box = ttk.LabelFrame(self.body, text=title, padding=(10, 6))
@@ -55,6 +56,12 @@ class ExportDialog(_Modal):
                         variable=self.props).pack(anchor="w")
         ttk.Checkbutton(self.body, text="Include page content (downloads each page)",
                         variable=self.body_var).pack(anchor="w")
+        md = ttk.Checkbutton(self.body, variable=self.markdown,
+                             text="Format Markdown typed into Notion as plain text (## headings, - lists, **bold**…)")
+        md.pack(anchor="w")
+        sync = lambda *_: md.state(["!disabled"] if self.body_var.get() else ["disabled"])  # noqa: E731
+        self.body_var.trace_add("write", sync)
+        sync()
 
         buttons = ttk.Frame(self.body)
         buttons.pack(fill="x", pady=(14, 0))
@@ -71,6 +78,7 @@ class ExportDialog(_Modal):
             checked_only=self.scope.get() == "checked",
             include_properties=self.props.get(),
             include_body=self.body_var.get(),
+            interpret_markdown=self.markdown.get(),
         )
         self.destroy()
 

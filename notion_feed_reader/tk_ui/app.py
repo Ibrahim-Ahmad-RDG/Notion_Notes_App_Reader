@@ -17,11 +17,16 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
 from notion_feed_reader import APP_NAME, __version__, auth, feed_view
+from notion_feed_reader.errors import log_exception
 from notion_feed_reader.export import ExportOptions, run_export, safe_filename
-from notion_feed_reader.models import Entry, Feed, TreeNode
+from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
+from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
+from notion_feed_reader.resources import ICON_ICO, ICON_PNG, set_windows_app_id
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
+from notion_feed_reader.tk_ui.filter_panel import FilterPanel
+from notion_feed_reader.tk_ui.hover import HoverController
 from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
 from notion_feed_reader.tk_ui.preview import PreviewRenderer
 from notion_feed_reader.tk_ui.settings import Settings
@@ -48,8 +53,11 @@ class App:
         self.sort_desc = True
         self.loading_bodies: set[str] = set()
         self.tree_nodes: dict[str, TreeNode] = {}
+        self.page_previews: dict[str, list] = {}  # page id -> blocks, for workspace-tree hover
         self._iid = itertools.count()
         self.export_options = self._load_export_options()
+        self.markdown_var = tk.BooleanVar(value=self.settings.get("interpret_markdown", True))
+        self.hover_var = tk.BooleanVar(value=self.settings.get("hover_preview", True))
 
         root.title(f"{APP_NAME} {__version__} (Tkinter)")
         root.geometry(self.settings.get("geometry", "1400x860"))
@@ -61,6 +69,11 @@ class App:
         self._build_body()
         self._build_statusbar()
         self._set_signed_in(False)
+
+        self.hover = HoverController(root, self._hover_content)
+        self.hover.enabled = self.hover_var.get()
+        self.hover.watch(self.table, self._table_hover_key)
+        self.hover.watch(self.ws_tree, self._tree_hover_key)
 
     # ------------------------------------------------------------------ build
     def _build_menu(self) -> None:
@@ -75,6 +88,11 @@ class App:
         view_menu = tk.Menu(menubar, tearoff=False)
         view_menu.add_command(label="Refresh workspaces", accelerator="F5", command=self.refresh_workspaces)
         view_menu.add_command(label="Reload feed", accelerator="Ctrl+R", command=self.reload_feed)
+        view_menu.add_separator()
+        view_menu.add_checkbutton(label="Format Markdown typed in Notion text", variable=self.markdown_var,
+                                  command=self._on_markdown_toggled)
+        view_menu.add_checkbutton(label="Preview on hover", variable=self.hover_var,
+                                  command=self._on_hover_toggled)
         help_menu = tk.Menu(menubar, tearoff=False)
         help_menu.add_command(label="About", command=self._about)
         menubar.add_cascade(label="File", menu=self.file_menu)
@@ -162,13 +180,20 @@ class App:
         filt.pack(side="left", fill="x", expand=True)
         _placeholder(filt, self.filter_var, FILTER_HINT)
         self.filter_var.trace_add("write", lambda *_: self._refresh_table())
+        self.filters_btn = ttk.Button(bar, text="Filters ▾", command=self._toggle_filters)
+        self.filters_btn.pack(side="left", padx=(4, 0))
         ttk.Button(bar, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)).pack(side="left", padx=4)
         ttk.Button(bar, text="Untick all",
                    command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False)).pack(side="left")
         self.count_label = ttk.Label(bar, text="", foreground="#555")
         self.count_label.pack(side="left", padx=(8, 0))
 
+        self.filter_panel = FilterPanel(top, on_change=self._on_filters_changed)
+        self.filter_panel.add_btn.state(["disabled"])
+        self.filters_visible = False
+
         table_frame = ttk.Frame(top)
+        self.table_frame = table_frame
         table_frame.pack(fill="both", expand=True)
         self.table = ttk.Treeview(table_frame, show="headings", selectmode="browse")
         ys = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
@@ -274,8 +299,13 @@ class App:
         clear_browser_session()
         self.source = self.creds = self.feed = None
         self.checked.clear()
+        self.hover.hide()
+        self.page_previews.clear()
         self.ws_tree.delete(*self.ws_tree.get_children())
         self._set_columns([])
+        self.filter_panel.set_feed(None, [])
+        if self.filters_visible:
+            self._toggle_filters()
         self.feed_title.configure(text="No feed loaded")
         self.feed_link.configure(text="")
         self.renderer.clear("Select a release note to preview it.")
@@ -310,6 +340,8 @@ class App:
     def refresh_workspaces(self) -> None:
         if not self.source:
             return
+        self.hover.hide()
+        self.page_previews.clear()
         self.ws_tree.delete(*self.ws_tree.get_children())
         self.tree_nodes.clear()
         self.ws_tree.insert("", "end", text="Loading workspaces…")
@@ -423,7 +455,10 @@ class App:
             self.sort_column = feed_view.default_sort_column(feed)
             self.sort_desc = True
             self._set_columns(feed_view.columns(feed))
-            self._refresh_table()
+            saved = (self.settings.get("filters", {}) or {}).get(feed.id, [])
+            self.filter_panel.set_feed(feed, filters_from_json(feed, saved))  # also refreshes the table
+            if self.filter_panel.rows and not self.filters_visible:
+                self._toggle_filters()
             self.feed_title.configure(text=feed.title)
             self.feed_link.configure(text="open in Notion")
             self.renderer.clear("Select a release note to preview it.")
@@ -469,7 +504,8 @@ class App:
         feed = self.feed
         selected = self.table.selection()
         query = _real_text(self.filter_var)
-        self.shown = sorted((e for e in feed.entries if feed_view.matches(feed, e, query)),
+        filters = self.filter_panel.filters()
+        self.shown = sorted((e for e in feed.entries if feed_view.passes(feed, e, query, filters)),
                             key=lambda e: feed_view.sort_key(feed, e, self.sort_column), reverse=self.sort_desc)
         self.table.delete(*self.table.get_children())
         cols = feed_view.columns(feed)
@@ -489,6 +525,31 @@ class App:
     def _update_counts(self) -> None:
         total = len(self.feed.entries) if self.feed else 0
         self.count_label.configure(text=f"{len(self.shown)} of {total} shown · {len(self.checked)} ticked")
+
+    def _toggle_filters(self) -> None:
+        self.filters_visible = not self.filters_visible
+        if self.filters_visible:
+            self.filter_panel.pack(fill="x", pady=(0, 6), before=self.table_frame)
+            if self.feed and not self.filter_panel.rows:
+                self.filter_panel.add_filter()
+        else:
+            self.filter_panel.pack_forget()
+        self._update_filters_button()
+
+    def _update_filters_button(self) -> None:
+        active = self.filter_panel.active_count()
+        arrow = "▴" if self.filters_visible else "▾"
+        self.filters_btn.configure(text=f"Filters ({active}) {arrow}" if active else f"Filters {arrow}")
+
+    def _on_filters_changed(self) -> None:
+        if not hasattr(self, "table"):
+            return  # still building the window
+        if self.feed:
+            saved = dict(self.settings.get("filters", {}) or {})
+            saved[self.feed.id] = filters_to_json(self.filter_panel.filters())
+            self.settings.set("filters", saved)
+        self._update_filters_button()
+        self._refresh_table()
 
     def _entry(self, iid: str) -> Optional[Entry]:
         if not self.feed:
@@ -532,7 +593,11 @@ class App:
         if not entry:
             return
         self._show_entry(entry)
-        if entry.body_loaded or entry.id in self.loading_bodies:
+        self._ensure_body(entry)
+
+    def _ensure_body(self, entry: Entry) -> None:
+        """Load the page content in the background, then refresh the preview and hover popup."""
+        if entry.body_loaded or entry.id in self.loading_bodies or not self.source:
             return
         self.loading_bodies.add(entry.id)
 
@@ -541,6 +606,7 @@ class App:
             self.loading_bodies.discard(e.id)
             if self._current_entry() is e:
                 self._show_entry(e)
+            self.hover.refresh(("entry", e.id))
 
         def fail(exc: Exception, e=entry) -> None:
             self.loading_bodies.discard(e.id)
@@ -552,7 +618,75 @@ class App:
         self.runner.run(self.source.load_body, entry, on_done=ok, on_failed=fail)
 
     def _show_entry(self, entry: Entry) -> None:
-        self.renderer.render(entry, self.feed.property_names if self.feed else None)
+        shown = display_entry(entry, self.markdown_var.get())
+        self.renderer.render(shown, self.feed.property_names if self.feed else None)
+
+    # ----------------------------------------------------------------- hover
+    def _table_hover_key(self, event):
+        if self.table.identify_region(event.x, event.y) != "cell":
+            return None
+        iid = self.table.identify_row(event.y)
+        return ("entry", iid) if iid and self._entry(iid) else None
+
+    def _tree_hover_key(self, event):
+        iid = self.ws_tree.identify_row(event.y)
+        return ("node", iid) if iid in self.tree_nodes else None
+
+    def _hover_content(self, key):
+        kind, ident = key
+        md = self.markdown_var.get()
+        if kind == "entry":
+            entry = self._entry(ident)
+            if not entry:
+                return None
+            self._ensure_body(entry)
+            return display_entry(entry, md, HOVER_MAX_BLOCKS), self.feed.property_names if self.feed else None
+
+        node = self.tree_nodes.get(ident)
+        if not node:
+            return None
+        icon = node.icon or NODE_ICONS.get(node.kind, "")
+        if node.kind in ("workspace", "teamspace"):
+            what = ("Guest workspace: you can see the pages Altodata shared with you."
+                    if node.is_guest else node.kind.capitalize())
+            return Entry(id=node.id, title=f"{icon} {node.title}", blocks=[_note(what), _note("Expand it to browse.")]), None
+        if node.kind == "database":
+            return Entry(id=node.id, title=f"{icon} {node.title}", url=page_url(node.id), blocks=[
+                _note("Database. Double-click to load its release notes into the table.")]), None
+        if node.id not in self.page_previews:
+            self._load_page_preview(node, key)
+        page = Entry(id=node.id, title=node.title, url=page_url(node.id), blocks=self.page_previews.get(node.id))
+        return display_entry(page, md, HOVER_MAX_BLOCKS), None
+
+    def _load_page_preview(self, node: TreeNode, key) -> None:
+        if not self.source or node.id in self.loading_bodies:
+            return
+        self.loading_bodies.add(node.id)
+
+        def ok(blocks) -> None:
+            self.loading_bodies.discard(node.id)
+            self.page_previews[node.id] = blocks
+            self.hover.refresh(key)
+
+        def fail(exc: Exception) -> None:
+            self.loading_bodies.discard(node.id)
+            self.page_previews[node.id] = [_note(f"Could not load this page: {exc}")]
+            self.hover.refresh(key)
+
+        self.runner.run(self.source.load_body, Entry(id=node.id, title=node.title, url=page_url(node.id)),
+                        on_done=ok, on_failed=fail)
+
+    def _on_markdown_toggled(self) -> None:
+        self.settings.set("interpret_markdown", self.markdown_var.get())
+        entry = self._current_entry()
+        if entry:
+            self._show_entry(entry)
+
+    def _on_hover_toggled(self) -> None:
+        self.settings.set("hover_preview", self.hover_var.get())
+        self.hover.enabled = self.hover_var.get()
+        if not self.hover.enabled:
+            self.hover.hide()
 
     # ----------------------------------------------------------------- export
     def export(self) -> None:
@@ -663,6 +797,10 @@ class App:
 
 
 # ---------------------------------------------------------------- helpers
+def _note(text: str) -> Block:
+    return Block(type="paragraph", rich_text=[RichText(text, italic=True)])
+
+
 def _placeholder(entry: ttk.Entry, var: tk.StringVar, text: str) -> None:
     """Grey hint text shown while the entry is empty and unfocused (ttk has no placeholder option)."""
     def show(_e=None) -> None:
@@ -711,10 +849,33 @@ def _use_system_certificates() -> None:
         pass
 
 
+def _apply_icon(root: tk.Tk) -> None:
+    """Window/taskbar icon for the main window and every dialog."""
+    try:
+        if sys.platform == "win32":
+            root.iconbitmap(default=str(ICON_ICO))
+        else:
+            root._icon_image = tk.PhotoImage(file=str(ICON_PNG))  # type: ignore[attr-defined]
+            root.iconphoto(True, root._icon_image)  # type: ignore[attr-defined]
+    except tk.TclError:
+        pass
+
+
 def main() -> int:
     _use_system_certificates()
     _enable_dpi_awareness()
+    set_windows_app_id()
     root = tk.Tk()
+    _apply_icon(root)
+
+    def report(exc_type, exc, tb) -> None:
+        path = log_exception(exc_type, exc, tb)
+        if sys.stderr:
+            sys.__excepthook__(exc_type, exc, tb)
+        messagebox.showerror("Unexpected error", f"{exc_type.__name__}: {exc}\n\nDetails were saved to:\n{path}",
+                             parent=root)
+
+    root.report_callback_exception = report
     try:
         ttk.Style(root).theme_use("vista" if sys.platform == "win32" else "clam")
     except tk.TclError:

@@ -2,15 +2,15 @@
 
 Tkinter has no embedded browser, so this helper opens the real Notion login
 page in a pywebview window (Edge WebView2 on Windows). It waits until Notion
-sets the ``token_v2`` session cookie, closes itself and prints one JSON line to
-stdout:
+sets the ``token_v2`` session cookie, closes itself and writes one JSON object
+to ``--out FILE`` (or stdout when no file is given):
 
     {"token": "...", "user_id": "...", "host": "https://app.notion.com"}
 
 or ``{}`` if the window was closed before signing in. It runs in its own
 process because pywebview needs the main thread for its own GUI loop.
 
-Usage: python -m notion_feed_reader.tk_ui.browser_login [--storage DIR] [--url URL]
+Usage: python -m notion_feed_reader.tk_ui.browser_login [--storage DIR] [--url URL] [--out FILE]
 """
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--storage", default="", help="profile folder, so the login is remembered")
     parser.add_argument("--url", default=LOGIN_URL)
+    parser.add_argument("--out", default="", help="file to write the JSON result to")
     args = parser.parse_args(argv)
 
     import webview
@@ -68,8 +69,12 @@ def main(argv: list[str] | None = None) -> int:
         webview.start(watch, window, private_mode=False, storage_path=args.storage)
     else:
         webview.start(watch, window)
-    sys.stdout.write(json.dumps(result) + "\n")
-    sys.stdout.flush()
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(result, fh)
+    elif sys.stdout:
+        sys.stdout.write(json.dumps(result) + "\n")
+        sys.stdout.flush()
     return 0
 
 

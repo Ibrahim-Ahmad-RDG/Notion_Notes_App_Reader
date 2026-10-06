@@ -54,7 +54,43 @@ def test_main_window_flow(app, tmp_path):
     assert w.proxy.visible_entries()[0].title == "Release 1.2.0"
 
     _wait(app, lambda: w.feed.entries[2].body_loaded)
-    assert "Change in Release 1.2.0" in w.preview.toPlainText()
+    text = w.preview.toPlainText()
+    assert "Change in Release 1.2.0" in text
+    assert "Pasted heading" in text and "## Pasted" not in text and "**pasted**" not in text
+
+    # Hover: table row and workspace-tree items.
+    index = w.proxy.index(2, 1)
+    key = w._hover_key(w.table, index)
+    assert key == ("entry", w.proxy.visible_entries()[2].id)
+    html = w._hover_html(key)  # starts loading the body
+    _wait(app, lambda: w.proxy.visible_entries()[2].body_loaded)
+    assert "Change in Release" in w._hover_html(key)
+    ws_item = w.tree.topLevelItem(0)
+    assert "Guest workspace" in w._hover_html(w._hover_key(w.tree, w.tree.indexFromItem(ws_item)))
+    _wait(app, lambda: ws_item.childCount() and ws_item.child(0).text(0).endswith("DW Release Notes"))
+    db_key = w._hover_key(w.tree, w.tree.indexFromItem(ws_item.child(0)))
+    assert "Double-click" in w._hover_html(db_key)
+    w.hover.popup.show_at(key, html, w.mapToGlobal(w.rect().center()))
+    assert w.hover.popup.isVisible()
+    w.hover.hide()
+
+    # Field filters.
+    w.filters_btn.setChecked(True)
+    row = w.filter_panel.rows[0]
+    assert row.field.currentText() == "Version" and row.op.currentText() == "contains"
+    row.value_widget.setText("1.2")
+    assert [e.title for e in w.proxy.visible_entries()] == ["Release 1.2.0"]
+    assert w.filters_btn.text() == "Filters (1)"
+    row.field.setCurrentText("Release date")
+    row.op.setCurrentText("is on or before")
+    from PyQt6.QtCore import QDate
+    row.value_widget.setDate(QDate(2026, 2, 10))
+    assert [e.title for e in w.proxy.visible_entries()] == ["Release 1.1.0", "Release 1.0.0"]
+    w.load_feed("db")  # filters are remembered per database
+    _wait(app, lambda: w.filter_panel.rows and w.filter_panel.rows[0].value() == "2026-02-10")
+    assert w.proxy.rowCount() == 2
+    w.filter_panel.clear()
+    assert w.proxy.rowCount() == 3
 
     w.filter_edit.setText("1.1")
     assert [e.title for e in w.proxy.visible_entries()] == ["Release 1.1.0"]

@@ -46,6 +46,10 @@ class ExportDialog(QDialog):
         self.props.setChecked(last.include_properties)
         self.body = QCheckBox("Include page content (downloads each page)")
         self.body.setChecked(last.include_body)
+        self.markdown = QCheckBox("Format Markdown typed into Notion as plain text (## headings, - lists, **bold**…)")
+        self.markdown.setChecked(last.interpret_markdown)
+        self.body.toggled.connect(self.markdown.setEnabled)
+        self.markdown.setEnabled(last.include_body)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Export…")
@@ -53,7 +57,7 @@ class ExportDialog(QDialog):
         buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
-        for w in (fmt_box, scope_box, layout_box, self.props, self.body, buttons):
+        for w in (fmt_box, scope_box, layout_box, self.props, self.body, self.markdown, buttons):
             layout.addWidget(w)
 
     def options(self) -> ExportOptions:
@@ -63,4 +67,5 @@ class ExportDialog(QDialog):
             checked_only=self.checked.isChecked(),
             include_properties=self.props.isChecked(),
             include_body=self.body.isChecked(),
+            interpret_markdown=self.markdown.isChecked(),
         )
