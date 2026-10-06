@@ -17,6 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
 from notion_feed_reader import APP_NAME, __version__, auth, feed_view
+from notion_feed_reader.errors import log_exception
 from notion_feed_reader.export import ExportOptions, run_export, safe_filename
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
@@ -866,6 +867,15 @@ def main() -> int:
     set_windows_app_id()
     root = tk.Tk()
     _apply_icon(root)
+
+    def report(exc_type, exc, tb) -> None:
+        path = log_exception(exc_type, exc, tb)
+        if sys.stderr:
+            sys.__excepthook__(exc_type, exc, tb)
+        messagebox.showerror("Unexpected error", f"{exc_type.__name__}: {exc}\n\nDetails were saved to:\n{path}",
+                             parent=root)
+
+    root.report_callback_exception = report
     try:
         ttk.Style(root).theme_use("vista" if sys.platform == "win32" else "clam")
     except tk.TclError:
