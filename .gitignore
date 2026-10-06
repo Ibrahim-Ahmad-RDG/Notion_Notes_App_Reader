@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Virtual environment
+.venv/
+
+# Local app data / exports (may contain project information)
+exports/
+*.log
+
+# Never commit Notion credentials
+token_v2*.txt
+.env
+
+# IDE
+.vscode/
+.idea/
