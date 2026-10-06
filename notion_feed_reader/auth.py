@@ -26,6 +26,22 @@ class Credentials:
     host: str = ""  # Notion host the session cookie belongs to (session mode only)
 
 
+def describe(creds: Optional[Credentials], name: str = "", saved: Optional[bool] = None) -> list[str]:
+    """Plain-language account status lines for the Settings window."""
+    if not creds:
+        return ["Not signed in."]
+    if creds.mode == MODE_INTEGRATION:
+        method = "Integration token (official Notion API)"
+    else:
+        host = (creds.host or "https://app.notion.com").replace("https://", "")
+        method = f"Notion session ({host})"
+    lines = [f"Signed in as {name or 'a Notion user'}", f"Method: {method}"]
+    if saved is not None:
+        lines.append("Saved on this computer (Windows Credential Manager)" if saved
+                     else "Not saved: you will need to sign in again next time")
+    return lines
+
+
 def make_source(creds: Credentials):
     if creds.mode == MODE_SESSION:
         from notion_feed_reader.notion.internal import InternalNotionClient

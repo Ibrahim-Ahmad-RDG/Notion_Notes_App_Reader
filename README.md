@@ -94,6 +94,11 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    - **Settings** (*File → Settings…*, `Ctrl+,` or the toolbar button) brings the options together:
      - *General*: reopen the last release notes on start-up, how many recent items to keep (5–50), clear
        the recent list or saved filters, and open the app data folder (settings and error log).
+     - *Account* (also *File → Account & login options…*): who you are signed in as, the method, and
+       whether the sign-in is saved. Use *Sign in…* / *Switch account…* and *Sign out* from here. Login
+       options: keep me signed in (Windows Credential Manager), sign in automatically at start-up, which
+       method the sign-in window opens on, and whether signing out also clears the Notion login in the
+       sign-in window.
      - *Appearance*: theme, preview text size (8–20 pt, also used on hover), Markdown formatting, preview
        on hover and its delay.
      - *Export*: default format, layout, what to include, and the default export folder.

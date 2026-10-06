@@ -37,9 +37,15 @@ def _wait(app, condition, timeout_ms=5000):
             raise AssertionError("timed out")
 
 
-def test_main_window_flow(app, tmp_path):
+def test_main_window_flow(app, tmp_path, monkeypatch):
     from notion_feed_reader import auth
     from notion_feed_reader.ui.main_window import MainWindow
+
+    # Never touch the real Windows Credential Manager from tests.
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
 
     w = MainWindow()
     creds = auth.Credentials(auth.MODE_SESSION, "x")
@@ -161,6 +167,62 @@ def test_main_window_flow(app, tmp_path):
     dlg._apply()
     assert w.theme_manager.key == "system" and w.act_markdown.isChecked()
     dlg.deleteLater()
+
+    # Account settings (the vault above stands in for Credential Manager).
+    auth_mod = auth
+    from notion_feed_reader.ui import main_window as mw
+    cleared = []
+    monkeypatch.setattr(mw, "clear_browser_session", lambda: cleared.append(True))
+    w.creds = auth_mod.Credentials(auth_mod.MODE_SESSION, "tok", host="https://app.notion.com")
+    vault["c"] = w.creds
+    dlg = SettingsDialog(Preferences.load(w._qget), w, account_status=w._account_status,
+                         is_signed_in=lambda: w.creds is not None, sign_in=w.sign_in, sign_out=w.sign_out)
+    text = dlg.account_label.text()
+    assert "Signed in as Test User" in text and "app.notion.com" in text and "Saved on this computer" in text
+    assert dlg.sign_in_btn.text() == "Switch account…" and dlg.sign_out_btn.isEnabled()
+    dlg.remember_sign_in.setChecked(False)          # Keep me signed in: off -> saved sign-in removed
+    dlg.login_method.setCurrentIndex(dlg.login_method.findData("integration"))
+    dlg.clear_browser.setChecked(False)
+    dlg.applied.connect(w.apply_preferences)
+    dlg._apply()
+    assert "c" not in vault and w.creds is not None   # still signed in for this run
+    assert not dlg.auto_sign_in.isEnabled()
+    dlg.refresh_account()
+    assert "Not saved" in dlg.account_label.text()
+
+    # The sign-in window opens on the chosen method, with "keep me signed in" from the settings.
+    opened = {}
+
+    class FakeLogin:
+        class DialogCode:
+            Accepted = 1
+
+        def __init__(self, parent, method, remember):
+            opened.update(method=method, remember=remember)
+            self.credentials, self.remember_me, self.source_url, self.display_name = None, remember, "", ""
+
+        def exec(self):
+            return 0
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(mw, "LoginDialog", FakeLogin)
+    dlg._do_sign_in()
+    assert opened == {"method": "integration", "remember": False}
+
+    # Sign out from Settings: browser login kept because of the setting.
+    monkeypatch.setattr(mw.QMessageBox, "question", lambda *a, **k: mw.QMessageBox.StandardButton.Yes)
+    dlg._do_sign_out()
+    assert w.creds is None and cleared == [] and w.feed is None
+    assert dlg.account_label.text() == "Not signed in." and not dlg.sign_out_btn.isEnabled()
+    assert dlg.sign_in_btn.text() == "Sign in…"
+    dlg.deleteLater()
+    w._activate(auth_mod.Credentials(auth_mod.MODE_SESSION, "x"), "Test User", source=FakeSource(),
+                load_last=False)
+    w.load_feed("db")
+    _wait(app, lambda: w.feed is not None)
+    w.filter_edit.setText("")
 
     out = write_single(tmp_path / "notes.md", "markdown", w.feed.title, w.proxy.visible_entries())
     assert "## Release 1.1.0" in out.read_text(encoding="utf-8")

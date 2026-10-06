@@ -48,6 +48,7 @@ class MainWindow(QMainWindow):
         self.runner = TaskRunner(self)
         self.source = None
         self.creds: Optional[auth.Credentials] = None
+        self.account_name = ""
         self.feed: Optional[Feed] = None
         self.loading_bodies: set[str] = set()
         self.page_previews: dict[str, list] = {}   # page id -> blocks, for workspace-tree hover
@@ -95,6 +96,8 @@ class MainWindow(QMainWindow):
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addActions([self.act_login, self.act_logout])
+        file_menu.addAction(QAction("Account && login options…", self,
+                                    triggered=lambda: self.open_settings("Account")))
         file_menu.addSeparator()
         file_menu.addAction(self.act_export)
         file_menu.addSeparator()
@@ -266,22 +269,28 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------------- session
     def start(self) -> None:
         """Called once the window is shown: reuse a saved session or ask to sign in."""
-        creds = auth.load()
+        creds = auth.load() if self.prefs.auto_sign_in else None
         if creds:
             self._connect(creds, remember=False)
         else:
             self.sign_in()
 
     def sign_in(self) -> None:
-        dialog = LoginDialog(self)
+        """Open the sign-in window (also used to switch account)."""
+        dialog = LoginDialog(self, self.prefs.login_method, self.prefs.remember_sign_in)
         try:
             if dialog.exec() != LoginDialog.DialogCode.Accepted or not dialog.credentials:
                 return
+            if dialog.remember_me != self.prefs.remember_sign_in:  # the choice made here becomes the setting
+                self.prefs.remember_sign_in = dialog.remember_me
+                self.settings.setValue("remember_sign_in", dialog.remember_me)
             if dialog.remember_me:
                 if not auth.save(dialog.credentials):
                     self.statusBar().showMessage("Could not store credentials in the credential manager.", 8000)
             else:
                 auth.clear()
+            if self.creds:
+                self._reset_view()  # switching account: drop what the previous account loaded
             self._activate(dialog.credentials, dialog.display_name, load_last=not dialog.source_url)
             if dialog.source_url:
                 self.url_edit.setText(dialog.source_url)
@@ -312,6 +321,7 @@ class MainWindow(QMainWindow):
 
     def _activate(self, creds: auth.Credentials, name: str, source=None, load_last: bool = True) -> None:
         self.creds = creds
+        self.account_name = name
         self.source = source or auth.make_source(creds)
         mode = "session" if creds.mode == auth.MODE_SESSION else "integration"
         self.user_label.setText(f"Signed in as {name} ({mode})")
@@ -324,13 +334,23 @@ class MainWindow(QMainWindow):
             self.load_from_url()
 
     def sign_out(self) -> None:
-        if QMessageBox.question(self, "Sign out", "Sign out and forget the saved Notion session?") \
+        also = (" and clear the Notion login in the sign-in window"
+                if self.prefs.clear_browser_on_sign_out else "")
+        if QMessageBox.question(self, "Sign out", f"Sign out, forget the saved sign-in{also}?") \
                 != QMessageBox.StandardButton.Yes:
             return
         auth.clear()
-        clear_browser_session()
+        if self.prefs.clear_browser_on_sign_out:
+            clear_browser_session()
+        self._reset_view()
         self.source = None
         self.creds = None
+        self.account_name = ""
+        self.user_label.setText("Not signed in")
+        self._set_signed_in(False)
+
+    def _reset_view(self) -> None:
+        """Forget everything loaded through the current account."""
         self.feed = None
         self.model.set_feed(None)
         self.filter_panel.set_feed(None, [])
@@ -338,10 +358,9 @@ class MainWindow(QMainWindow):
         self.hover.hide()
         self.page_previews.clear()
         self.tree.clear()
+        self.workspace_nodes = {}
         self.feed_title.setText("<h2>No feed loaded</h2>")
         self.preview.clear()
-        self.user_label.setText("Not signed in")
-        self._set_signed_in(False)
 
     def _set_signed_in(self, on: bool) -> None:
         self.act_login.setEnabled(not on)
@@ -762,19 +781,34 @@ class MainWindow(QMainWindow):
     def _qput(self, key: str, value) -> None:
         self.settings.setValue(key, json.dumps(value) if isinstance(value, dict) else value)
 
-    def open_settings(self) -> None:
+    def open_settings(self, tab: str = "") -> None:
         dialog = SettingsDialog(Preferences.load(self._qget), self,
                                 clear_recent=self._clear_recent, clear_filters=self._clear_filters,
                                 open_data_folder=lambda: QDesktopServices.openUrl(
-                                    QUrl.fromLocalFile(str(log_dir()))))
+                                    QUrl.fromLocalFile(str(log_dir()))),
+                                account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
+                                sign_in=self.sign_in, sign_out=self.sign_out)
+        if tab:
+            names = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
+            if tab in names:
+                dialog.tabs.setCurrentIndex(names.index(tab))
         dialog.applied.connect(self.apply_preferences)
         dialog.exec()
         dialog.deleteLater()
+
+    def _account_status(self) -> list[str]:
+        saved = (auth.load() is not None) if self.creds else None
+        return auth.describe(self.creds, getattr(self, "account_name", ""), saved)
 
     def apply_preferences(self, prefs: Preferences) -> None:
         """Save the settings and apply them to the running window."""
         prefs.save(self._qput)
         self.prefs = prefs
+        # Keep me signed in: remove or (re)store the saved sign-in to match.
+        if not prefs.remember_sign_in:
+            auth.clear()
+        elif self.creds and auth.load() is None:
+            auth.save(self.creds)
         self.export_options = prefs.export_options
         self.hover.set_delay(prefs.hover_delay_ms)
         self.recent.set_limit(prefs.recent_limit)

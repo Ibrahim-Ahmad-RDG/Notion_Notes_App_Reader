@@ -8,13 +8,14 @@ from typing import Callable, Optional
 
 from notion_feed_reader import themes
 from notion_feed_reader.export import ExportOptions
-from notion_feed_reader.preferences import LIMITS, Preferences
+from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.tk_ui.dialogs import _Modal
 
 FORMATS = [("Markdown (.md)", "markdown"), ("HTML (.html)", "html")]
 LAYOUTS = [("One combined document", False), ("One file per release note + index", True)]
 SCOPES = [("Ticked release notes", True), ("All release notes shown", False)]
 THEME_LABELS = dict(themes.CHOICES)
+METHODS = [(label, key) for key, label in LOGIN_METHODS]  # (label, value) like the lists above
 
 
 class SettingsDialog(_Modal):
@@ -23,22 +24,36 @@ class SettingsDialog(_Modal):
     def __init__(self, master: tk.Misc, prefs: Preferences, on_apply: Callable[[Preferences], None], *,
                  clear_recent: Optional[Callable[[], None]] = None,
                  clear_filters: Optional[Callable[[], None]] = None,
-                 open_data_folder: Optional[Callable[[], None]] = None) -> None:
+                 open_data_folder: Optional[Callable[[], None]] = None,
+                 account_status: Optional[Callable[[], list[str]]] = None,
+                 is_signed_in: Optional[Callable[[], bool]] = None,
+                 sign_in: Optional[Callable[[], None]] = None,
+                 sign_out: Optional[Callable[[], None]] = None,
+                 tab: str = "") -> None:
         super().__init__(master, "Settings")
         self._base = prefs
         self.on_apply = on_apply
+        self._account_status = account_status or (lambda: ["Not signed in."])
+        self._is_signed_in = is_signed_in or (lambda: False)
+        self._sign_in, self._sign_out = sign_in, sign_out
         self.v = {
             "reopen": tk.BooleanVar(), "recent_limit": tk.IntVar(), "theme": tk.StringVar(),
             "font_size": tk.IntVar(), "markdown": tk.BooleanVar(), "hover": tk.BooleanVar(),
             "hover_delay": tk.IntVar(), "fmt": tk.StringVar(), "layout": tk.StringVar(), "scope": tk.StringVar(),
             "props": tk.BooleanVar(), "body": tk.BooleanVar(), "export_md": tk.BooleanVar(),
             "export_dir": tk.StringVar(),
+            "remember_sign_in": tk.BooleanVar(), "auto_sign_in": tk.BooleanVar(), "login_method": tk.StringVar(),
+            "clear_browser": tk.BooleanVar(),
         }
-        notebook = ttk.Notebook(self.body)
+        self.notebook = notebook = ttk.Notebook(self.body)
         notebook.pack(fill="both", expand=True)
         notebook.add(self._general(notebook, clear_recent, clear_filters, open_data_folder), text="General")
+        notebook.add(self._account(notebook), text="Account")
         notebook.add(self._appearance(notebook), text="Appearance")
         notebook.add(self._export(notebook), text="Export")
+        for i in range(notebook.index("end")):
+            if notebook.tab(i, "text") == tab:
+                notebook.select(i)
 
         buttons = ttk.Frame(self.body)
         buttons.pack(fill="x", pady=(12, 0))
@@ -76,6 +91,62 @@ class SettingsDialog(_Modal):
                 anchor="w", pady=2)
         f.columnconfigure(1, weight=1)
         return f
+
+    def _account(self, parent) -> ttk.Frame:
+        f = ttk.Frame(parent, padding=12)
+        account = ttk.LabelFrame(f, text="Account", padding=(10, 6))
+        account.pack(fill="x")
+        self.account_label = ttk.Label(account, justify="left", wraplength=460)
+        self.account_label.pack(anchor="w")
+        row = ttk.Frame(account)
+        row.pack(anchor="w", pady=(8, 2))
+        self.sign_in_btn = ttk.Button(row, text="Sign in…", command=self._do_sign_in)
+        self.sign_in_btn.pack(side="left")
+        self.sign_out_btn = ttk.Button(row, text="Sign out", command=self._do_sign_out)
+        self.sign_out_btn.pack(side="left", padx=6)
+
+        options = ttk.LabelFrame(f, text="Login options", padding=(10, 6))
+        options.pack(fill="x", pady=(12, 0))
+        ttk.Checkbutton(options, text="Keep me signed in on this computer (Windows Credential Manager)",
+                        variable=self.v["remember_sign_in"], command=self._sync_remember).pack(anchor="w")
+        self.auto_box = ttk.Checkbutton(options, text="Sign in automatically when the app starts",
+                                        variable=self.v["auto_sign_in"])
+        self.auto_box.pack(anchor="w", pady=(4, 0))
+        method_row = ttk.Frame(options)
+        method_row.pack(anchor="w", pady=(8, 0))
+        ttk.Label(method_row, text="Sign-in window opens on").pack(side="left")
+        ttk.Combobox(method_row, textvariable=self.v["login_method"], state="readonly", width=34,
+                     values=[label for label, _ in METHODS]).pack(side="left", padx=6)
+        ttk.Checkbutton(options, text="Signing out also clears the Notion login in the sign-in window",
+                        variable=self.v["clear_browser"]).pack(anchor="w", pady=(8, 0))
+        ttk.Label(options, style="Muted.TLabel", wraplength=460, justify="left",
+                  text="Turning off “Keep me signed in” removes the saved sign-in when you press Apply; "
+                       "you stay signed in until the app closes.").pack(anchor="w", pady=(8, 0))
+        self.refresh_account()
+        return f
+
+    def refresh_account(self) -> None:
+        self.account_label.configure(text="\n".join(self._account_status()))
+        signed_in = self._is_signed_in()
+        self.sign_in_btn.configure(text="Switch account…" if signed_in else "Sign in…")
+        self.sign_in_btn.state(["!disabled"] if self._sign_in else ["disabled"])
+        self.sign_out_btn.state(["!disabled"] if signed_in and self._sign_out else ["disabled"])
+
+    def _do_sign_in(self) -> None:
+        if self._sign_in:
+            self._sign_in()
+        if self.winfo_exists():
+            self.grab_set()  # the sign-in window took the grab while it was open
+            self.refresh_account()
+
+    def _do_sign_out(self) -> None:
+        if self._sign_out:
+            self._sign_out()
+        if self.winfo_exists():
+            self.refresh_account()
+
+    def _sync_remember(self) -> None:
+        self.auto_box.state(["!disabled"] if self.v["remember_sign_in"].get() else ["disabled"])
 
     def _appearance(self, parent) -> ttk.Frame:
         f = ttk.Frame(parent, padding=12)
@@ -139,7 +210,12 @@ class SettingsDialog(_Modal):
         v["body"].set(e.include_body)
         v["export_md"].set(e.interpret_markdown)
         v["export_dir"].set(p.export_dir)
+        v["remember_sign_in"].set(p.remember_sign_in)
+        v["auto_sign_in"].set(p.auto_sign_in)
+        v["login_method"].set(_label(METHODS, p.login_method))
+        v["clear_browser"].set(p.clear_browser_on_sign_out)
         self._sync_hover()
+        self._sync_remember()
 
     def values(self) -> Preferences:
         v = self.v
@@ -151,7 +227,10 @@ class SettingsDialog(_Modal):
                        theme=theme, preview_font_size=_int(v["font_size"], 10),
                        interpret_markdown=v["markdown"].get(), hover_preview=v["hover"].get(),
                        hover_delay_ms=_int(v["hover_delay"], 600), export_options=export,
-                       export_dir=v["export_dir"].get().strip()).normalized()
+                       export_dir=v["export_dir"].get().strip(),
+                       remember_sign_in=v["remember_sign_in"].get(), auto_sign_in=v["auto_sign_in"].get(),
+                       login_method=_value(METHODS, v["login_method"].get()),
+                       clear_browser_on_sign_out=v["clear_browser"].get()).normalized()
 
     # ------------------------------------------------------------ actions
     def _sync_hover(self) -> None:
