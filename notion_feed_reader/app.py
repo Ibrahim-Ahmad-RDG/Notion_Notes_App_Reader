@@ -6,9 +6,11 @@ import sys
 # QtWebEngine must be imported before the QApplication is created.
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
 from PyQt6.QtCore import QTimer
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
 from notion_feed_reader import APP_NAME, __version__
+from notion_feed_reader.resources import ICON_ICO, set_windows_app_id
 
 
 def _use_system_certificates() -> None:
@@ -22,7 +24,9 @@ def _use_system_certificates() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _use_system_certificates()
+    set_windows_app_id()
     app = QApplication(argv if argv is not None else sys.argv)
+    app.setWindowIcon(QIcon(str(ICON_ICO)))
     app.setOrganizationName("NotionDWFeedReader")
     app.setApplicationName("NotionDWFeedReader")
     app.setApplicationDisplayName(APP_NAME)
