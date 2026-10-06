@@ -61,13 +61,13 @@ class MainWindow(QMainWindow):
         tb.setObjectName("main_toolbar")
         tb.setMovable(False)
         tb.setIconSize(QSize(16, 16))
-        self.act_login = QAction("Sign inâ€¦", self, triggered=self.sign_in)
+        self.act_login = QAction("Sign in…", self, triggered=self.sign_in)
         self.act_logout = QAction("Sign out", self, triggered=self.sign_out)
         self.act_refresh = QAction("Refresh workspaces", self, triggered=self.refresh_workspaces,
                                    shortcut=QKeySequence("F5"))
         self.act_reload = QAction("Reload feed", self, triggered=self.reload_feed,
                                   shortcut=QKeySequence("Ctrl+R"))
-        self.act_export = QAction("Exportâ€¦", self, triggered=self.export, shortcut=QKeySequence("Ctrl+E"))
+        self.act_export = QAction("Export…", self, triggered=self.export, shortcut=QKeySequence("Ctrl+E"))
         for a in (self.act_login, self.act_logout, None, self.act_refresh, self.act_reload, None, self.act_export):
             tb.addSeparator() if a is None else tb.addAction(a)
 
@@ -89,7 +89,7 @@ class MainWindow(QMainWindow):
         w = QWidget()
 
         self.url_edit = QLineEdit()
-        self.url_edit.setPlaceholderText("Paste a Notion page or database linkâ€¦")
+        self.url_edit.setPlaceholderText("Paste a Notion page or database link…")
         self.url_edit.returnPressed.connect(self.load_from_url)
         load_btn = QPushButton("Load")
         load_btn.clicked.connect(self.load_from_url)
@@ -131,7 +131,7 @@ class MainWindow(QMainWindow):
         self.feed_title.setOpenExternalLinks(True)
 
         self.filter_edit = QLineEdit()
-        self.filter_edit.setPlaceholderText("Filter by any column (version, date, titleâ€¦)")
+        self.filter_edit.setPlaceholderText("Filter by any column (version, date, title…)")
         self.filter_edit.setClearButtonEnabled(True)
         check_all = QPushButton("Tick shown")
         check_all.clicked.connect(lambda: self.model.set_checked(self.proxy.visible_entries(), True))
@@ -213,7 +213,7 @@ class MainWindow(QMainWindow):
             dialog.deleteLater()
 
     def _connect(self, creds: auth.Credentials, remember: bool) -> None:
-        self.statusBar().showMessage("Connecting to Notionâ€¦")
+        self.statusBar().showMessage("Connecting to Notion…")
         source = auth.make_source(creds)
 
         def ok(name: str) -> None:
@@ -290,7 +290,7 @@ class MainWindow(QMainWindow):
         if not self.source:
             return
         self.tree.clear()
-        loading = QTreeWidgetItem(["Loading workspacesâ€¦"])
+        loading = QTreeWidgetItem(["Loading workspaces…"])
         self.tree.addTopLevelItem(loading)
 
         def ok(nodes: list[TreeNode]) -> None:
@@ -300,17 +300,17 @@ class MainWindow(QMainWindow):
             if len(nodes) == 1:
                 self.tree.topLevelItem(0).setExpanded(True)
             if not nodes:
-                self.tree.addTopLevelItem(QTreeWidgetItem(["No workspaces found â€” paste a page link above."]))
+                self.tree.addTopLevelItem(QTreeWidgetItem(["No workspaces found — paste a page link above."]))
 
         def fail(exc: Exception) -> None:
             self.tree.clear()
-            self.tree.addTopLevelItem(QTreeWidgetItem(["Could not list workspaces â€” paste a page link above."]))
+            self.tree.addTopLevelItem(QTreeWidgetItem(["Could not list workspaces — paste a page link above."]))
             self._on_error("Could not list workspaces")(exc)
 
         self.runner.run(self.source.list_workspaces, on_done=ok, on_failed=fail)
 
     def _tree_item(self, node: TreeNode) -> QTreeWidgetItem:
-        icon = node.icon or {"workspace": "ðŸ¢", "teamspace": "ðŸ‘¥", "page": "ðŸ“„", "database": "ðŸ—ƒï¸"}.get(node.kind, "")
+        icon = node.icon or {"workspace": "🏢", "teamspace": "👥", "page": "📄", "database": "🗃️"}.get(node.kind, "")
         label = f"{icon} {node.title}".strip()
         if node.is_guest:
             label += "  (guest)"
@@ -318,7 +318,7 @@ class MainWindow(QMainWindow):
         item.setData(0, NODE_ROLE, node)
         item.setToolTip(0, f"{node.kind}: {node.title}")
         if node.has_children:
-            placeholder = QTreeWidgetItem(["Loadingâ€¦"])
+            placeholder = QTreeWidgetItem(["Loading…"])
             placeholder.setData(0, NODE_ROLE, PLACEHOLDER)
             item.addChild(placeholder)
         return item
@@ -380,8 +380,8 @@ class MainWindow(QMainWindow):
         if not self.source:
             self.sign_in()
             return
-        self.statusBar().showMessage("Loading release notesâ€¦")
-        self.feed_title.setText("<h2>Loadingâ€¦</h2>")
+        self.statusBar().showMessage("Loading release notes…")
+        self.feed_title.setText("<h2>Loading…</h2>")
 
         def ok(feed: Feed) -> None:
             self.feed = feed
@@ -417,7 +417,7 @@ class MainWindow(QMainWindow):
         total = len(self.model.entries)
         shown = self.proxy.rowCount()
         ticked = len(self.model.checked)
-        self.count_label.setText(f"{shown} of {total} shown Â· {ticked} ticked")
+        self.count_label.setText(f"{shown} of {total} shown · {ticked} ticked")
 
     def _current_entry(self) -> Optional[Entry]:
         rows = self.table.selectionModel().selectedRows()
@@ -502,9 +502,9 @@ class MainWindow(QMainWindow):
             for i, e in enumerate(todo, start=1):
                 if cancelled():
                     return None
-                progress(i - 1, len(todo), f"Downloading â€œ{e.title}â€ ({i}/{len(todo)})â€¦")
+                progress(i - 1, len(todo), f"Downloading “{e.title}” ({i}/{len(todo)})…")
                 e.blocks = source.load_body(e)
-            progress(len(todo), len(todo), "Writing filesâ€¦")
+            progress(len(todo), len(todo), "Writing files…")
             out = entries if opts.include_body else [replace(e, blocks=None) for e in entries]
             if opts.per_entry:
                 return write_per_entry(target, opts.fmt, feed.title, out, opts.include_properties,
@@ -512,7 +512,7 @@ class MainWindow(QMainWindow):
             return [write_single(target, opts.fmt, feed.title, out, opts.include_properties,
                                  feed.property_names, feed.url)]
 
-        dlg = QProgressDialog("Preparing exportâ€¦", "Cancel", 0, 0, self)
+        dlg = QProgressDialog("Preparing export…", "Cancel", 0, 0, self)
         dlg.setWindowTitle("Exporting")
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumDuration(0)
