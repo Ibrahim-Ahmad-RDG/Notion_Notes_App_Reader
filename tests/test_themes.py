@@ -22,6 +22,41 @@ def test_contrast_reference_values():
     assert contrast("#777777", "#777777") == 1.0
 
 
+def test_colorref_is_bgr():
+    assert themes.colorref("#112233") == 0x00332211
+    assert themes.colorref("ffffff") == 0x00FFFFFF
+
+
+@pytest.mark.parametrize("theme", THEMES.values(), ids=lambda t: t.key)
+def test_title_bar_text_is_readable(theme):
+    # The title bar uses the window colour as background and the text colour for its title.
+    assert contrast(theme.text, theme.window) >= AA
+
+
+_TITLE_BAR_PROBE = r'''
+import sys, tkinter as tk
+sys.path.insert(0, sys.argv[1])
+from notion_feed_reader import themes
+root = tk.Tk(); root.geometry("200x100+0+0"); root.update()
+import ctypes
+hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+print(all(themes.style_title_bar(hwnd, t) for t in themes.THEMES.values()))
+root.destroy()
+'''
+
+
+@pytest.mark.skipif(not themes.supports_caption_colours(), reason="needs Windows 11")
+def test_title_bar_colours_are_accepted_by_windows():
+    # Own process: a second Tk interpreter in the test process would break the Tk smoke test.
+    import subprocess
+    import sys
+    from pathlib import Path
+    out = subprocess.run([sys.executable, "-c", _TITLE_BAR_PROBE, str(Path(__file__).resolve().parents[1])],
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "True"
+
+
 def test_resolve_system_and_unknown():
     assert resolve("dark") is themes.DARK
     assert resolve("system", system_dark=True) is themes.DARK
