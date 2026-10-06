@@ -1,5 +1,6 @@
 """Smoke tests for the Tkinter edition, driven with a fake Notion source."""
 import json
+import sys
 import time
 import tkinter as tk
 
@@ -15,8 +16,10 @@ from tests.fakes import FakeSource
 def root():
     try:
         r = tk.Tk()
-    except tk.TclError as exc:  # no display available
-        pytest.skip(f"Tk not available: {exc}")
+    except tk.TclError as exc:
+        if sys.platform == "win32":
+            raise  # Tk always ships with Python on Windows: never hide a failure as a skip
+        pytest.skip(f"Tk not available (no display?): {exc}")
     r.withdraw()
     yield r
     try:
