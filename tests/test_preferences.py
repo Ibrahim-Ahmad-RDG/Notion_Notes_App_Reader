@@ -1,0 +1,44 @@
+import json
+
+from notion_feed_reader.export import ExportOptions
+from notion_feed_reader.preferences import LIMITS, Preferences
+
+
+def test_defaults_when_store_is_empty():
+    prefs = Preferences.load(lambda key: None)
+    assert prefs == Preferences()
+    assert prefs.theme == "system" and prefs.reopen_last and prefs.recent_limit == 15
+
+
+def test_reads_existing_keys_and_qsettings_strings():
+    # QSettings hands back strings; export options were stored as a JSON string.
+    store = {"theme": "ocean", "interpret_markdown": "false", "hover_preview": "true",
+             "hover_delay_ms": "900", "recent_limit": "25",
+             "export_options": json.dumps({"fmt": "html", "per_entry": True, "unknown": 1}),
+             "export_dir": "C:/Exports"}
+    prefs = Preferences.load(store.get)
+    assert (prefs.theme, prefs.interpret_markdown, prefs.hover_preview) == ("ocean", False, True)
+    assert prefs.hover_delay_ms == 900 and prefs.recent_limit == 25
+    assert prefs.export_options == ExportOptions(fmt="html", per_entry=True)
+    assert prefs.export_dir == "C:/Exports"
+
+
+def test_invalid_values_are_corrected():
+    store = {"theme": "neon", "hover_delay_ms": "5", "preview_font_size": 99, "recent_limit": "lots",
+             "export_options": "{broken", "reopen_last": "maybe"}
+    prefs = Preferences.load(store.get)
+    assert prefs.theme == "system"
+    assert prefs.hover_delay_ms == LIMITS["hover_delay_ms"][0]
+    assert prefs.preview_font_size == LIMITS["preview_font_size"][1]
+    assert prefs.recent_limit == 15 and prefs.reopen_last is True
+    assert prefs.export_options == ExportOptions()
+
+
+def test_round_trip_through_a_store():
+    store: dict = {}
+    prefs = Preferences(theme="dark", hover_delay_ms=1200, preview_font_size=14, reopen_last=False,
+                        recent_limit=30, export_options=ExportOptions(fmt="html", include_body=False),
+                        export_dir="D:/notes")
+    prefs.save(store.__setitem__)
+    assert store["export_options"]["fmt"] == "html"  # saved as a plain dict
+    assert Preferences.load(store.get) == prefs

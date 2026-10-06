@@ -75,6 +75,9 @@ class HoverController(QObject):
         view.viewport().installEventFilter(self)
         self._views[view.viewport()] = view
 
+    def set_delay(self, ms: int) -> None:
+        self._show_timer.setInterval(ms)
+
     def refresh(self, key: Hashable) -> None:
         """Re-render the popup if it is showing ``key`` (e.g. after its content loaded)."""
         if self.popup.isVisible() and self.popup.key == key:

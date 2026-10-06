@@ -90,6 +90,14 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      Windows does), *Light*, *Dark*, *Sepia*, *Ocean* and *High contrast*. Every theme meets WCAG AA
      contrast for text, secondary text, links and selected rows. Dark themes also darken the Windows title
      bar. The choice is remembered.
+   - **Settings** (*File → Settings…*, `Ctrl+,` or the toolbar button) brings the options together:
+     - *General*: reopen the last release notes on start-up, how many recent items to keep (5–50), clear
+       the recent list or saved filters, and open the app data folder (settings and error log).
+     - *Appearance*: theme, preview text size (8–20 pt, also used on hover), Markdown formatting, preview
+       on hover and its delay.
+     - *Export*: default format, layout, what to include, and the default export folder.
+
+     *Restore defaults* resets the form, and nothing is saved until you press *Apply* or *OK*.
 4. **Export** (`Ctrl+E`):
    - Markdown or a standalone HTML page (light and dark theme, table of contents)
    - ticked rows, or every row currently shown

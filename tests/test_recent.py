@@ -24,6 +24,16 @@ def test_pins_stay_on_top_and_are_never_dropped(monkeypatch):
     assert "pinned" in [i.url for i in r]  # unpinning does not drop it until the list is trimmed again
 
 
+def test_configurable_limit():
+    r = RecentList(limit=5)
+    for n in range(8):
+        r.touch(f"u{n}", when=n)
+    assert len(r) == 5
+    r.toggle_pin("u3")
+    r.set_limit(2)
+    assert [i.url for i in r] == ["u3", "u7", "u6"]  # pinned + 2 most recent
+
+
 def test_remove_and_clear_unpinned():
     r = RecentList()
     for n in range(3):

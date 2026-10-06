@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0] - 2026-10-06
+
+### Added
+- **Settings** dialog (*File → Settings…*, `Ctrl+,`, toolbar) in both editions, with General, Appearance and
+  Export tabs:
+  - New options: reopen the last release notes on start-up, Recent list size (5–50), preview text size
+    (8–20 pt, also used in hover popups), and hover delay.
+  - Existing options gathered in one place: theme, Markdown formatting, hover previews, export defaults and
+    the default export folder.
+  - Saved-data actions: clear the Recent list (keeps pinned items), clear saved filters, and open the app
+    data folder.
+  - OK, Cancel, Apply and Restore defaults; invalid values are corrected to the allowed range.
+- Existing settings carry over unchanged.
+
 ## [1.4.0] - 2026-10-06
 
 ### Added
