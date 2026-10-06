@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.0] - 2026-10-06 (branch `feature/v1.1.0-tkinter`, not yet released)
+## [1.1.0] - 2026-10-06
 
 ### Added
 - **Tkinter edition** (`python -m notion_feed_reader.tk_ui` / `run_tk.bat`) with the same features as the
