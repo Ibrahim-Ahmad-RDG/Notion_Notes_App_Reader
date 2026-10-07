@@ -6,10 +6,12 @@ import os
 from pathlib import Path
 from typing import Any
 
+from notion_feed_reader import STORAGE_ID
+
 
 def app_data_dir() -> Path:
     base = os.environ.get("APPDATA") or os.path.join(Path.home(), ".config")
-    path = Path(base) / "NotionDWFeedReader"
+    path = Path(base) / STORAGE_ID
     path.mkdir(parents=True, exist_ok=True)
     return path
 

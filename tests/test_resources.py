@@ -6,6 +6,18 @@ import pytest
 from notion_feed_reader.resources import ICON_ICO, ICON_PNG, icon_pngs
 
 
+def test_app_name_and_unchanged_storage_name():
+    # The visible name changed in 1.9.0; the storage name must not, or users are signed out and
+    # lose their settings, Recent list and filters.
+    from notion_feed_reader import APP_NAME, STORAGE_ID, auth, errors
+    from notion_feed_reader.tk_ui import settings
+    assert APP_NAME == "Notion Notes Reader"
+    assert STORAGE_ID == "NotionDWFeedReader"
+    assert auth.KEYRING_SERVICE == STORAGE_ID
+    assert errors.log_dir().name == STORAGE_ID
+    assert settings.app_data_dir().name == STORAGE_ID
+
+
 def _png_size(path):
     data = path.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"

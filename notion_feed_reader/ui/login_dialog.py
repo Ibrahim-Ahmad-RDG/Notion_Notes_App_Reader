@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from notion_feed_reader import STORAGE_ID
 from notion_feed_reader.auth import MODE_INTEGRATION, MODE_SESSION, Credentials, make_source
 from notion_feed_reader.notion.ids import extract_id
 from notion_feed_reader.notion.internal import USER_AGENT
@@ -39,7 +40,7 @@ def shared_profile() -> QWebEngineProfile:
     """Persistent browser profile, so the Notion login survives restarts."""
     global _profile
     if _profile is None:
-        _profile = QWebEngineProfile("NotionDWFeedReader", QApplication.instance())
+        _profile = QWebEngineProfile(STORAGE_ID, QApplication.instance())
         _profile.setHttpUserAgent(USER_AGENT)
         _profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         data_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)

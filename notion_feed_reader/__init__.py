@@ -1,4 +1,9 @@
-"""Notion DW Release Notes Reader."""
+"""Notion Notes Reader."""
 
 __version__ = "1.8.0"
-APP_NAME = "Notion DW Release Notes Reader"
+APP_NAME = "Notion Notes Reader"
+
+# Name the app's data is stored under (Windows Credential Manager, settings, Recent list,
+# sign-in browser profile, error log, taskbar id). It keeps the original name on purpose:
+# changing it would sign the user out and lose their settings.
+STORAGE_ID = "NotionDWFeedReader"
