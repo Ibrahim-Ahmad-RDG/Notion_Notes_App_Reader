@@ -12,10 +12,14 @@ class FakeSource:
         return "Test User <test@example.com>"
 
     def list_workspaces(self):
-        return [TreeNode(id="s1", title="Altodata", kind="workspace", is_guest=True)]
+        return [TreeNode(id="s0", title="My workspace", kind="workspace"),
+                TreeNode(id="s1", title="Altodata", kind="workspace", is_guest=True)]
 
     def list_children(self, node):
-        return [TreeNode(id="db", title="DW Release Notes", kind="database", has_children=False)]
+        if node.id == "s0":
+            return [TreeNode(id="wiki", title="Team wiki", kind="page", has_children=False)]
+        return [TreeNode(id="db", title="DW Release Notes", kind="database", has_children=False),
+                TreeNode(id="overview", title="DW Overview", kind="page", has_children=False)]
 
     # "Description" text property holding Markdown pasted into Notion.
     DESCRIPTIONS = {

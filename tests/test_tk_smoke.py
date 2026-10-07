@@ -50,11 +50,23 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     app = App(root, Settings(tmp_path / "settings.json"))
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource(), load_last=False)
 
-    # Workspace tree: single workspace is expanded and its children loaded.
-    _wait(root, lambda: any("Altodata" in app.ws_tree.item(i, "text") for i in app.ws_tree.get_children()))
-    ws = app.ws_tree.get_children()[0]
-    assert "(guest)" in app.ws_tree.item(ws, "text")
-    _wait(root, lambda: any("DW Release Notes" in app.ws_tree.item(c, "text") for c in app.ws_tree.get_children(ws)))
+    # Guest workspaces get their own section, opened to show what was shared; own workspaces stay below.
+    gt = app.guest_tree
+    _wait(root, lambda: any("Altodata" in gt.item(i, "text") for i in gt.get_children()))
+    ws = gt.get_children()[0]
+    assert "(guest)" in gt.item(ws, "text") and gt.item(ws, "open")
+    _wait(root, lambda: [gt.item(c, "text").split("  ", 1)[-1] for c in gt.get_children(ws)]
+          == ["DW Release Notes", "DW Overview"])
+    assert [app.ws_tree.item(i, "text") for i in app.ws_tree.get_children()] == ["🏢  My workspace"]
+    db_row = gt.get_children(ws)[0]
+    gt.focus(db_row)
+
+    class _Event:
+        widget = gt
+
+    app._on_tree_activate(_Event())  # double-click a shared database loads it
+    _wait(root, lambda: app.feed is not None)
+    app.feed = None  # so the wait below sees the reload finish
 
     app.load_feed("db")
     _wait(root, lambda: app.feed is not None)
@@ -98,7 +110,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     db_iid = next(i for i, n in app.tree_nodes.items() if n.kind == "database")
     entry, _ = app._hover_content(("node", db_iid))
     assert "Double-click" in entry.blocks[0].rich_text[0].text
-    ws_iid = next(i for i, n in app.tree_nodes.items() if n.kind == "workspace")
+    ws_iid = next(i for i, n in app.tree_nodes.items() if n.kind == "workspace" and n.is_guest)
     entry, _ = app._hover_content(("node", ws_iid))
     assert "Guest workspace" in entry.blocks[0].rich_text[0].text
 

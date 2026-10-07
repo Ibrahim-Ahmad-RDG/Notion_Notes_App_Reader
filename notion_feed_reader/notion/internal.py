@@ -122,6 +122,7 @@ class InternalNotionClient:
             raise AuthError("No token_v2 session cookie supplied.")
         self.user_id = user_id
         self.host = host.rstrip("/") or HOSTS[0]
+        self._public_spaces: dict[str, dict] = {}  # workspace id -> public info (name, icon)
         self.timeout = timeout
         self.store = RecordStore()
         self.session = requests.Session()
@@ -290,8 +291,15 @@ class InternalNotionClient:
 
     # ----------------------------------------------------------- workspace
     def list_workspaces(self) -> list[TreeNode]:
+        """Workspaces you are a member of, plus workspaces you are a guest in.
+
+        Guests cannot read another organisation's workspace record, so getSpaces
+        returns no "space" record for it - only the user's "space_view" (membership
+        link). Those workspaces are named from Notion's public workspace info.
+        """
         data = self._post("getSpaces", {})
         nodes: dict[str, TreeNode] = {}
+        linked: list[str] = []
         for uid, record_map in (data or {}).items():
             if not isinstance(record_map, dict):
                 continue
@@ -310,7 +318,35 @@ class InternalNotionClient:
                     space_id=sid,
                     is_guest=self._is_guest(space, record_role(rec)),
                 )
+            for rec in (record_map.get("space_view") or {}).values():
+                view = unwrap(rec)
+                if view and view.get("alive") is not False and view.get("space_id"):
+                    linked.append(view["space_id"])
+
+        guest_ids = [sid for sid in dict.fromkeys(linked) if sid not in nodes]
+        info = self.public_space_info(guest_ids)
+        for sid in guest_ids:
+            public = info.get(sid, {})
+            nodes[sid] = TreeNode(id=sid, title=public.get("name") or "Shared workspace", kind="workspace",
+                                  icon=_icon(public.get("icon")), space_id=sid, is_guest=True)
         return sorted(nodes.values(), key=lambda n: (n.is_guest, n.title.lower()))
+
+    def public_space_info(self, space_ids: list[str]) -> dict[str, dict]:
+        """Name/icon of workspaces you cannot read directly (e.g. as a guest), by id."""
+        cache = self._public_spaces
+        missing = [s for s in space_ids if s and s not in cache]
+        if missing:
+            try:
+                data = self._post("getPublicSpaceData", {"spaceIds": missing, "type": "space-ids"})
+                for n, result in enumerate(data.get("results") or []):
+                    if isinstance(result, dict):
+                        sid = result.get("id") or (missing[n] if n < len(missing) else "")
+                        cache[sid] = result
+            except AuthError:
+                raise
+            except NotionError:
+                pass
+        return {s: cache[s] for s in space_ids if s in cache}
 
     def _is_guest(self, space: dict, role: str) -> bool:
         perms = space.get("permissions")
@@ -355,7 +391,9 @@ class InternalNotionClient:
         # Pages shared with this user - this is what a guest sees in the sidebar.
         try:
             shared = self._post("getUserSharedPagesInSpace", {"spaceId": sid, "includeDeleted": False})
-            page_ids += [p.get("id") for p in shared.get("pages") or [] if isinstance(p, dict)]
+            # Returned as plain ids (current API) or as {"id": ...} objects (older responses).
+            page_ids += [p if isinstance(p, str) else p.get("id", "")
+                         for p in shared.get("pages") or [] if isinstance(p, (str, dict))]
         except AuthError:
             raise
         except NotionError:
@@ -389,8 +427,11 @@ class InternalNotionClient:
         try:
             self.sync_records("space", [space_id], space_id)
         except NotionError:
-            return ""
-        return (self.store.get("space", space_id) or {}).get("name", "")
+            pass
+        name = (self.store.get("space", space_id) or {}).get("name", "")
+        if not name:  # e.g. a workspace you are a guest in
+            name = self.public_space_info([space_id]).get(space_id, {}).get("name", "")
+        return name
 
     # ---------------------------------------------------------------- feeds
     def block_title(self, block: dict) -> str:
