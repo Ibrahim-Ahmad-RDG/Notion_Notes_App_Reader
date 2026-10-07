@@ -9,7 +9,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
-from notion_feed_reader import APP_NAME, __version__
+from notion_feed_reader import STORAGE_ID, __version__
 from notion_feed_reader.errors import log_exception
 from notion_feed_reader.resources import ICON_ICO, set_windows_app_id
 
@@ -42,9 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     set_windows_app_id()
     app = QApplication(argv if argv is not None else sys.argv)
     app.setWindowIcon(QIcon(str(ICON_ICO)))
-    app.setOrganizationName("NotionDWFeedReader")
-    app.setApplicationName("NotionDWFeedReader")
-    app.setApplicationDisplayName(APP_NAME)
+    app.setOrganizationName(STORAGE_ID)
+    app.setApplicationName(STORAGE_ID)
+    # No setApplicationDisplayName: Qt would append it to every window title ("… - Notion Notes Reader").
     app.setApplicationVersion(__version__)
     app.setStyle("Fusion")  # the window's ThemeManager applies the chosen theme's palette
 

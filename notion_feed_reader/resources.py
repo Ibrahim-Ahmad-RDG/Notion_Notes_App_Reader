@@ -47,7 +47,7 @@ def set_hires_window_icon(hwnd: int, ico: Path = ICON_ICO) -> None:
         pass
 
 # Lets Windows group the windows under our own taskbar icon instead of python.exe's.
-APP_USER_MODEL_ID = "NotionDWFeedReader.ReleaseNotesReader"
+APP_USER_MODEL_ID = "NotionDWFeedReader.ReleaseNotesReader"  # unchanged: keeps taskbar pins working
 
 
 def set_windows_app_id() -> None:

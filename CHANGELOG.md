@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.9.0] - 2026-10-07
+
+### Changed
+- **Renamed to Notion Notes Reader** (was "Notion DW Release Notes Reader"): window titles, the About box,
+  the Windows file details, and the executables `NotionNotesReader.exe` and
+  `NotionNotesReader-Qt-<version>.zip`.
+- Your saved sign-in, settings, Recent list and filters carry over: the app's data keeps its original
+  storage name (`%APPDATA%\NotionDWFeedReader`, Credential Manager entry `NotionDWFeedReader`).
+
+### Fixed
+- PyQt6 edition: the app name was shown twice in the window title.
+
 ## [1.8.0] - 2026-10-07
 
 ### Added
