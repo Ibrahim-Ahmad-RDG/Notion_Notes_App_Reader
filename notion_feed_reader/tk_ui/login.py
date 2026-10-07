@@ -4,7 +4,7 @@ Three ways in, matching the PyQt6 edition:
 
 1. *Sign in with Notion* - opens the real Notion login in a separate window
    (``browser_login`` helper, Edge WebView2) and picks up the ``token_v2``
-   session cookie. This is what gives guest access to Altodata's workspace.
+   session cookie. This is what gives access to workspaces you are a guest in.
 2. *Session token* - paste ``token_v2`` from your normal browser.
 3. *Integration token* - the official API, if the workspace owner provides one.
 """
@@ -109,8 +109,8 @@ class LoginDialog(tk.Toplevel):
     def _browser_tab(self) -> ttk.Frame:
         f = ttk.Frame(self.notebook, padding=12)
         ttk.Label(f, wraplength=580, justify="left", text=(
-            "Opens the Notion sign-in page in its own window. Sign in with the account Altodata invited to "
-            "the Digital Warrants pages; the window closes by itself once you are signed in."
+            "Opens the Notion sign-in page in its own window. Sign in with the Notion account that can see "
+            "the pages you want to read; the window closes by itself once you are signed in."
         )).pack(anchor="w")
         self.browser_btn = ttk.Button(f, text="Open Notion sign-in window…", command=self._start_browser_login)
         self.browser_btn.pack(anchor="w", pady=12)
@@ -150,9 +150,9 @@ class LoginDialog(tk.Toplevel):
         f = ttk.Frame(self.notebook, padding=12)
         ttk.Label(f, wraplength=580, justify="left", text=(
             "Uses the official Notion API. This needs an internal integration token (ntn_… or secret_…) "
-            "created by a workspace owner, and the release notes page must be shared with that integration "
+            "created by a workspace owner, and the pages you want must be shared with that integration "
             "(••• → Connections).\n\nGuests cannot create integrations in someone else’s workspace, so you "
-            "would need to ask Altodata for one. Otherwise use Sign in with Notion."
+            "would need to ask the workspace owner for one. Otherwise use Sign in with Notion."
         )).grid(row=0, column=0, columnspan=2, sticky="w")
         ttk.Label(f, text="Integration token").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(10, 0))
         self.integration_var = tk.StringVar()

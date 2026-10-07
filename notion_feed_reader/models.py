@@ -55,7 +55,7 @@ class Block:
 
 @dataclass
 class Entry:
-    """One release note (a database row or a child page)."""
+    """One note: a database row or a child page."""
 
     id: str
     title: str

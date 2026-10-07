@@ -1,7 +1,7 @@
 """Client for the official Notion API (https://api.notion.com/v1).
 
-Used when the workspace owner (Altodata) provides an internal integration token
-and shares the release-notes page with that integration. This is the
+Used when the workspace owner provides an internal integration token
+and shares the pages with that integration. This is the
 supported, stable route, but it only sees pages explicitly shared with the
 integration.
 """

@@ -1,8 +1,8 @@
 """Interpret Markdown that was typed or pasted into Notion as plain text.
 
 Notion converts Markdown shortcuts as you type, but text pasted from elsewhere
-(release notes written in an IDE, a ticket, a chat) often arrives as literal
-``## Fixes``, ``- item`` or ``**bold**``. Developers also paste whole notes into
+(notes written in an IDE, a ticket, a chat) often arrives as literal
+``## Fixes``, ``- item`` or ``**bold**``. People also paste whole notes into
 code blocks marked ``markdown``. ``expand_markdown`` turns such content into
 real blocks so the preview, hover previews and exports show it formatted.
 
@@ -168,7 +168,7 @@ def _cells(line: str) -> list[str]:
 
 
 def parse_markdown(text: str) -> list[Block]:
-    """Parse a Markdown document into blocks (CommonMark subset used in release notes)."""
+    """Parse a Markdown document into blocks (the CommonMark subset people use in notes)."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     blocks: list[Block] = []
     para: list[str] = []

@@ -12,8 +12,8 @@ from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.tk_ui.dialogs import _Modal
 
 FORMATS = [("Markdown (.md)", "markdown"), ("HTML (.html)", "html")]
-LAYOUTS = [("One combined document", False), ("One file per release note + index", True)]
-SCOPES = [("Ticked release notes", True), ("All release notes shown", False)]
+LAYOUTS = [("One combined document", False), ("One file per note + index", True)]
+SCOPES = [("Ticked notes", True), ("All notes shown", False)]
 THEME_LABELS = dict(themes.CHOICES)
 METHODS = [(label, key) for key, label in LOGIN_METHODS]  # (label, value) like the lists above
 
@@ -68,7 +68,7 @@ class SettingsDialog(_Modal):
     # --------------------------------------------------------------- tabs
     def _general(self, parent, clear_recent, clear_filters, open_data_folder) -> ttk.Frame:
         f = ttk.Frame(parent, padding=12)
-        ttk.Checkbutton(f, text="Reopen the last release notes when the app starts",
+        ttk.Checkbutton(f, text="Reopen the last page or database when the app starts",
                         variable=self.v["reopen"]).grid(row=0, column=0, columnspan=2, sticky="w")
         ttk.Label(f, text="Recent list keeps").grid(row=1, column=0, sticky="w", pady=(10, 0))
         row = ttk.Frame(f)
@@ -161,7 +161,7 @@ class SettingsDialog(_Modal):
         ttk.Label(size, text="pt", style="Muted.TLabel").pack(side="left", padx=4)
         ttk.Checkbutton(f, text="Format Markdown typed into Notion (## headings, - lists, **bold**…)",
                         variable=self.v["markdown"]).grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        ttk.Checkbutton(f, text="Preview release notes and pages on hover", variable=self.v["hover"],
+        ttk.Checkbutton(f, text="Preview notes and pages on hover", variable=self.v["hover"],
                         command=self._sync_hover).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
         ttk.Label(f, text="Hover delay").grid(row=4, column=0, sticky="w", pady=(8, 0))
         delay = ttk.Frame(f)

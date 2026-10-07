@@ -1,4 +1,4 @@
-"""Hover previews for Treeview widgets (release-notes table, workspace tree)."""
+"""Hover previews for Treeview widgets (notes table, workspace tree)."""
 from __future__ import annotations
 
 import tkinter as tk

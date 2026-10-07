@@ -1,15 +1,15 @@
 # Notion Notes Reader
 
 > **New here?** Read the step-by-step **[Getting started guide](notion_feed_reader/assets/guide/GETTING_STARTED.md)**,
-> which covers signing in, finding the Altodata release notes, filtering and exporting. The same guide is
+> which covers signing in, finding your notes, filtering and exporting. The same guide is
 > built into the app: **Help → Getting started guide** (F1). It opens automatically the first time you
 > start the app.
 
-A desktop tool for reading the **Digital Warrants** release notes that Altodata keeps in Notion,
-and exporting them to **Markdown** or **HTML**.
+A desktop tool for browsing, reading, filtering and exporting notes kept in **Notion**, such as
+release notes, meeting notes, project updates or any other database or page, to **Markdown** or **HTML**.
 
 It signs in to Notion as *you*, so it can see everything your account can see, including pages
-Altodata has shared with you as a **guest** in their workspace.
+other organisations have shared with you as a **guest** in their workspace.
 
 It comes in two editions with the same features. They share the Notion access, export and
 credential code:
@@ -53,26 +53,26 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
 
 - **Sign in with Notion** opens the Notion login in a separate window (Edge WebView2, via `pywebview`).
   The window closes by itself once you are signed in. Tkinter has no built-in browser, so there is no
-  *Use this page* button; pick the release notes from the Workspaces panel or paste the link.
+  *Load this page in the app* button; pick a page or database from the left panel or paste its link.
 - The preview is drawn natively in a text widget rather than as HTML. Tables show as aligned text.
-- Settings live in `%APPDATA%\NotionDWFeedReader\tk_settings.json`. The saved Notion sign-in in
-  Windows Credential Manager is shared with the PyQt6 edition.
+- Settings live in `tk_settings.json` in the app data folder (*Settings → General → Open app data
+  folder*). The saved Notion sign-in in Windows Credential Manager is shared with the PyQt6 edition.
 - Shortcuts: `Space` ticks the selected row, clicking the ☑ column ticks a row, and clicking a column
   header sorts by that column (click again to reverse).
 
 ## Using it
 
-1. **Sign in.** The sign-in window shows the real Notion login page. Sign in with the account
-   Altodata invited. The app detects the session and shows *Signed in as …*.
+1. **Sign in.** The sign-in window shows the real Notion login page. Sign in with the Notion account
+   that can see the pages you want. The app detects the session and shows *Signed in as …*.
    - If *Continue with Google/Microsoft* is blocked inside the embedded browser, use the email +
      login-code option, or the **Session token** tab (instructions are in the app).
    - Tick *Keep me signed in* to store the session in Windows Credential Manager.
-2. **Find the release notes**, using any of these:
-   - In the sign-in browser, open the release notes page and click
-     **Use this page as the release-notes source**.
-   - In the **Guest workspaces** section of the left panel, Altodata (and any other workspace you are
-     a guest in) is already open, showing the pages and databases shared with you. Double-click the release
-     notes database. Your own workspaces are in the **Workspaces** section below it.
+2. **Find your notes**, using any of these:
+   - In the sign-in browser, open a page or database and click **Load this page in the app**
+     (PyQt6 edition).
+   - In the **Guest workspaces** section of the left panel, every workspace you are a guest in is
+     already open, showing the pages and databases shared with you. Your own workspaces are in the
+     **Workspaces** section below it. Double-click a database or page to load it.
    - Paste the page link into the box at the top of the Workspaces panel and press **Load**.
 
    The app reopens the last source on start-up. Everything you open also goes into the **Recent** list
@@ -80,16 +80,16 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    (guest workspaces are marked), with when you last opened each item. Double-click to reopen. Right-click
    to *Pin to top* (pinned items are never dropped), open in Notion, copy the link, remove an item, or
    clear the unpinned ones. The 15 most recent unpinned items are kept between sessions.
-3. **Browse.** Each release note is a row. Sort by any column (the newest release date comes first by
+3. **Browse.** Each note is a row. Sort by any column (the newest date comes first by
    default) and filter with the search box. Select a row to preview it, or double-click to open it in Notion.
-   - **Hover** over a release note, or a page in the Workspaces panel, to see a preview without selecting
+   - **Hover** over a note, or a page in the Workspaces panel, to see a preview without selecting
      it. You can move the mouse into the preview to scroll it or click links. Turn this off with
      *View → Preview on hover*.
    - **Markdown typed into Notion** (for example notes pasted from an IDE as `## Fixes`, `- item`,
      `**bold**`, tables, or a code block set to *Markdown*) is shown formatted, in the preview, on hover
      and in exports. Turn this off with *View → Format Markdown typed in Notion text*.
-   - **Filters** adds conditions on the database's own fields, for example *Status is Released*,
-     *Release date is on or after 2026-09-01*, or *Tags contains Security*. The operators depend on the
+   - **Filters** adds conditions on the database's own fields, for example *Status is Done*,
+     *Date is on or after 2026-09-01*, or *Tags contains Security*. The operators depend on the
      field type, the value pickers offer the values that exist in the database, and every condition must
      match. Filters are remembered for each database.
    - **Themes:** *View → Theme* offers *System* (follows Windows light or dark mode, and switches when
@@ -98,7 +98,7 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      theme's colours so it blends into the menu bar and toolbar (Windows 10 gets a light or dark title
      bar). The choice is remembered.
    - **Settings** (*File → Settings…*, `Ctrl+,` or the toolbar button) brings the options together:
-     - *General*: reopen the last release notes on start-up, how many recent items to keep (5–50), clear
+     - *General*: reopen the last page or database on start-up, how many recent items to keep (5–50), clear
        the recent list or saved filters, and open the app data folder (settings and error log).
      - *Account* (also *File → Account & login options…*): who you are signed in as, the method, and
        whether the sign-in is saved. Use *Sign in…* / *Switch account…* and *Sign out* from here. Login
@@ -113,11 +113,11 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
 4. **Export** (`Ctrl+E`):
    - Markdown or a standalone HTML page (light and dark theme, table of contents)
    - ticked rows, or every row currently shown
-   - one combined document, or one file per release note plus an index
+   - one combined document, or one file per note plus an index
 
 ### What counts as a "feed"
 
-| You load…                               | Release notes are…                    |
+| You load…                               | The notes are…                        |
 |-----------------------------------------|---------------------------------------|
 | a database (full page or inline)        | the database rows, with their properties |
 | a page that contains an inline database | the rows of the first inline database |
@@ -129,7 +129,7 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
 | Sign-in method     | Back end                      | Notes |
 |--------------------|-------------------------------|-------|
 | Sign in with Notion / Session token | `notion/internal.py`: Notion's web API (`/api/v3`) using the `token_v2` session cookie | Works for guests. The API is undocumented, so parsers are defensive. |
-| Integration token  | `notion/official.py`: the official API (`api.notion.com/v1`) | Needs Altodata to create an integration and share the page with it. |
+| Integration token  | `notion/official.py`: the official API (`api.notion.com/v1`) | Needs a workspace owner to create an integration and share the pages with it. |
 
 Both back ends produce the same model (`models.py`), which the exporters (`export/`) render.
 Each GUI is a thin layer over this shared code: `ui/` for PyQt6, `tk_ui/` for Tkinter, plus the
@@ -154,7 +154,7 @@ toolkit-neutral table logic in `feed_view.py`.
 .venv\Scripts\python -m pytest
 ```
 
-Unexpected errors are written to `%APPDATA%\NotionDWFeedReader\error.log` (tracebacks only, never
+Unexpected errors are written to `error.log` in the app data folder (tracebacks only, never
 credentials) and shown in a message box. That matters for the `.exe`, which has no console.
 
 ### Building the executables
