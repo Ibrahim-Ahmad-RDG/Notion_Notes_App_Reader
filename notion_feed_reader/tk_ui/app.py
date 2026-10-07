@@ -29,6 +29,7 @@ from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_i
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import theming
+from notion_feed_reader.tk_ui.guide_window import GuideWindow
 from notion_feed_reader.tk_ui.hover import HoverController
 from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
 from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
@@ -154,6 +155,8 @@ class App:
                 theme_menu.add_separator()
         view_menu.add_cascade(label="Theme", menu=theme_menu)
         help_menu = tk.Menu(menubar, tearoff=False)
+        help_menu.add_command(label="Getting started guide", accelerator="F1", command=self.open_guide)
+        help_menu.add_separator()
         help_menu.add_command(label="About", command=self._about)
 
         bar = ttk.Frame(self.root, style="Menubar.TFrame")
@@ -170,6 +173,7 @@ class App:
         self.root.bind_all("<Control-q>", lambda _e: self.close())
         self.root.bind_all("<Control-r>", lambda _e: self.reload_feed())
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
+        self.root.bind_all("<F1>", lambda _e: self.open_guide())
 
     def _post_menu(self, button: ttk.Menubutton, menu: tk.Menu) -> str:
         """Open a menu bar menu from the keyboard (Alt+F, Alt+V, Alt+H)."""
@@ -345,15 +349,27 @@ class App:
 
     # --------------------------------------------------------------- session
     def start(self) -> None:
+        if not self.settings.get("guide_shown"):
+            # First run: the guide is the welcome screen, then sign in.
+            self.settings.set("guide_shown", True)
+            self.open_guide(first_run=True)
         creds = auth.load() if self.prefs.auto_sign_in else None
         if creds:
             self._connect(creds)
         else:
             self.sign_in()
 
+    def open_guide(self, first_run: bool = False, master: Optional[tk.Misc] = None) -> GuideWindow:
+        """Help > Getting started guide (F1). On first run it is modal, before sign-in."""
+        window = GuideWindow(master or self.root, first_run=first_run, font_size=self.prefs.preview_font_size)
+        if first_run:
+            window.show()
+        return window
+
     def sign_in(self) -> None:
         """Open the sign-in window (also used to switch account)."""
-        dialog = LoginDialog(self.root, self.runner, self.prefs.login_method, self.prefs.remember_sign_in)
+        dialog = LoginDialog(self.root, self.runner, self.prefs.login_method, self.prefs.remember_sign_in,
+                             open_guide=lambda master: self.open_guide(master=master))
         creds = dialog.show()
         if not creds:
             return
@@ -491,8 +507,8 @@ class App:
                 self.ws_tree.item(first, open=True)
                 self._load_tree_children(first)
             if not members:
-                self.ws_tree.insert("", "end", text="No workspaces of your own." + (
-                    " Pages shared with you are under Guest workspaces." if guests else " Paste a page link above."))
+                self.ws_tree.insert("", "end", text="None of your own — see Guest workspaces." if guests
+                                    else "No workspaces — paste a page link above.")
 
         def fail(exc: Exception) -> None:
             for tree in (self.guest_tree, self.ws_tree):

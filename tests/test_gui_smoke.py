@@ -205,7 +205,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch):
         class DialogCode:
             Accepted = 1
 
-        def __init__(self, parent, method, remember):
+        def __init__(self, parent, method, remember, **_kwargs):
             opened.update(method=method, remember=remember)
             self.credentials, self.remember_me, self.source_url, self.display_name = None, remember, "", ""
 
@@ -231,6 +231,26 @@ def test_main_window_flow(app, tmp_path, monkeypatch):
     w.load_feed("db")
     _wait(app, lambda: w.feed is not None)
     w.filter_edit.setText("")
+
+    # Getting started guide: contents list, screenshots, jumping to a section.
+    from notion_feed_reader.ui.guide_dialog import GuideDialog
+    guide = GuideDialog(w, first_run=True)
+    assert guide.toc.count() == len(guide.guide.sections) >= 10
+    html = guide.browser.toHtml()
+    assert html.count("<img") == 5 and "file:///" in html
+    assert guide.select_section("Sign in") == 2
+    assert guide.findChildren(mw.QPushButton)[0].text() == "Continue to sign in"
+    guide.deleteLater()
+
+    # First run: the guide opens before sign-in, once.
+    seen = []
+    monkeypatch.setattr(w, "open_guide", lambda first_run=False, **k: seen.append(("guide", first_run)))
+    monkeypatch.setattr(w, "sign_in", lambda: seen.append(("sign_in",)))
+    QSettings().remove("guide_shown")
+    w.prefs.auto_sign_in = False
+    w.start()
+    w.start()
+    assert seen == [("guide", True), ("sign_in",), ("sign_in",)]
 
     out = write_single(tmp_path / "notes.md", "markdown", w.feed.title, w.proxy.visible_entries())
     assert "## Release 1.1.0" in out.read_text(encoding="utf-8")

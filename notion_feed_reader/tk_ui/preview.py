@@ -9,6 +9,7 @@ from __future__ import annotations
 import tkinter as tk
 import webbrowser
 from dataclasses import replace
+from pathlib import Path
 from tkinter import font as tkfont
 from typing import Optional
 
@@ -42,6 +43,7 @@ class PreviewRenderer:
         self._indent_tags: set[str] = set()
         self._links: dict[str, str] = {}
         self._bullet_offset = 0
+        self._images: list[tk.PhotoImage] = []  # images shown in the text must stay referenced
 
         t = text
         t.configure(wrap="word", padx=14, pady=10, spacing1=2, spacing3=2, cursor="arrow")
@@ -129,6 +131,7 @@ class PreviewRenderer:
         for name in self._links:
             self.text.tag_delete(name)
         self._links.clear()
+        self._images = []
         if message:
             self._insert(message, "muted", self._font_tag(self.size, italic=True))
         self.text.configure(state="disabled")
@@ -240,6 +243,9 @@ class PreviewRenderer:
         if b.type == "table":
             self._table(b, level)
             return
+        if b.type == "image" and b.url and "://" not in b.url and Path(b.url).is_file():
+            self._local_image(b, level)
+            return
         if b.type in ("image", "file", "bookmark", "embed", "child_page", "child_database"):
             icon = {"image": "🖼", "file": "📎", "bookmark": "🔗", "embed": "🔗",
                     "child_page": "📄", "child_database": "🗃"}[b.type]
@@ -254,6 +260,42 @@ class PreviewRenderer:
         if b.rich_text:
             self._runs(b.rich_text, extra=(indent,))
             self._insert("\n", indent)
+
+    def _local_image(self, b: Block, level: int, max_width: int = 760) -> None:
+        """Show an image file (e.g. a screenshot in the guide) in the text, scaled down to fit."""
+        try:
+            image = tk.PhotoImage(master=self.text, file=b.url)
+        except tk.TclError:
+            self._insert(f"🖼  {plain_text(b.caption) or b.url}\n", self._indent_tag(level))
+            return
+        factor = -(-image.width() // max_width)  # ceil division
+        if factor > 1:
+            image = image.subsample(factor, factor)
+        self._images.append(image)  # Tk only shows images that are still referenced
+        self.text.image_create("end", image=image, padx=self._indent_left(level), pady=6)
+        self._insert("\n")
+        if b.caption:
+            self._insert(plain_text(b.caption) + "\n", "muted", self._font_tag(self.size - 1, italic=True),
+                         self._indent_tag(level))
+
+    def _indent_left(self, level: int) -> int:
+        return level * INDENT
+
+    def render_sections(self, title: str, sections) -> list[str]:
+        """Render a document made of sections (e.g. the guide); returns a text mark per section."""
+        self.clear()
+        self.text.configure(state="normal")
+        self._insert(title + "\n", self._font_tag(self._heading_size(0), bold=True), "heading")
+        marks = []
+        for n, section in enumerate(sections):
+            mark = f"section{n}"
+            self.text.mark_set(mark, "end-1c")
+            self.text.mark_gravity(mark, "left")
+            marks.append(mark)
+            self._blocks(section.blocks, 0)
+            self._insert("\n")
+        self.text.configure(state="disabled")
+        return marks
 
     def _table(self, b: Block, level: int) -> None:
         rows = [[plain_text(c).replace("\n", " ") for c in r] for r in b.rows]

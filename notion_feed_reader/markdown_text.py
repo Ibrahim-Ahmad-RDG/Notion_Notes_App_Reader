@@ -22,6 +22,7 @@ _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 _HR = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
 _LIST = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(?:\[([ xX])\]\s+)?(.*)$")
 _QUOTE = re.compile(r"^\s{0,3}>\s?(.*)$")
+_IMAGE = re.compile(r"^\s{0,3}!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?\s*\)\s*$")
 _TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
 _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
@@ -37,7 +38,7 @@ MARKDOWN_LANGUAGES = {"markdown", "md"}
 
 # ------------------------------------------------------------------ detection
 def _is_block_line(line: str) -> bool:
-    if _FENCE.match(line) or _HEADING.match(line) or _HR.match(line) or _QUOTE.match(line):
+    if _FENCE.match(line) or _HEADING.match(line) or _HR.match(line) or _QUOTE.match(line) or _IMAGE.match(line):
         return True
     if _TABLE_ROW.match(line):
         return True
@@ -217,6 +218,13 @@ def parse_markdown(text: str) -> list[Block]:
         if _HR.match(line):
             flush()
             blocks.append(Block(type="divider"))
+            i += 1
+            continue
+
+        m = _IMAGE.match(line)
+        if m:
+            flush()
+            blocks.append(Block(type="image", url=m.group(2), caption=parse_inline(m.group(1))))
             i += 1
             continue
 
