@@ -50,7 +50,7 @@ class MainWindow(QMainWindow):
         self.creds: Optional[auth.Credentials] = None
         self.account_name = ""
         self.feed: Optional[Feed] = None
-        self.loading_bodies: set[str] = set()
+        self.loading_bodies: set = set()  # in-flight loads: id(entry) for entries, page id for tree previews
         self.page_previews: dict[str, list] = {}   # page id -> blocks, for workspace-tree hover
         self.hover_nodes: dict[str, TreeNode] = {}
         self.workspace_nodes: dict[str, TreeNode] = {}  # workspace id -> node (name, guest flag)
@@ -68,6 +68,7 @@ class MainWindow(QMainWindow):
         self.hover.set_delay(self.prefs.hover_delay_ms)
         self.hover.watch(self.table)
         self.hover.watch(self.tree)
+        self.hover.watch(self.guest_tree)
         self.user_label = QLabel("Not signed in")
         self.statusBar().addPermanentWidget(self.user_label)
         self._set_signed_in(False)
@@ -160,15 +161,18 @@ class MainWindow(QMainWindow):
         self._recent_timer = QTimer(self, interval=60_000, timeout=self._rebuild_recent)
         self._recent_timer.start()
 
+        # Guest workspaces (other organisations' workspaces, e.g. Altodata) and your own workspaces.
+        self.guest_tree = QTreeWidget()
         self.tree = QTreeWidget()
-        self.tree.setHeaderHidden(True)
-        self.tree.itemExpanded.connect(self._on_tree_expanded)
-        self.tree.itemDoubleClicked.connect(self._on_tree_activated)
-        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.tree.customContextMenuRequested.connect(self._tree_menu)
+        for tree in (self.guest_tree, self.tree):
+            tree.setHeaderHidden(True)
+            tree.itemExpanded.connect(self._on_tree_expanded)
+            tree.itemDoubleClicked.connect(self._on_tree_activated)
+            tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            tree.customContextMenuRequested.connect(lambda pos, t=tree: self._tree_menu(pos, t))
 
-        hint = QLabel("<small>Expand a workspace and double-click the release notes page or database. "
-                      "Guest workspaces only show the pages shared with you.</small>")
+        hint = QLabel("<small>Double-click a release notes page or database to load it. Guest workspaces "
+                      "show only the pages and databases shared with you.</small>")
         hint.setWordWrap(True)
 
         def section(title: str, widget: QWidget) -> QWidget:
@@ -181,8 +185,9 @@ class MainWindow(QMainWindow):
 
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(section("Recent", self.recent_tree))
+        split.addWidget(section("Guest workspaces", self.guest_tree))
         split.addWidget(section("Workspaces", self.tree))
-        split.setSizes([220, 420])
+        split.setSizes([200, 240, 200])
 
         layout = QVBoxLayout(w)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -358,6 +363,7 @@ class MainWindow(QMainWindow):
         self.hover.hide()
         self.page_previews.clear()
         self.tree.clear()
+        self.guest_tree.clear()
         self.workspace_nodes = {}
         self.feed_title.setText("<h2>No feed loaded</h2>")
         self.preview.clear()
@@ -391,27 +397,48 @@ class MainWindow(QMainWindow):
             return
         self.hover.hide()
         self.page_previews.clear()
-        self.tree.clear()
-        loading = QTreeWidgetItem(["Loading workspaces…"])
-        self.tree.addTopLevelItem(loading)
+        for tree in (self.guest_tree, self.tree):
+            tree.clear()
+            tree.addTopLevelItem(self._note_item("Loading…"))
 
         def ok(nodes: list[TreeNode]) -> None:
-            self.tree.clear()
             self.workspace_nodes = {n.id: n for n in nodes if n.kind == "workspace"}
             self._update_recent_workspaces()
-            for node in nodes:
+            guests = [n for n in nodes if n.is_guest]
+            members = [n for n in nodes if not n.is_guest]
+
+            # Guest workspaces: opened straight away to show what was shared with you.
+            self.guest_tree.clear()
+            for node in guests:
+                item = self._tree_item(node)
+                self.guest_tree.addTopLevelItem(item)
+                item.setExpanded(True)
+            if not guests:
+                self.guest_tree.addTopLevelItem(self._note_item("You are not a guest in any workspace."))
+
+            self.tree.clear()
+            for node in members:
                 self.tree.addTopLevelItem(self._tree_item(node))
-            if len(nodes) == 1:
+            if len(members) == 1:
                 self.tree.topLevelItem(0).setExpanded(True)
-            if not nodes:
-                self.tree.addTopLevelItem(QTreeWidgetItem(["No workspaces found — paste a page link above."]))
+            if not members:
+                self.tree.addTopLevelItem(self._note_item(
+                    "No workspaces of your own." + (" Pages shared with you are under Guest workspaces."
+                                                    if guests else " Paste a page link above.")))
 
         def fail(exc: Exception) -> None:
-            self.tree.clear()
-            self.tree.addTopLevelItem(QTreeWidgetItem(["Could not list workspaces — paste a page link above."]))
+            for tree in (self.guest_tree, self.tree):
+                tree.clear()
+                tree.addTopLevelItem(self._note_item("Could not list workspaces — paste a page link above."))
             self._on_error("Could not list workspaces")(exc)
 
         self.runner.run(self.source.list_workspaces, on_done=ok, on_failed=fail)
+
+    @staticmethod
+    def _note_item(text: str) -> QTreeWidgetItem:
+        item = QTreeWidgetItem([text])
+        item.setDisabled(True)
+        return item
 
     def _tree_item(self, node: TreeNode) -> QTreeWidgetItem:
         icon = node.icon or {"workspace": "🏢", "teamspace": "👥", "page": "📄", "database": "🗃️"}.get(node.kind, "")
@@ -454,8 +481,9 @@ class MainWindow(QMainWindow):
         if isinstance(node, TreeNode) and node.kind in ("page", "database"):
             self.load_feed(node.id)
 
-    def _tree_menu(self, pos) -> None:
-        item = self.tree.itemAt(pos)
+    def _tree_menu(self, pos, tree: Optional[QTreeWidget] = None) -> None:
+        tree = tree or self.tree
+        item = tree.itemAt(pos)
         node = item.data(0, NODE_ROLE) if item else None
         if not isinstance(node, TreeNode) or node.kind not in ("page", "database"):
             return
@@ -463,7 +491,7 @@ class MainWindow(QMainWindow):
         menu.addAction("Load release notes from here", lambda: self.load_feed(node.id))
         menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(page_url(node.id))))
         menu.addAction("Copy link", lambda: QGuiApplication.clipboard().setText(page_url(node.id)))
-        menu.exec(self.tree.viewport().mapToGlobal(pos))
+        menu.exec(tree.viewport().mapToGlobal(pos))
 
     # ------------------------------------------------------------------ feeds
     def load_from_url(self) -> None:
@@ -551,19 +579,19 @@ class MainWindow(QMainWindow):
 
     def _ensure_body(self, entry: Entry) -> None:
         """Load the page content in the background, then refresh the preview and hover popup."""
-        if entry.body_loaded or entry.id in self.loading_bodies or not self.source:
+        if entry.body_loaded or id(entry) in self.loading_bodies or not self.source:
             return
-        self.loading_bodies.add(entry.id)
+        self.loading_bodies.add(id(entry))
 
         def ok(blocks, e=entry) -> None:
             e.blocks = blocks
-            self.loading_bodies.discard(e.id)
+            self.loading_bodies.discard(id(e))
             if self._current_entry() is e:
                 self._show_entry(e)
             self.hover.refresh(("entry", e.id))
 
         def fail(exc: Exception, e=entry) -> None:
-            self.loading_bodies.discard(e.id)
+            self.loading_bodies.discard(id(e))
             if isinstance(exc, AuthError):
                 self._on_error("Could not load page")(exc)
             elif self._current_entry() is e:
@@ -583,7 +611,7 @@ class MainWindow(QMainWindow):
         if view is self.table:
             entry = self.proxy.data(index.siblingAtColumn(0), ENTRY_ROLE)
             return ("entry", entry.id) if entry else None
-        item = self.tree.itemFromIndex(index)
+        item = view.itemFromIndex(index)  # Workspaces or Guest workspaces tree
         node = item.data(0, NODE_ROLE) if item else None
         if isinstance(node, TreeNode):
             self.hover_nodes[node.id] = node

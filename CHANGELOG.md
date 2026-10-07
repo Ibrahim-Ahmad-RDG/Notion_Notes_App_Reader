@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.8.0] - 2026-10-07
+
+### Added
+- **Guest workspaces section** in the left panel of both editions, between Recent and Workspaces. It
+  lists the workspaces you are a guest in (such as Altodata), opened automatically to show the pages and
+  databases shared with you. Double-click to load, hover to preview, right-click for Notion links. The
+  Workspaces section now lists only workspaces you are a member of, and says so when there are none.
+
+### Fixed
+- Guest workspaces were not found at all. Notion does not give guests the workspace record, only a
+  membership link, so they are now found through those links and named from Notion's public workspace
+  information.
+- Pages shared with a guest were dropped because Notion now returns them as plain IDs.
+- Recent items from guest workspaces now get the workspace name and the "(guest)" label.
+- Reloading a feed while a page was still downloading could leave that page's preview empty.
+
 ## [1.7.0] - 2026-10-06
 
 ### Added

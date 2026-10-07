@@ -55,7 +55,7 @@ class App:
         self.shown: list[Entry] = []
         self.sort_column = 0
         self.sort_desc = True
-        self.loading_bodies: set[str] = set()
+        self.loading_bodies: set = set()  # in-flight loads: id(entry) for entries, page id for tree previews
         self.tree_nodes: dict[str, TreeNode] = {}
         self.page_previews: dict[str, list] = {}  # page id -> blocks, for workspace-tree hover
         self._iid = itertools.count()
@@ -85,6 +85,7 @@ class App:
         self.hover.popup.renderer.set_base_size(self.prefs.preview_font_size)
         self.hover.watch(self.table, self._table_hover_key)
         self.hover.watch(self.ws_tree, self._tree_hover_key)
+        self.hover.watch(self.guest_tree, self._tree_hover_key)
 
         # Dialogs get a title bar matching the theme when they appear.
         root.bind_class("Toplevel", "<Map>", lambda e: theming.set_title_bar(e.widget), add="+")
@@ -234,28 +235,34 @@ class App:
         self._rebuild_recent()
         self.root.after(60_000, self._tick_recent)
 
-        tree_section = ttk.Frame(sections)
-        ttk.Label(tree_section, text="Workspaces", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        # Guest workspaces (other organisations' workspaces, e.g. Altodata) and your own workspaces.
+        self.node_tree: dict[str, ttk.Treeview] = {}  # tree item -> the tree it lives in
         sections.add(recent_frame, weight=1)
-        sections.add(tree_section, weight=2)
-
-        tree_frame = ttk.Frame(tree_section)
-        tree_frame.pack(fill="both", expand=True, pady=(2, 0))
-        self.ws_tree = ttk.Treeview(tree_frame, show="tree", selectmode="browse")
-        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.ws_tree.yview)
-        self.ws_tree.configure(yscrollcommand=sb.set)
-        self.ws_tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-        self.ws_tree.bind("<<TreeviewOpen>>", self._on_tree_open)
-        self.ws_tree.bind("<Double-1>", self._on_tree_activate)
-        self.ws_tree.bind("<Return>", self._on_tree_activate)
-        self.ws_tree.bind("<Button-3>", self._tree_menu)
+        self.guest_tree = self._workspace_section(sections, "Guest workspaces", weight=2)
+        self.ws_tree = self._workspace_section(sections, "Workspaces", weight=1)
 
         ttk.Label(f, wraplength=330, style="Muted.TLabel", justify="left", text=(
-            "Expand a workspace and double-click the release notes page or database. "
-            "Guest workspaces only show the pages shared with you."
+            "Double-click a release notes page or database to load it. Guest workspaces show only the "
+            "pages and databases shared with you."
         )).pack(anchor="w", pady=(6, 0))
         return f
+
+    def _workspace_section(self, sections: ttk.PanedWindow, title: str, weight: int) -> ttk.Treeview:
+        section = ttk.Frame(sections)
+        ttk.Label(section, text=title, font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        frame = ttk.Frame(section)
+        frame.pack(fill="both", expand=True, pady=(2, 6))
+        tree = ttk.Treeview(frame, show="tree", selectmode="browse", height=5)
+        sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        tree.bind("<<TreeviewOpen>>", self._on_tree_open)
+        tree.bind("<Double-1>", self._on_tree_activate)
+        tree.bind("<Return>", self._on_tree_activate)
+        tree.bind("<Button-3>", self._tree_menu)
+        sections.add(section, weight=weight)
+        return tree
 
     def _build_feed_panel(self, parent) -> ttk.PanedWindow:
         split = ttk.PanedWindow(parent, orient="vertical")
@@ -415,6 +422,7 @@ class App:
         self.hover.hide()
         self.page_previews.clear()
         self.ws_tree.delete(*self.ws_tree.get_children())
+        self.guest_tree.delete(*self.guest_tree.get_children())
         self._set_columns([])
         self.filter_panel.set_feed(None, [])
         if self.filters_visible:
@@ -454,81 +462,102 @@ class App:
             return
         self.hover.hide()
         self.page_previews.clear()
-        self.ws_tree.delete(*self.ws_tree.get_children())
         self.tree_nodes.clear()
-        self.ws_tree.insert("", "end", text="Loading workspaces…")
+        self.node_tree.clear()
+        for tree in (self.guest_tree, self.ws_tree):
+            tree.delete(*tree.get_children())
+            tree.insert("", "end", text="Loading…")
 
         def ok(nodes: list[TreeNode]) -> None:
-            self.ws_tree.delete(*self.ws_tree.get_children())
             self.workspace_nodes = {n.id: n for n in nodes if n.kind == "workspace"}
             self._update_recent_workspaces()
-            for node in nodes:
-                self._tree_insert("", node)
-            if len(nodes) == 1:
+            guests = [n for n in nodes if n.is_guest]
+            members = [n for n in nodes if not n.is_guest]
+
+            # Guest workspaces: opened straight away to show what was shared with you.
+            self.guest_tree.delete(*self.guest_tree.get_children())
+            for node in guests:
+                iid = self._tree_insert(self.guest_tree, "", node)
+                self.guest_tree.item(iid, open=True)
+                self._load_tree_children(iid)
+            if not guests:
+                self.guest_tree.insert("", "end", text="You are not a guest in any workspace.")
+
+            self.ws_tree.delete(*self.ws_tree.get_children())
+            for node in members:
+                self._tree_insert(self.ws_tree, "", node)
+            if len(members) == 1:
                 first = self.ws_tree.get_children()[0]
                 self.ws_tree.item(first, open=True)
                 self._load_tree_children(first)
-            if not nodes:
-                self.ws_tree.insert("", "end", text="No workspaces found — paste a page link above.")
+            if not members:
+                self.ws_tree.insert("", "end", text="No workspaces of your own." + (
+                    " Pages shared with you are under Guest workspaces." if guests else " Paste a page link above."))
 
         def fail(exc: Exception) -> None:
-            self.ws_tree.delete(*self.ws_tree.get_children())
-            self.ws_tree.insert("", "end", text="Could not list workspaces — paste a page link above.")
+            for tree in (self.guest_tree, self.ws_tree):
+                tree.delete(*tree.get_children())
+                tree.insert("", "end", text="Could not list workspaces — paste a page link above.")
             self._on_error("Could not list workspaces")(exc)
 
         self.runner.run(self.source.list_workspaces, on_done=ok, on_failed=fail)
 
-    def _tree_insert(self, parent: str, node: TreeNode) -> str:
+    def _tree_insert(self, tree: ttk.Treeview, parent: str, node: TreeNode) -> str:
         iid = f"n{next(self._iid)}"
         label = f"{node.icon or NODE_ICONS.get(node.kind, '')}  {node.title}".strip()
         if node.is_guest:
             label += "  (guest)"
-        self.ws_tree.insert(parent, "end", iid=iid, text=label)
+        tree.insert(parent, "end", iid=iid, text=label)
         self.tree_nodes[iid] = node
+        self.node_tree[iid] = tree
         if node.has_children:
-            self.ws_tree.insert(iid, "end", iid=f"{iid}:placeholder", text="Loading…")
+            tree.insert(iid, "end", iid=f"{iid}:placeholder", text="Loading…")
         return iid
 
-    def _on_tree_open(self, _event=None) -> None:
-        self._load_tree_children(self.ws_tree.focus())
+    def _on_tree_open(self, event=None) -> None:
+        tree = event.widget if event is not None else self.ws_tree
+        self._load_tree_children(tree.focus())
 
     def _load_tree_children(self, iid: str) -> None:
+        tree = self.node_tree.get(iid)
         placeholder = f"{iid}:placeholder"
-        if not iid or not self.ws_tree.exists(placeholder) or self.ws_tree.item(placeholder, "text") != "Loading…":
+        if not tree or not tree.exists(placeholder) or tree.item(placeholder, "text") != "Loading…":
             return
-        self.ws_tree.item(placeholder, text="Loading…  ")  # mark as in progress
+        tree.item(placeholder, text="Loading…  ")  # mark as in progress
         node = self.tree_nodes[iid]
 
         def ok(children: list[TreeNode]) -> None:
-            if not self.ws_tree.exists(iid):
+            if not tree.exists(iid):
                 return
-            self.ws_tree.delete(*self.ws_tree.get_children(iid))
+            tree.delete(*tree.get_children(iid))
             for child in children:
-                self._tree_insert(iid, child)
+                self._tree_insert(tree, iid, child)
             if not children:
-                self.ws_tree.insert(iid, "end", text="(no sub-pages)")
+                tree.insert(iid, "end", text="(no sub-pages)")
 
         def fail(exc: Exception) -> None:
-            if self.ws_tree.exists(iid):
-                self.ws_tree.delete(*self.ws_tree.get_children(iid))
-                self.ws_tree.insert(iid, "end", text=f"(could not load: {exc})")
+            if tree.exists(iid):
+                tree.delete(*tree.get_children(iid))
+                tree.insert(iid, "end", text=f"(could not load: {exc})")
 
         self.runner.run(self.source.list_children, node, on_done=ok, on_failed=fail)
 
-    def _on_tree_activate(self, _event=None):
-        node = self.tree_nodes.get(self.ws_tree.focus())
+    def _on_tree_activate(self, event=None):
+        tree = event.widget if event is not None else self.ws_tree
+        node = self.tree_nodes.get(tree.focus())
         if node and node.kind in ("page", "database"):
             self.load_feed(node.id)
             return "break"
         return None
 
     def _tree_menu(self, event) -> None:
-        iid = self.ws_tree.identify_row(event.y)
+        tree = event.widget
+        iid = tree.identify_row(event.y)
         node = self.tree_nodes.get(iid)
         if not node or node.kind not in ("page", "database"):
             return
-        self.ws_tree.selection_set(iid)
-        self.ws_tree.focus(iid)
+        tree.selection_set(iid)
+        tree.focus(iid)
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="Load release notes from here", command=lambda: self.load_feed(node.id))
         menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(page_url(node.id)))
@@ -713,19 +742,19 @@ class App:
 
     def _ensure_body(self, entry: Entry) -> None:
         """Load the page content in the background, then refresh the preview and hover popup."""
-        if entry.body_loaded or entry.id in self.loading_bodies or not self.source:
+        if entry.body_loaded or id(entry) in self.loading_bodies or not self.source:
             return
-        self.loading_bodies.add(entry.id)
+        self.loading_bodies.add(id(entry))
 
         def ok(blocks, e=entry) -> None:
             e.blocks = blocks
-            self.loading_bodies.discard(e.id)
+            self.loading_bodies.discard(id(e))
             if self._current_entry() is e:
                 self._show_entry(e)
             self.hover.refresh(("entry", e.id))
 
         def fail(exc: Exception, e=entry) -> None:
-            self.loading_bodies.discard(e.id)
+            self.loading_bodies.discard(id(e))
             if isinstance(exc, AuthError):
                 self._on_error("Could not load page")(exc)
             elif self._current_entry() is e:
@@ -745,7 +774,7 @@ class App:
         return ("entry", iid) if iid and self._entry(iid) else None
 
     def _tree_hover_key(self, event):
-        iid = self.ws_tree.identify_row(event.y)
+        iid = event.widget.identify_row(event.y)  # Workspaces or Guest workspaces tree
         return ("node", iid) if iid in self.tree_nodes else None
 
     def _hover_content(self, key):
