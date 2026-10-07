@@ -1,5 +1,5 @@
 @echo off
-rem Launch the Notion DW Release Notes Reader, creating the virtualenv on first run.
+rem Launch Notion Notes Reader, creating the virtualenv on first run.
 setlocal
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (

@@ -1,7 +1,7 @@
 """Record unexpected errors.
 
 A windowed .exe has no console, so an uncaught exception would otherwise
-vanish. Errors are appended to %APPDATA%/NotionDWFeedReader/error.log (never
+vanish. Errors are appended to %APPDATA%/<STORAGE_ID>/error.log (never
 containing credentials: only tracebacks) and shown to the user by the GUI.
 """
 from __future__ import annotations
@@ -11,10 +11,12 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+from notion_feed_reader import STORAGE_ID
+
 
 def log_dir() -> Path:
     base = os.environ.get("APPDATA") or os.path.join(Path.home(), ".config")
-    path = Path(base) / "NotionDWFeedReader"
+    path = Path(base) / STORAGE_ID
     path.mkdir(parents=True, exist_ok=True)
     return path
 

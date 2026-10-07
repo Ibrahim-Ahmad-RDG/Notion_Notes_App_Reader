@@ -5,8 +5,8 @@
     python tools/build_exe.py qt         # PyQt6 edition only
 
 Output (in dist/):
-    NotionDWReader.exe                      Tkinter edition, single file
-    NotionDWReader-Qt/NotionDWReader-Qt.exe PyQt6 edition, folder (QtWebEngine is too
+    NotionNotesReader.exe                         Tkinter edition, single file
+    NotionNotesReader-Qt/NotionNotesReader-Qt.exe PyQt6 edition, folder (QtWebEngine is too
                                             large to unpack from one file on every start)
 
 Requires: pip install pyinstaller (plus requirements.txt / requirements-tk.txt).
@@ -72,7 +72,7 @@ def common(name: str, desc: str) -> list[str]:
 
 def build_tk() -> None:
     import PyInstaller.__main__
-    PyInstaller.__main__.run(common("NotionDWReader", f"{APP_NAME} (Tkinter)") + [
+    PyInstaller.__main__.run(common("NotionNotesReader", f"{APP_NAME} (Tkinter)") + [
         "--onefile",
         "--collect-submodules", "webview",
         "--exclude-module", "PyQt6",
@@ -85,7 +85,7 @@ def build_qt() -> None:
     import shutil
 
     import PyInstaller.__main__
-    PyInstaller.__main__.run(common("NotionDWReader-Qt", f"{APP_NAME} (PyQt6)") + [
+    PyInstaller.__main__.run(common("NotionNotesReader-Qt", f"{APP_NAME} (PyQt6)") + [
         "--onedir",
         "--exclude-module", "PyQt5",
         "--exclude-module", "webview",
@@ -93,8 +93,8 @@ def build_qt() -> None:
     ])
     # The folder build is easier to share as one zip.
     dist = ROOT / "dist"
-    archive = shutil.make_archive(str(dist / f"NotionDWReader-Qt-{__version__}"), "zip",
-                                  root_dir=dist, base_dir="NotionDWReader-Qt")
+    archive = shutil.make_archive(str(dist / f"NotionNotesReader-Qt-{__version__}"), "zip",
+                                  root_dir=dist, base_dir="NotionNotesReader-Qt")
     print(f"Zipped PyQt6 edition: {archive}")
 
 

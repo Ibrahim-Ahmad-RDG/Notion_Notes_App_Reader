@@ -1,4 +1,4 @@
-"""Tkinter edition of the Notion DW Release Notes Reader.
+"""Tkinter edition of Notion Notes Reader.
 
 Same features as the PyQt6 edition, using only the standard library GUI.
 Notion access, export and credential storage are shared with that edition.

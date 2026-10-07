@@ -1,4 +1,4 @@
-# Notion DW Release Notes Reader
+# Notion Notes Reader
 
 A desktop tool for reading the **Digital Warrants** release notes that Altodata keeps in Notion,
 and exporting them to **Markdown** or **HTML**.
@@ -20,8 +20,8 @@ credential code:
 
 | File | Edition | Size |
 |------|---------|------|
-| `NotionDWReader.exe` | Tkinter, single file | ~17 MB |
-| `NotionDWReader-Qt-<version>.zip` → `NotionDWReader-Qt\NotionDWReader-Qt.exe` | PyQt6, unzip and run | ~500 MB unpacked (includes Chromium) |
+| `NotionNotesReader.exe` | Tkinter, single file | ~17 MB |
+| `NotionNotesReader-Qt-<version>.zip` → `NotionNotesReader-Qt\NotionNotesReader-Qt.exe` | PyQt6, unzip and run | ~500 MB unpacked (includes Chromium) |
 
 Build them with `python tools\build_exe.py` (see [Building the executables](#building-the-executables)).
 Windows SmartScreen may warn the first time, because the files are not code-signed. Choose

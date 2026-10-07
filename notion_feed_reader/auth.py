@@ -9,9 +9,10 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Optional
 
+from notion_feed_reader import STORAGE_ID
 from notion_feed_reader.notion import AuthError
 
-KEYRING_SERVICE = "NotionDWFeedReader"
+KEYRING_SERVICE = STORAGE_ID
 KEYRING_KEY = "credentials"
 
 MODE_SESSION = "session"          # token_v2 cookie from a normal Notion login
