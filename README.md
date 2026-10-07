@@ -65,8 +65,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
 2. **Find the release notes**, using any of these:
    - In the sign-in browser, open the release notes page and click
      **Use this page as the release-notes source**.
-   - In the **Workspaces** panel, expand the Altodata workspace (marked *guest*) and double-click
-     the release notes page or database.
+   - In the **Guest workspaces** section of the left panel, Altodata (and any other workspace you are
+     a guest in) is already open, showing the pages and databases shared with you. Double-click the release
+     notes database. Your own workspaces are in the **Workspaces** section below it.
    - Paste the page link into the box at the top of the Workspaces panel and press **Load**.
 
    The app reopens the last source on start-up. Everything you open also goes into the **Recent** list

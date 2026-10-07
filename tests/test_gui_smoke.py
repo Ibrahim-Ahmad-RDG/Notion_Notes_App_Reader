@@ -50,8 +50,16 @@ def test_main_window_flow(app, tmp_path, monkeypatch):
     w = MainWindow()
     creds = auth.Credentials(auth.MODE_SESSION, "x")
     w._activate(creds, "Test User", source=FakeSource(), load_last=False)
-    _wait(app, lambda: w.tree.topLevelItemCount() == 1 and "Altodata" in w.tree.topLevelItem(0).text(0))
-    assert "(guest)" in w.tree.topLevelItem(0).text(0)
+    # Guest workspaces get their own section, opened to show what was shared; own workspaces stay below.
+    _wait(app, lambda: w.guest_tree.topLevelItemCount() == 1 and "Altodata" in w.guest_tree.topLevelItem(0).text(0))
+    guest = w.guest_tree.topLevelItem(0)
+    assert "(guest)" in guest.text(0) and guest.isExpanded()
+    _wait(app, lambda: guest.childCount() == 2 and guest.child(0).text(0).endswith("DW Release Notes"))
+    assert guest.child(1).text(0).endswith("DW Overview")
+    assert [w.tree.topLevelItem(i).text(0) for i in range(w.tree.topLevelItemCount())] == ["🏢 My workspace"]
+    w._on_tree_activated(guest.child(0))  # double-click a shared database loads it
+    _wait(app, lambda: w.feed is not None)
+    w.feed = None  # so the wait below sees the reload finish
 
     w.load_feed("db")
     _wait(app, lambda: w.feed is not None)
@@ -83,10 +91,10 @@ def test_main_window_flow(app, tmp_path, monkeypatch):
     html = w._hover_html(key)  # starts loading the body
     _wait(app, lambda: w.proxy.visible_entries()[2].body_loaded)
     assert "Change in Release" in w._hover_html(key)
-    ws_item = w.tree.topLevelItem(0)
-    assert "Guest workspace" in w._hover_html(w._hover_key(w.tree, w.tree.indexFromItem(ws_item)))
+    ws_item = w.guest_tree.topLevelItem(0)
+    assert "Guest workspace" in w._hover_html(w._hover_key(w.guest_tree, w.guest_tree.indexFromItem(ws_item)))
     _wait(app, lambda: ws_item.childCount() and ws_item.child(0).text(0).endswith("DW Release Notes"))
-    db_key = w._hover_key(w.tree, w.tree.indexFromItem(ws_item.child(0)))
+    db_key = w._hover_key(w.guest_tree, w.guest_tree.indexFromItem(ws_item.child(0)))
     assert "Double-click" in w._hover_html(db_key)
     w.hover.popup.show_at(key, html, w.mapToGlobal(w.rect().center()))
     assert w.hover.popup.isVisible()
