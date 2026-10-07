@@ -1,0 +1,184 @@
+"""Take the screenshots used in the Getting started guide.
+
+    python tools/make_guide_images.py
+
+Runs the Tkinter edition with invented sample data (no Notion account, nothing
+read from Windows Credential Manager) in the Light theme, and writes
+notion_feed_reader/assets/guide/images/*.png. The windows are briefly shown on
+screen while they are captured: don't move the mouse over them.
+"""
+from __future__ import annotations
+
+import ctypes
+import ctypes.wintypes as wt
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import tkinter as tk  # noqa: E402
+
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QGuiApplication  # noqa: E402
+
+from notion_feed_reader import auth  # noqa: E402
+from notion_feed_reader.export import ExportOptions  # noqa: E402
+from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode  # noqa: E402
+
+OUT = ROOT / "notion_feed_reader" / "assets" / "guide" / "images"
+MAX_WIDTH = 760
+
+
+class SampleSource:
+    """Invented release notes, shaped like the real ones."""
+
+    NOTES = [
+        ("DW 2.4.0", "2.4.0", "2026-09-30", "Released", "## Fixes\n- **Warrant sync** retries on timeout\n- Login page accessibility"),
+        ("DW 2.3.1", "2.3.1", "2026-09-02", "Released", "**Hotfix** for the `audit` export"),
+        ("DW 2.3.0", "2.3.0", "2026-08-12", "Released", "New search filters for officers"),
+        ("DW 2.5.0", "2.5.0", "2026-10-21", "In testing", "Bulk warrant upload (beta)"),
+    ]
+    TYPES = {"Version": "text", "Release date": "date", "Status": "status", "Description": "text"}
+
+    def whoami(self):
+        return "Alex Example <alex@example.com>"
+
+    def list_workspaces(self):
+        return [TreeNode(id="s1", title="Altodata", kind="workspace", is_guest=True)]
+
+    def list_children(self, node):
+        return [TreeNode(id="db", title="DW Release Notes", kind="database", has_children=False),
+                TreeNode(id="issues", title="DW Known Issues", kind="database", has_children=False),
+                TreeNode(id="overview", title="DW Overview", kind="page", has_children=False)]
+
+    def load_feed(self, target_id):
+        entries = []
+        for n, (title, version, date, status, desc) in enumerate(self.NOTES):
+            entries.append(Entry(
+                id=f"e{n}", title=title, url=f"https://www.notion.so/{n:032x}",
+                properties={"Version": version, "Release date": date, "Status": status, "Description": desc},
+                property_types=self.TYPES, created_time=datetime(2026, 8, 1 + n, tzinfo=timezone.utc)))
+        return Feed(id="db", title="DW Release Notes", url="https://www.notion.so/" + "d" * 32,
+                    property_names=list(self.TYPES), property_types=self.TYPES, entries=entries,
+                    kind="database", workspace="Altodata", workspace_id="s1")
+
+    def load_body(self, entry):
+        return [Block(type="heading_2", rich_text=[RichText("What's new")]),
+                Block(type="bulleted_list_item", rich_text=[RichText("Faster warrant search")]),
+                Block(type="bulleted_list_item", rich_text=[RichText("Clearer error messages")]),
+                Block(type="callout", icon="💡", rich_text=[RichText("Deploy after 18:00.")])]
+
+
+def frame_bounds(window: tk.Misc) -> tuple[int, int, int, int]:
+    """Window rectangle including the title bar (x, y, width, height), in screen pixels."""
+    hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+    r = wt.RECT()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(ctypes.c_void_p(hwnd), 9, ctypes.byref(r), ctypes.sizeof(r))
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+def settle(root: tk.Misc, seconds: float = 0.8) -> None:
+    end = time.time() + seconds
+    while time.time() < end:
+        root.update()
+        time.sleep(0.02)
+
+
+def capture(qapp, name: str, rect: tuple[int, int, int, int]) -> None:
+    x, y, w, h = rect
+    ratio = qapp.primaryScreen().devicePixelRatio()
+    image = qapp.primaryScreen().grabWindow(0, int(x / ratio), int(y / ratio), int(w / ratio), int(h / ratio)).toImage()
+    if image.width() > MAX_WIDTH:
+        image = image.scaledToWidth(MAX_WIDTH, Qt.TransformationMode.SmoothTransformation)
+    OUT.mkdir(parents=True, exist_ok=True)
+    image.save(str(OUT / f"{name}.png"))
+    print("wrote", name)
+
+
+def union(*rects):
+    x0 = min(r[0] for r in rects)
+    y0 = min(r[1] for r in rects)
+    x1 = max(r[0] + r[2] for r in rects)
+    y1 = max(r[1] + r[3] for r in rects)
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def main() -> int:
+    ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    qapp = QGuiApplication(sys.argv[:1])  # only used for screen capture
+
+    from notion_feed_reader.tk_ui import app as appmod
+    from notion_feed_reader.tk_ui.dialogs import ExportDialog
+    from notion_feed_reader.tk_ui.login import LoginDialog
+    from notion_feed_reader.tk_ui.settings import Settings
+
+    sample_creds = auth.Credentials(auth.MODE_SESSION, "sample", host="https://app.notion.com")
+    auth.load = lambda: sample_creds  # never read the real Credential Manager
+    auth.save = lambda c: True
+    auth.clear = lambda: None
+
+    settings_file = Path(tempfile.mkdtemp()) / "settings.json"
+    root = tk.Tk()
+    appmod._apply_icon(root)
+    app = appmod.App(root, Settings(settings_file))
+    app.set_theme("light")
+    root.geometry("1180x720+40+40")
+    root.attributes("-topmost", True)
+    app._activate(sample_creds, "Alex Example <alex@example.com>", source=SampleSource(), load_last=False)
+    settle(root, 1.5)
+    app.load_feed("db")
+    settle(root, 1.5)
+
+    # 1) Main window: guest workspaces, table and preview.
+    capture(qapp, "overview", frame_bounds(root))
+
+    # 2) Filters panel and a hover preview.
+    app._toggle_filters()
+    row = app.filter_panel.rows[0]
+    row.field_var.set("Status")
+    row._configure(keep_op=False, clear=True)
+    row.value_var.set("Released")
+    settle(root)
+    first = app.table.get_children()[1]
+    x, y, _, _ = app.table.bbox(first, "c0")
+    app.hover._pending_pos = (app.table.winfo_rootx() + x + 40, app.table.winfo_rooty() + y + 10)
+    app.hover._pending = ("entry", first)
+    app.hover._show_pending()
+    app.hover.popup.win.attributes("-topmost", True)
+    settle(root, 1.2)
+    capture(qapp, "filters", frame_bounds(root))
+    app.hover.hide()
+    app.filter_panel.clear()
+    app._toggle_filters()
+
+    # 3) Sign-in window.
+    login = LoginDialog(root, app.runner, open_guide=lambda master: None)
+    login.attributes("-topmost", True)
+    settle(root)
+    capture(qapp, "sign_in", frame_bounds(login))
+    login.destroy()
+
+    # 4) Export window.
+    export = ExportDialog(root, 2, 4, ExportOptions())
+    export.attributes("-topmost", True)
+    settle(root)
+    capture(qapp, "export", frame_bounds(export))
+    export.destroy()
+
+    # 5) Settings, Account tab.
+    dialog = app.open_settings("Account")
+    dialog.attributes("-topmost", True)
+    settle(root)
+    capture(qapp, "settings", frame_bounds(dialog))
+    dialog.destroy()
+
+    root.destroy()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

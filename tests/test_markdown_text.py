@@ -147,6 +147,12 @@ def test_description_in_exports_has_no_markdown_syntax_left():
     assert "\\#\\# Fixes" in raw or "## Fixes" in raw
 
 
+def test_image_lines():
+    blocks = parse_markdown("Intro\n\n![The main window](images/overview.png)\n\nAfter")
+    assert [b.type for b in blocks] == ["paragraph", "image", "paragraph"]
+    assert blocks[1].url == "images/overview.png" and plain_text(blocks[1].caption) == "The main window"
+
+
 def test_expanded_blocks_export_as_real_markdown():
     md = blocks_to_md(expand_markdown([para("- **Fixed** sync"), para("- Added `retry`")]))
     assert md == "- **Fixed** sync\n- Added `retry`"

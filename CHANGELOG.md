@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.10.0] - 2026-10-07
+
+### Added
+- **Getting started guide**, built into both editions: **Help → Getting started guide** (F1). It is a
+  step-by-step tutorial with screenshots, covering starting the app, signing in (all three methods,
+  including what to do when Google or Microsoft login is blocked), finding the Altodata release notes,
+  reading, filtering, exporting, settings and themes, signing out, troubleshooting and keyboard
+  shortcuts. A contents list lets you jump to any step.
+- The guide opens automatically the first time the app starts, with a *Continue to sign in* button.
+- A **Step-by-step guide** link in the sign-in window opens the guide at the sign-in step.
+- The guide is also in the repository (`notion_feed_reader/assets/guide/GETTING_STARTED.md`, linked from the
+  README) for sharing. Its screenshots are generated from sample data by `tools/make_guide_images.py`.
+- Markdown image lines (`![caption](file.png)`) are now understood, and local images are shown in the
+  previews.
+
+### Changed
+- The empty Workspaces section now says "None of your own — see Guest workspaces", which fits on one line.
+
 ## [1.9.0] - 2026-10-07
 
 ### Changed

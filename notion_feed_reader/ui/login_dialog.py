@@ -92,7 +92,8 @@ def _host_for(cookie: QNetworkCookie) -> str:
 class LoginDialog(QDialog):
     METHOD_TABS = {"browser": 0, "session_token": 1, "integration": 2}
 
-    def __init__(self, parent=None, default_method: str = "browser", remember_default: bool = True) -> None:
+    def __init__(self, parent=None, default_method: str = "browser", remember_default: bool = True,
+                 open_guide=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Sign in to Notion")
         self.resize(980, 760)
@@ -122,7 +123,16 @@ class LoginDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(self.tabs, 1)
         layout.addWidget(self.remember)
-        layout.addWidget(self.buttons)
+        if open_guide:
+            bottom = QHBoxLayout()
+            guide = QLabel('<a href="#guide">📖 Step-by-step guide</a>')
+            guide.linkActivated.connect(lambda _href: open_guide(self))
+            bottom.addWidget(guide)
+            bottom.addStretch(1)
+            bottom.addWidget(self.buttons)
+            layout.addLayout(bottom)
+        else:
+            layout.addWidget(self.buttons)
 
         store = shared_profile().cookieStore()
         store.cookieAdded.connect(self._on_cookie_added)
