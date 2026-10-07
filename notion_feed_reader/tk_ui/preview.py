@@ -1,4 +1,4 @@
-"""Render a release note into a tk.Text widget.
+"""Render a note into a tk.Text widget.
 
 Tk has no HTML widget, so the backend-neutral Block model is drawn directly
 with text tags: fonts for headings and inline styles, margins for nesting,

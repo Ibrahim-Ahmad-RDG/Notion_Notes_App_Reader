@@ -11,7 +11,7 @@ from notion_feed_reader.export import ExportOptions
 class ExportDialog(QDialog):
     def __init__(self, checked_count: int, visible_count: int, last: ExportOptions, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Export release notes")
+        self.setWindowTitle("Export notes")
 
         fmt_box = QGroupBox("Format")
         self.md = QRadioButton("Markdown (.md)")
@@ -21,7 +21,7 @@ class ExportDialog(QDialog):
         fl.addWidget(self.md)
         fl.addWidget(self.html)
 
-        scope_box = QGroupBox("Which release notes")
+        scope_box = QGroupBox("Which notes")
         self.checked = QRadioButton(f"Ticked entries ({checked_count})")
         self.visible = QRadioButton(f"All entries currently shown ({visible_count})")
         self.checked.setEnabled(checked_count > 0)
@@ -32,7 +32,7 @@ class ExportDialog(QDialog):
 
         layout_box = QGroupBox("Layout")
         self.single = QRadioButton("One combined document with a table of contents")
-        self.many = QRadioButton("One file per release note, plus an index file")
+        self.many = QRadioButton("One file per note, plus an index file")
         (self.many if last.per_entry else self.single).setChecked(True)
         ll = QVBoxLayout(layout_box)
         ll.addWidget(self.single)

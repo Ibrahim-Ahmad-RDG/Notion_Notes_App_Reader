@@ -1,4 +1,4 @@
-"""Field filters for the release-notes table (Tkinter edition)."""
+"""Field filters for the notes table (Tkinter edition)."""
 from __future__ import annotations
 
 import re
@@ -97,7 +97,7 @@ class FilterPanel(ttk.Frame):
         self.add_btn = ttk.Button(buttons, text="+ Add filter", command=self.add_filter)
         self.add_btn.pack(side="left")
         ttk.Button(buttons, text="Clear all", command=self.clear).pack(side="left", padx=4)
-        ttk.Label(buttons, text="Release notes must match every filter.", style="Muted.TLabel").pack(side="left", padx=6)
+        ttk.Label(buttons, text="Notes must match every filter.", style="Muted.TLabel").pack(side="left", padx=6)
 
     def set_feed(self, feed: Optional[Feed], filters: list[FieldFilter]) -> None:
         for row in self.rows:

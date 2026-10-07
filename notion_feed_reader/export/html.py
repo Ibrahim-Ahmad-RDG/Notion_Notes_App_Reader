@@ -262,7 +262,7 @@ def feed_to_html(title: str, entries: list[Entry], include_properties: bool = Tr
         entry_to_html(e, a, 2, include_properties, property_order, interpret_markdown) for e, a in zip(entries, ids)
     )
     header = (f'<header class="doc"><h1>{esc(title)}</h1>\n'
-              f"<p>Exported {generated} from Notion{source} · {len(entries)} release note(s)</p></header>")
+              f"<p>Exported {generated} from Notion{source} · {len(entries)} note(s)</p></header>")
     return page(title, f"{header}\n{toc}\n{articles}")
 
 

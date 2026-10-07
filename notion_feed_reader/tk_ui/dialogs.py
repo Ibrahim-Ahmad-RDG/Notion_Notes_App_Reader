@@ -28,7 +28,7 @@ class _Modal(tk.Toplevel):
 
 class ExportDialog(_Modal):
     def __init__(self, master: tk.Misc, checked_count: int, visible_count: int, last: ExportOptions) -> None:
-        super().__init__(master, "Export release notes")
+        super().__init__(master, "Export notes")
         self.result: Optional[ExportOptions] = None
         self.fmt = tk.StringVar(value=last.fmt)
         self.scope = tk.StringVar(value="checked" if last.checked_only and checked_count else "visible")
@@ -48,10 +48,10 @@ class ExportDialog(_Modal):
 
         group("Format", self.fmt, [("Markdown (.md)", "markdown", True),
                                    ("HTML (.html, standalone page)", "html", True)])
-        group("Which release notes", self.scope, [(f"Ticked entries ({checked_count})", "checked", checked_count > 0),
+        group("Which notes", self.scope, [(f"Ticked entries ({checked_count})", "checked", checked_count > 0),
                                                   (f"All entries currently shown ({visible_count})", "visible", True)])
         group("Layout", self.layout, [("One combined document with a table of contents", "single", True),
-                                      ("One file per release note, plus an index file", "many", True)])
+                                      ("One file per note, plus an index file", "many", True)])
         ttk.Checkbutton(self.body, text="Include database properties (version, dates, status…)",
                         variable=self.props).pack(anchor="w")
         ttk.Checkbutton(self.body, text="Include page content (downloads each page)",

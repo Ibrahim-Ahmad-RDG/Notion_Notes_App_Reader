@@ -1,4 +1,4 @@
-"""Field filters for the release-notes table (PyQt6 edition)."""
+"""Field filters for the notes table (PyQt6 edition)."""
 from __future__ import annotations
 
 from typing import Optional
@@ -132,7 +132,7 @@ class FilterPanel(QWidget):
         self.add_btn.clicked.connect(lambda: self.add_filter())
         clear = QPushButton("Clear all")
         clear.clicked.connect(self.clear)
-        self.hint = QLabel("<small style='color:#777'>Release notes must match every filter.</small>")
+        self.hint = QLabel("<small style='color:#777'>Notes must match every filter.</small>")
         buttons = QHBoxLayout()
         buttons.addWidget(self.add_btn)
         buttons.addWidget(clear)
