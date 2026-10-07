@@ -1,4 +1,4 @@
-"""Hover previews for item views (release-notes table, workspace tree)."""
+"""Hover previews for item views (notes table, workspace tree)."""
 from __future__ import annotations
 
 from typing import Callable, Hashable, Optional

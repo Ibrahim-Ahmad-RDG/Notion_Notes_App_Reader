@@ -18,7 +18,7 @@ FORMATS = {"markdown": ".md", "html": ".html"}
 @dataclass
 class ExportOptions:
     fmt: str = "markdown"          # "markdown" | "html"
-    per_entry: bool = False        # one file per release note + index
+    per_entry: bool = False        # one file per note + index
     checked_only: bool = True      # ticked entries vs. every entry currently shown
     include_properties: bool = True
     include_body: bool = True

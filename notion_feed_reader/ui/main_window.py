@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.url_edit, 1)
         row.addWidget(load_btn)
 
-        # Recent: release notes you opened, grouped by workspace like the tree below.
+        # Recent: pages and databases you opened, grouped by workspace like the tree below.
         self.recent = RecentList.from_json(self._saved_recent(), self.prefs.recent_limit)
         self.recent_tree = QTreeWidget()
         self.recent_tree.setHeaderHidden(True)
@@ -165,7 +165,7 @@ class MainWindow(QMainWindow):
         self._recent_timer = QTimer(self, interval=60_000, timeout=self._rebuild_recent)
         self._recent_timer.start()
 
-        # Guest workspaces (other organisations' workspaces, e.g. Altodata) and your own workspaces.
+        # Guest workspaces (other organisations' workspaces you were invited to) and your own workspaces.
         self.guest_tree = QTreeWidget()
         self.tree = QTreeWidget()
         for tree in (self.guest_tree, self.tree):
@@ -175,7 +175,7 @@ class MainWindow(QMainWindow):
             tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             tree.customContextMenuRequested.connect(lambda pos, t=tree: self._tree_menu(pos, t))
 
-        hint = QLabel("<small>Double-click a release notes page or database to load it. Guest workspaces "
+        hint = QLabel("<small>Double-click a page or database to load it. Guest workspaces "
                       "show only the pages and databases shared with you.</small>")
         hint.setWordWrap(True)
 
@@ -254,7 +254,7 @@ class MainWindow(QMainWindow):
 
         self.preview = QTextBrowser()
         self.preview.setOpenExternalLinks(True)
-        self.preview.setHtml("<p style='color:#888'>Select a release note to preview it.</p>")
+        self.preview.setHtml("<p style='color:#888'>Select a note to preview it.</p>")
 
         top = QWidget()
         tl = QVBoxLayout(top)
@@ -506,7 +506,7 @@ class MainWindow(QMainWindow):
         if not isinstance(node, TreeNode) or node.kind not in ("page", "database"):
             return
         menu = QMenu(self)
-        menu.addAction("Load release notes from here", lambda: self.load_feed(node.id))
+        menu.addAction("Load into the table", lambda: self.load_feed(node.id))
         menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(page_url(node.id))))
         menu.addAction("Copy link", lambda: QGuiApplication.clipboard().setText(page_url(node.id)))
         menu.exec(tree.viewport().mapToGlobal(pos))
@@ -529,7 +529,7 @@ class MainWindow(QMainWindow):
         if not self.source:
             self.sign_in()
             return
-        self.statusBar().showMessage("Loading release notes…")
+        self.statusBar().showMessage("Loading…")
         self.feed_title.setText("<h2>Loading…</h2>")
 
         def ok(feed: Feed) -> None:
@@ -546,9 +546,9 @@ class MainWindow(QMainWindow):
                 if self.table.columnWidth(col) > 360:
                     self.table.setColumnWidth(col, 360)
             self._render_feed_title()
-            self.preview.setHtml("<p style='color:#888'>Select a release note to preview it.</p>")
+            self.preview.setHtml("<p style='color:#888'>Select a note to preview it.</p>")
             self._update_counts()
-            self.statusBar().showMessage(f"Loaded {len(feed.entries)} release note(s).", 5000)
+            self.statusBar().showMessage(f"Loaded {len(feed.entries)} note(s).", 5000)
             self.settings.setValue("last_source", feed.url)
             self._remember_recent(feed)
             if self.proxy.rowCount():
@@ -557,7 +557,7 @@ class MainWindow(QMainWindow):
         def fail(exc: Exception) -> None:
             self.feed_title.setText("<h2>No feed loaded</h2>" if not self.feed else
                                     f"<h2>{_esc(self.feed.title)}</h2>")
-            self._on_error("Could not load release notes")(exc)
+            self._on_error("Could not load")(exc)
 
         self.runner.run(self.source.load_feed, target_id, on_done=ok, on_failed=fail)
 
@@ -652,11 +652,11 @@ class MainWindow(QMainWindow):
             return ""
         title = _esc(node.title)
         if node.kind in ("workspace", "teamspace"):
-            what = ("Guest workspace: you can see the pages Altodata shared with you."
+            what = ("Guest workspace: you can see the pages shared with you."
                     if node.is_guest else node.kind.capitalize())
             return f"<h2>{_esc(node.icon or '🏢')} {title}</h2><p>{what}</p><p style='color:#888'>Expand it to browse.</p>"
         if node.kind == "database":
-            return (f"<h2>🗃️ {title}</h2><p>Database. Double-click to load its release notes into the table.</p>"
+            return (f"<h2>🗃️ {title}</h2><p>Database. Double-click to load it into the table.</p>"
                     f"<p><a href='{page_url(node.id)}'>Open in Notion</a></p>")
         if node.id not in self.page_previews:
             self._load_page_preview(node)
@@ -743,7 +743,7 @@ class MainWindow(QMainWindow):
     # ----------------------------------------------------------------- export
     def export(self) -> None:
         if not self.feed or not self.model.entries:
-            QMessageBox.information(self, "Nothing to export", "Load a release notes page or database first.")
+            QMessageBox.information(self, "Nothing to export", "Load a page or database first.")
             return
         visible = self.proxy.visible_entries()
         checked_visible = [e for e in visible if e.id in self.model.checked]
@@ -760,7 +760,7 @@ class MainWindow(QMainWindow):
         self.prefs.export_options = opts
         entries = checked if opts.checked_only else visible
         if not entries:
-            QMessageBox.information(self, "Nothing to export", "No release notes match the selection.")
+            QMessageBox.information(self, "Nothing to export", "No notes match the selection.")
             return
 
         ext = ".md" if opts.fmt == "markdown" else ".html"
@@ -774,7 +774,7 @@ class MainWindow(QMainWindow):
         else:
             suggested = str(Path(start_dir) / (safe_filename(self.feed.title) + ext))
             filt = "Markdown (*.md)" if opts.fmt == "markdown" else "HTML (*.html *.htm)"
-            path, _ = QFileDialog.getSaveFileName(self, "Export release notes", suggested, filt)
+            path, _ = QFileDialog.getSaveFileName(self, "Export notes", suggested, filt)
             if not path:
                 return
             target = Path(path)
@@ -799,9 +799,9 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage("Export cancelled.", 5000)
                 return
             first = paths[0]
-            self.statusBar().showMessage(f"Exported {len(entries)} release note(s) to {first}", 10000)
+            self.statusBar().showMessage(f"Exported {len(entries)} note(s) to {first}", 10000)
             box = QMessageBox(QMessageBox.Icon.Information, "Export complete",
-                              f"Exported {len(entries)} release note(s).\n\n{first}", parent=self)
+                              f"Exported {len(entries)} note(s).\n\n{first}", parent=self)
             open_btn = box.addButton("Open", QMessageBox.ButtonRole.AcceptRole)
             folder_btn = box.addButton("Show folder", QMessageBox.ButtonRole.ActionRole)
             box.addButton(QMessageBox.StandardButton.Close)
@@ -909,7 +909,7 @@ class MainWindow(QMainWindow):
         tree = self.recent_tree
         tree.clear()
         if not len(self.recent):
-            empty = QTreeWidgetItem(["Release notes you open will appear here."])
+            empty = QTreeWidgetItem(["Pages and databases you open appear here."])
             empty.setDisabled(True)
             tree.addTopLevelItem(empty)
             return
@@ -946,7 +946,7 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         if url:
             entry = self.recent.find(url)
-            menu.addAction("Open release notes", lambda: self._on_recent_activated(item))
+            menu.addAction("Open", lambda: self._on_recent_activated(item))
             menu.addAction("Unpin" if entry and entry.pinned else "Pin to top",
                            lambda: (self.recent.toggle_pin(url), self._save_recent()))
             menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(url)))
@@ -960,8 +960,8 @@ class MainWindow(QMainWindow):
     def _about(self) -> None:
         QMessageBox.about(
             self, "About",
-            f"<b>{APP_NAME}</b> {__version__}<br><br>Reads the Digital Warrants release notes that Altodata "
-            "maintains in Notion and exports them as Markdown or HTML.<br><br>"
+            f"<b>{APP_NAME}</b> {__version__}<br><br>Reads Notion pages and databases, including "
+            "workspaces you are a guest in, and exports them as Markdown or HTML.<br><br>"
             f"Settings: {_esc(self.settings.fileName())}<br>Python {_esc(sys.version.split()[0])}",
         )
 

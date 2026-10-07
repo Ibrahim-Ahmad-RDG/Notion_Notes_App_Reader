@@ -195,7 +195,7 @@ def feed_to_md(title: str, entries: list[Entry], include_properties: bool = True
     out = [f"# {escape(title)}", ""]
     generated = datetime.now().strftime("%Y-%m-%d %H:%M")
     out.append(f"_Exported {generated} from Notion{f' — [source]({source_url})' if source_url else ''}. "
-               f"{len(entries)} release note(s)._")
+               f"{len(entries)} note(s)._")
     out.append("")
     if len(entries) > 1:
         out.append("## Contents")

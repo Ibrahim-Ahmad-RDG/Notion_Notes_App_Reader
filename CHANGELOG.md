@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.11.0] - 2026-10-07
+
+### Changed
+- **Generic for any Notion workspace or project.** The app, the Getting started guide and the README no
+  longer refer to a specific organisation or project, and say "notes", "pages" and "databases" instead of
+  "release notes":
+  - The sign-in window asks for "the Notion account that can see the pages you want to read". For
+    integration tokens it points to "the workspace owner".
+  - "Use this page as the release-notes source" is now **Load this page in the app** (PyQt6 sign-in
+    window).
+  - Export window, status messages, menus, Settings and exported documents use generic wording
+    ("Export notes", "Which notes", "N note(s)").
+  - The guide and its screenshots use neutral sample data, and the troubleshooting section covers any
+    missing workspace or page.
+- `tools/make_guide_images.py` restores the app window if Windows opens it minimised, and never overwrites
+  screenshots with a failed capture.
+- A test keeps project-specific names out of everything shipped.
+
 ## [1.10.0] - 2026-10-07
 
 ### Added

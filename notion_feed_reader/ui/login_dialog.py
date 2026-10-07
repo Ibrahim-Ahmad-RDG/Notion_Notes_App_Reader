@@ -5,7 +5,7 @@ Three ways in:
 1. *Sign in with Notion* - an embedded browser shows the real notion.so login
    page. Once you are signed in, Notion sets the ``token_v2`` session cookie,
    which the app picks up. This gives the app exactly the access your account
-   has, including guest access to Altodata's workspace.
+   has, including workspaces you are a guest in.
 2. *Session token* - paste ``token_v2`` copied from your normal browser, for
    when the embedded login cannot be used (e.g. Google SSO blocks embedded
    browsers).
@@ -142,8 +142,8 @@ class LoginDialog(QDialog):
     # ----------------------------------------------------------- browser tab
     def _build_browser_tab(self) -> QWidget:
         w = QWidget()
-        self.browser_status = QLabel("Sign in below with the account Altodata invited to the "
-                                     "Digital Warrants pages. You will land in Notion once signed in.")
+        self.browser_status = QLabel("Sign in below with the Notion account that can see the pages you "
+                                     "want to read. You will land in Notion once signed in.")
         self.browser_status.setWordWrap(True)
         self.view = QWebEngineView()
         self.view.setPage(_Page(shared_profile(), self.view))
@@ -156,8 +156,8 @@ class LoginDialog(QDialog):
         reload_btn.clicked.connect(self.view.reload)
         self.address = QLineEdit()
         self.address.setReadOnly(True)
-        self.use_page_btn = QPushButton("Use this page as the release-notes source")
-        self.use_page_btn.setToolTip("Browse to the release notes page or database, then click to load it.")
+        self.use_page_btn = QPushButton("Load this page in the app")
+        self.use_page_btn.setToolTip("Browse to a Notion page or database, then click to load it.")
         self.use_page_btn.setEnabled(False)
         self.use_page_btn.clicked.connect(self._use_current_page)
 
@@ -213,8 +213,8 @@ class LoginDialog(QDialog):
         def ok(name: str) -> None:
             self.display_name = name
             self.browser_status.setText(
-                f"✔ Signed in as <b>{name}</b>. Click <b>Continue</b>, or browse to the release notes "
-                "page and click <b>Use this page as the release-notes source</b>."
+                f"✔ Signed in as <b>{name}</b>. Click <b>Continue</b>, or browse to a page or "
+                "database and click <b>Load this page in the app</b>."
             )
             self._on_url_changed(self.view.url())
 
@@ -254,10 +254,10 @@ class LoginDialog(QDialog):
         w = QWidget()
         help_text = QLabel(
             "Uses the official Notion API. This needs an <b>internal integration token</b> "
-            "(starting <code>ntn_</code> or <code>secret_</code>) created by a workspace owner, and the release "
-            "notes page must be shared with that integration (••• → Connections).<br><br>"
+            "(starting <code>ntn_</code> or <code>secret_</code>) created by a workspace owner, and the pages "
+            "you want must be shared with that integration (••• → Connections).<br><br>"
             "Guests cannot create integrations in someone else’s workspace, so to use this you would "
-            "need to ask Altodata for a token. Otherwise use <b>Sign in with Notion</b>."
+            "need to ask the workspace owner for a token. Otherwise use <b>Sign in with Notion</b>."
         )
         help_text.setWordWrap(True)
         self.integration_edit = QLineEdit()

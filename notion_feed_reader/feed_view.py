@@ -19,7 +19,7 @@ def display_entry(entry: Entry, interpret_markdown: bool = True, max_blocks: Opt
     if blocks is not None and max_blocks and len(blocks) > max_blocks:
         more = len(blocks) - max_blocks
         blocks = blocks[:max_blocks] + [Block(type="paragraph", rich_text=[
-            RichText(f"… {more} more block(s). Select the release note to read all of it.", italic=True)])]
+            RichText(f"… {more} more block(s). Select the note to read all of it.", italic=True)])]
     return replace(entry, blocks=blocks)
 
 

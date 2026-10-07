@@ -1,4 +1,4 @@
-"""Table model listing the release notes of the loaded feed."""
+"""Table model listing the notes of the loaded feed."""
 from __future__ import annotations
 
 from typing import Any, Optional

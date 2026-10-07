@@ -219,7 +219,7 @@ class App:
         sections = ttk.PanedWindow(f, orient="vertical")
         sections.pack(fill="both", expand=True)
 
-        # Recent: release notes you opened, grouped by workspace like the tree below.
+        # Recent: pages and databases you opened, grouped by workspace like the tree below.
         recent_frame = ttk.Frame(sections)
         ttk.Label(recent_frame, text="Recent", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
         recent_box = ttk.Frame(recent_frame)
@@ -239,14 +239,14 @@ class App:
         self._rebuild_recent()
         self.root.after(60_000, self._tick_recent)
 
-        # Guest workspaces (other organisations' workspaces, e.g. Altodata) and your own workspaces.
+        # Guest workspaces (other organisations' workspaces you were invited to) and your own workspaces.
         self.node_tree: dict[str, ttk.Treeview] = {}  # tree item -> the tree it lives in
         sections.add(recent_frame, weight=1)
         self.guest_tree = self._workspace_section(sections, "Guest workspaces", weight=2)
         self.ws_tree = self._workspace_section(sections, "Workspaces", weight=1)
 
         ttk.Label(f, wraplength=330, style="Muted.TLabel", justify="left", text=(
-            "Double-click a release notes page or database to load it. Guest workspaces show only the "
+            "Double-click a page or database to load it. Guest workspaces show only the "
             "pages and databases shared with you."
         )).pack(anchor="w", pady=(6, 0))
         return f
@@ -324,7 +324,7 @@ class App:
         psb.pack(side="right", fill="y")
         self.renderer = PreviewRenderer(self.preview)
         self.renderer.set_base_size(self.prefs.preview_font_size)
-        self.renderer.clear("Select a release note to preview it.")
+        self.renderer.clear("Select a note to preview it.")
 
         split.add(top, weight=1)
         split.add(bottom, weight=1)
@@ -445,7 +445,7 @@ class App:
             self._toggle_filters()
         self.feed_title.configure(text="No feed loaded")
         self.feed_link.configure(text="")
-        self.renderer.clear("Select a release note to preview it.")
+        self.renderer.clear("Select a note to preview it.")
         self.count_label.configure(text="")
         self.workspace_nodes = {}
 
@@ -575,7 +575,7 @@ class App:
         tree.selection_set(iid)
         tree.focus(iid)
         menu = tk.Menu(self.root, tearoff=False)
-        menu.add_command(label="Load release notes from here", command=lambda: self.load_feed(node.id))
+        menu.add_command(label="Load into the table", command=lambda: self.load_feed(node.id))
         menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(page_url(node.id)))
         menu.add_command(label="Copy link", command=lambda: self._copy(page_url(node.id)))
         menu.tk_popup(event.x_root, event.y_root)
@@ -603,7 +603,7 @@ class App:
         if not self.source:
             self.sign_in()
             return
-        self.show_status("Loading release notes…")
+        self.show_status("Loading…")
         previous = self.feed_title.cget("text")
         self.feed_title.configure(text="Loading…")
 
@@ -620,8 +620,8 @@ class App:
                 self._toggle_filters()
             self.feed_title.configure(text=feed.title)
             self.feed_link.configure(text="open in Notion")
-            self.renderer.clear("Select a release note to preview it.")
-            self.show_status(f"Loaded {len(feed.entries)} release note(s).", 5000)
+            self.renderer.clear("Select a note to preview it.")
+            self.show_status(f"Loaded {len(feed.entries)} note(s).", 5000)
             self.settings.set("last_source", feed.url)
             self._remember_recent(feed)
             rows = self.table.get_children()
@@ -631,7 +631,7 @@ class App:
 
         def fail(exc: Exception) -> None:
             self.feed_title.configure(text=previous)
-            self._on_error("Could not load release notes")(exc)
+            self._on_error("Could not load")(exc)
 
         self.runner.run(self.source.load_feed, target_id, on_done=ok, on_failed=fail)
 
@@ -808,12 +808,12 @@ class App:
             return None
         icon = node.icon or NODE_ICONS.get(node.kind, "")
         if node.kind in ("workspace", "teamspace"):
-            what = ("Guest workspace: you can see the pages Altodata shared with you."
+            what = ("Guest workspace: you can see the pages shared with you."
                     if node.is_guest else node.kind.capitalize())
             return Entry(id=node.id, title=f"{icon} {node.title}", blocks=[_note(what), _note("Expand it to browse.")]), None
         if node.kind == "database":
             return Entry(id=node.id, title=f"{icon} {node.title}", url=page_url(node.id), blocks=[
-                _note("Database. Double-click to load its release notes into the table.")]), None
+                _note("Database. Double-click to load it into the table.")]), None
         if node.id not in self.page_previews:
             self._load_page_preview(node, key)
         page = Entry(id=node.id, title=node.title, url=page_url(node.id), blocks=self.page_previews.get(node.id))
@@ -856,7 +856,7 @@ class App:
     # ----------------------------------------------------------------- export
     def export(self) -> None:
         if not self.feed or not self.feed.entries:
-            messagebox.showinfo("Nothing to export", "Load a release notes page or database first.", parent=self.root)
+            messagebox.showinfo("Nothing to export", "Load a page or database first.", parent=self.root)
             return
         visible = list(self.shown)
         shown_ids = {e.id for e in visible}
@@ -871,7 +871,7 @@ class App:
         self.prefs.export_options = opts
         entries = checked if opts.checked_only else visible
         if not entries:
-            messagebox.showinfo("Nothing to export", "No release notes match the selection.", parent=self.root)
+            messagebox.showinfo("Nothing to export", "No notes match the selection.", parent=self.root)
             return
 
         ext = ".md" if opts.fmt == "markdown" else ".html"
@@ -887,7 +887,7 @@ class App:
             types = [("Markdown", "*.md")] if opts.fmt == "markdown" else [("HTML", "*.html *.htm")]
             path = filedialog.asksaveasfilename(parent=self.root, initialdir=start_dir, defaultextension=ext,
                                                 initialfile=safe_filename(self.feed.title) + ext,
-                                                filetypes=types, title="Export release notes")
+                                                filetypes=types, title="Export notes")
             if not path:
                 return
             target = Path(path)
@@ -902,9 +902,9 @@ class App:
                 self.show_status("Export cancelled.", 5000)
                 return
             first = paths[0]
-            self.show_status(f"Exported {len(entries)} release note(s) to {first}", 10000)
+            self.show_status(f"Exported {len(entries)} note(s) to {first}", 10000)
             if messagebox.askyesno("Export complete",
-                                   f"Exported {len(entries)} release note(s).\n\n{first}\n\nOpen it now?",
+                                   f"Exported {len(entries)} note(s).\n\n{first}\n\nOpen it now?",
                                    parent=self.root):
                 _open_path(first)
             current = self._current_entry()
@@ -994,7 +994,7 @@ class App:
         tree.delete(*tree.get_children())
         self.recent_urls: dict[str, str] = {}
         if not len(self.recent):
-            tree.insert("", "end", text="Release notes you open will appear here.", tags=("hint",))
+            tree.insert("", "end", text="Pages and databases you open appear here.", tags=("hint",))
             tree.tag_configure("hint", foreground=theming.current().muted)
             return
         for g, group in enumerate(self.recent.groups()):
@@ -1032,7 +1032,7 @@ class App:
             self.recent_tree.selection_set(iid)
             self.recent_tree.focus(iid)
             entry = self.recent.find(url)
-            menu.add_command(label="Open release notes", command=self._on_recent_activate)
+            menu.add_command(label="Open", command=self._on_recent_activate)
             menu.add_command(label="Unpin" if entry and entry.pinned else "Pin to top",
                              command=lambda: (self.recent.toggle_pin(url), self._save_recent()))
             menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(url))
@@ -1047,7 +1047,7 @@ class App:
         messagebox.showinfo(
             "About",
             f"{APP_NAME} {__version__} (Tkinter edition)\n\n"
-            "Reads the Digital Warrants release notes that Altodata maintains in Notion and exports them "
+            "Reads Notion pages and databases, including workspaces you are a guest in, and exports them "
             f"as Markdown or HTML.\n\nSettings: {self.settings.path}\nPython {sys.version.split()[0]}, "
             f"Tk {self.root.tk.call('info', 'patchlevel')}",
             parent=self.root,

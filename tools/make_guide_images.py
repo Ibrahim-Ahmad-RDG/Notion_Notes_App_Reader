@@ -34,41 +34,45 @@ MAX_WIDTH = 760
 
 
 class SampleSource:
-    """Invented release notes, shaped like the real ones."""
+    """Invented, generic sample notes (no real organisation or project)."""
 
     NOTES = [
-        ("DW 2.4.0", "2.4.0", "2026-09-30", "Released", "## Fixes\n- **Warrant sync** retries on timeout\n- Login page accessibility"),
-        ("DW 2.3.1", "2.3.1", "2026-09-02", "Released", "**Hotfix** for the `audit` export"),
-        ("DW 2.3.0", "2.3.0", "2026-08-12", "Released", "New search filters for officers"),
-        ("DW 2.5.0", "2.5.0", "2026-10-21", "In testing", "Bulk warrant upload (beta)"),
+        ("Version 2.4.0", "2.4.0", "2026-09-30", "Done", "## Fixes\n- **Sync** retries on timeout\n- Login page accessibility"),
+        ("Version 2.3.1", "2.3.1", "2026-09-02", "Done", "**Hotfix** for the `report` export"),
+        ("Version 2.3.0", "2.3.0", "2026-08-12", "Done", "New search filters"),
+        ("Version 2.5.0", "2.5.0", "2026-10-21", "In progress", "Bulk upload (beta)"),
     ]
-    TYPES = {"Version": "text", "Release date": "date", "Status": "status", "Description": "text"}
+    TYPES = {"Version": "text", "Date": "date", "Status": "status", "Description": "text"}
 
     def whoami(self):
         return "Alex Example <alex@example.com>"
 
     def list_workspaces(self):
-        return [TreeNode(id="s1", title="Altodata", kind="workspace", is_guest=True)]
+        return [TreeNode(id="s1", title="Acme Corp", kind="workspace", is_guest=True),
+                TreeNode(id="s0", title="My Workspace", kind="workspace")]
 
     def list_children(self, node):
-        return [TreeNode(id="db", title="DW Release Notes", kind="database", has_children=False),
-                TreeNode(id="issues", title="DW Known Issues", kind="database", has_children=False),
-                TreeNode(id="overview", title="DW Overview", kind="page", has_children=False)]
+        if node.id == "s0":
+            return [TreeNode(id="journal", title="Meeting Notes", kind="database", has_children=False),
+                    TreeNode(id="todo", title="To-do list", kind="page", has_children=False)]
+        return [TreeNode(id="db", title="Release Notes", kind="database", has_children=False),
+                TreeNode(id="issues", title="Known Issues", kind="database", has_children=False),
+                TreeNode(id="overview", title="Project Overview", kind="page", has_children=False)]
 
     def load_feed(self, target_id):
         entries = []
         for n, (title, version, date, status, desc) in enumerate(self.NOTES):
             entries.append(Entry(
                 id=f"e{n}", title=title, url=f"https://www.notion.so/{n:032x}",
-                properties={"Version": version, "Release date": date, "Status": status, "Description": desc},
+                properties={"Version": version, "Date": date, "Status": status, "Description": desc},
                 property_types=self.TYPES, created_time=datetime(2026, 8, 1 + n, tzinfo=timezone.utc)))
-        return Feed(id="db", title="DW Release Notes", url="https://www.notion.so/" + "d" * 32,
+        return Feed(id="db", title="Release Notes", url="https://www.notion.so/" + "d" * 32,
                     property_names=list(self.TYPES), property_types=self.TYPES, entries=entries,
-                    kind="database", workspace="Altodata", workspace_id="s1")
+                    kind="database", workspace="Acme Corp", workspace_id="s1")
 
     def load_body(self, entry):
         return [Block(type="heading_2", rich_text=[RichText("What's new")]),
-                Block(type="bulleted_list_item", rich_text=[RichText("Faster warrant search")]),
+                Block(type="bulleted_list_item", rich_text=[RichText("Faster search")]),
                 Block(type="bulleted_list_item", rich_text=[RichText("Clearer error messages")]),
                 Block(type="callout", icon="💡", rich_text=[RichText("Deploy after 18:00.")])]
 
@@ -88,8 +92,22 @@ def settle(root: tk.Misc, seconds: float = 0.8) -> None:
         time.sleep(0.02)
 
 
+def bring_forward(window: tk.Misc) -> None:
+    """Windows may start the app minimised when another program has focus: restore and raise it."""
+    top = window.winfo_toplevel()
+    top.deiconify()
+    if top.state() != "normal":
+        top.state("normal")
+    top.attributes("-topmost", True)
+    top.lift()
+    top.focus_force()
+    settle(top, 0.6)
+
+
 def capture(qapp, name: str, rect: tuple[int, int, int, int]) -> None:
     x, y, w, h = rect
+    if w < 300 or h < 200:  # never overwrite a good screenshot with a minimised-window stub
+        raise SystemExit(f"{name}: window is {w}x{h} (minimised or hidden?) - nothing written")
     ratio = qapp.primaryScreen().devicePixelRatio()
     image = qapp.primaryScreen().grabWindow(0, int(x / ratio), int(y / ratio), int(w / ratio), int(h / ratio)).toImage()
     if image.width() > MAX_WIDTH:
@@ -134,6 +152,7 @@ def main() -> int:
     settle(root, 1.5)
 
     # 1) Main window: guest workspaces, table and preview.
+    bring_forward(root)
     capture(qapp, "overview", frame_bounds(root))
 
     # 2) Filters panel and a hover preview.
@@ -141,7 +160,7 @@ def main() -> int:
     row = app.filter_panel.rows[0]
     row.field_var.set("Status")
     row._configure(keep_op=False, clear=True)
-    row.value_var.set("Released")
+    row.value_var.set("Done")
     settle(root)
     first = app.table.get_children()[1]
     x, y, _, _ = app.table.bbox(first, "c0")
@@ -149,6 +168,7 @@ def main() -> int:
     app.hover._pending = ("entry", first)
     app.hover._show_pending()
     app.hover.popup.win.attributes("-topmost", True)
+    app.hover.popup.win.lift()
     settle(root, 1.2)
     capture(qapp, "filters", frame_bounds(root))
     app.hover.hide()
@@ -157,22 +177,19 @@ def main() -> int:
 
     # 3) Sign-in window.
     login = LoginDialog(root, app.runner, open_guide=lambda master: None)
-    login.attributes("-topmost", True)
-    settle(root)
+    bring_forward(login)
     capture(qapp, "sign_in", frame_bounds(login))
     login.destroy()
 
     # 4) Export window.
     export = ExportDialog(root, 2, 4, ExportOptions())
-    export.attributes("-topmost", True)
-    settle(root)
+    bring_forward(export)
     capture(qapp, "export", frame_bounds(export))
     export.destroy()
 
     # 5) Settings, Account tab.
     dialog = app.open_settings("Account")
-    dialog.attributes("-topmost", True)
-    settle(root)
+    bring_forward(dialog)
     capture(qapp, "settings", frame_bounds(dialog))
     dialog.destroy()
 

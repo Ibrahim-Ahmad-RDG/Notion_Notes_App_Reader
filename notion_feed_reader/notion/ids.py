@@ -21,8 +21,8 @@ def extract_id(text: str) -> Optional[str]:
     """Pull a page/database id out of a Notion URL or a bare id.
 
     Handles URLs such as
-      https://www.notion.so/workspace/Release-Notes-1a2b...?v=...
-      https://altodata.notion.site/1a2b...?pvs=4
+      https://www.notion.so/workspace/Project-Notes-1a2b...?v=...
+      https://example.notion.site/1a2b...?pvs=4
       https://www.notion.so/1a2b...#5c6d...   (block anchor -> page id is used)
     """
     text = text.strip()

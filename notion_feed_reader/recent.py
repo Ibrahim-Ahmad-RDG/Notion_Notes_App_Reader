@@ -1,4 +1,4 @@
-"""Recently opened release-notes sources, shared by both editions.
+"""Recently opened pages and databases, shared by both editions.
 
 Each item remembers the page/database, the workspace it belongs to and when
 it was last opened. The GUIs show them like the Workspaces tree: grouped under

@@ -3,7 +3,7 @@
 This is the API the Notion web app itself uses. It is authenticated with the
 ``token_v2`` session cookie that Notion sets when you log in, so it can see
 everything *you* can see - including pages shared with you as a guest in
-another organisation's workspace (e.g. Altodata's). The official public API
+another organisation's workspace. The official public API
 cannot do that, because guests cannot add integrations to someone else's
 workspace.
 
