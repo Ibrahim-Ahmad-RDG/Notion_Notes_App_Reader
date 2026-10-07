@@ -57,8 +57,9 @@ class LoginDialog(tk.Toplevel):
     METHOD_TABS = {"browser": 0, "session_token": 1, "integration": 2}
 
     def __init__(self, master: tk.Misc, runner: TaskRunner, default_method: str = "browser",
-                 remember_default: bool = True) -> None:
+                 remember_default: bool = True, open_guide=None) -> None:
         super().__init__(master)
+        self._open_guide_window = open_guide  # (master) -> GuideWindow
         self.title("Sign in to Notion")
         self.transient(master)
         self.resizable(True, False)
@@ -83,6 +84,10 @@ class LoginDialog(tk.Toplevel):
 
         buttons = ttk.Frame(outer)
         buttons.pack(fill="x", pady=(10, 0))
+        if open_guide:
+            guide = ttk.Label(buttons, text="📖 Step-by-step guide", style="Link.TLabel", cursor="hand2")
+            guide.pack(side="left")
+            guide.bind("<Button-1>", lambda _e: self.open_guide())
         ttk.Button(buttons, text="Cancel", command=self._cancel).pack(side="right")
         self.continue_btn = ttk.Button(buttons, text="Continue", command=self._on_continue)
         self.continue_btn.pack(side="right", padx=(0, 6))
@@ -254,6 +259,16 @@ class LoginDialog(tk.Toplevel):
             self._helper.terminate()
         self.credentials = None
         self.destroy()
+
+    def open_guide(self) -> None:
+        """Show the guide on top of this (modal) window, then take the input grab back."""
+        if not self._open_guide_window:
+            return
+        window = self._open_guide_window(self)
+        window.select_section("Sign in")
+        window.show()
+        if self.winfo_exists():
+            self.grab_set()
 
     @property
     def remember_me(self) -> bool:

@@ -29,6 +29,7 @@ from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
 from notion_feed_reader.ui.filter_panel import FilterPanel
+from notion_feed_reader.ui.guide_dialog import GuideDialog
 from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
 from notion_feed_reader.ui.theming import ThemeManager, preview_css
@@ -131,6 +132,9 @@ class MainWindow(QMainWindow):
             if key == themes.SYSTEM:
                 theme_menu.addSeparator()
         help_menu = self.menuBar().addMenu("&Help")
+        help_menu.addAction(QAction("Getting started guide", self, triggered=lambda: self.open_guide(),
+                                    shortcut=QKeySequence("F1")))
+        help_menu.addSeparator()
         help_menu.addAction(QAction("About", self, triggered=self._about))
 
     def _build_workspace_dock(self) -> None:
@@ -274,15 +278,29 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------------- session
     def start(self) -> None:
         """Called once the window is shown: reuse a saved session or ask to sign in."""
+        if not self.settings.value("guide_shown", False, type=bool):
+            # First run: the guide is the welcome screen, then sign in.
+            self.settings.setValue("guide_shown", True)
+            self.open_guide(first_run=True)
         creds = auth.load() if self.prefs.auto_sign_in else None
         if creds:
             self._connect(creds, remember=False)
         else:
             self.sign_in()
 
+    def open_guide(self, first_run: bool = False, parent=None, section: str = "") -> None:
+        """Help > Getting started guide (F1); also the first-run welcome screen."""
+        dialog = GuideDialog(parent or self, first_run=first_run,
+                             css=preview_css(self.theme_manager.theme, self.prefs.preview_font_size))
+        if section:
+            dialog.select_section(section)
+        dialog.exec()
+        dialog.deleteLater()
+
     def sign_in(self) -> None:
         """Open the sign-in window (also used to switch account)."""
-        dialog = LoginDialog(self, self.prefs.login_method, self.prefs.remember_sign_in)
+        dialog = LoginDialog(self, self.prefs.login_method, self.prefs.remember_sign_in,
+                             open_guide=lambda parent: self.open_guide(parent=parent, section="Sign in"))
         try:
             if dialog.exec() != LoginDialog.DialogCode.Accepted or not dialog.credentials:
                 return
@@ -423,8 +441,8 @@ class MainWindow(QMainWindow):
                 self.tree.topLevelItem(0).setExpanded(True)
             if not members:
                 self.tree.addTopLevelItem(self._note_item(
-                    "No workspaces of your own." + (" Pages shared with you are under Guest workspaces."
-                                                    if guests else " Paste a page link above.")))
+                    "None of your own — see Guest workspaces." if guests
+                    else "No workspaces — paste a page link above."))
 
         def fail(exc: Exception) -> None:
             for tree in (self.guest_tree, self.tree):

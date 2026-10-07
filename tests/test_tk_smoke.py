@@ -210,7 +210,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     opened = {}
 
     class FakeLogin:
-        def __init__(self, master, runner, method, remember):
+        def __init__(self, master, runner, method, remember, **_kwargs):
             opened.update(method=method, remember=remember)
             self.remember_me, self.display_name = remember, ""
 
@@ -228,6 +228,22 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource(), load_last=False)
     app.load_feed("db")
     _wait(root, lambda: app.feed is not None)
+
+    # Getting started guide: contents list, screenshots shown as images, jump to a section, first run.
+    guide = app.open_guide()
+    assert guide.toc.size() == len(guide.guide.sections) >= 10
+    assert len(guide.renderer._images) == 5 and guide.text.image_names()
+    guide.select_section("Export")
+    assert guide.toc.get(guide.toc.curselection()[0]).strip() == "Step 6: Export to Markdown or HTML"
+    guide.destroy()
+    seen = []
+    monkeypatch.setattr(app, "open_guide", lambda first_run=False, **k: seen.append(("guide", first_run)))
+    monkeypatch.setattr(app, "sign_in", lambda: seen.append(("sign_in",)))
+    app.prefs.auto_sign_in = False
+    app.start()
+    app.start()
+    assert seen == [("guide", True), ("sign_in",), ("sign_in",)]
+    assert app.settings.get("guide_shown") is True
 
     # Recent: grouped under the workspace (like the Workspaces tree), saved, reopenable, pinnable.
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
