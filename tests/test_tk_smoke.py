@@ -48,7 +48,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
 
     app = App(root, Settings(tmp_path / "settings.json"))
-    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource(), load_last=False)
+    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
 
     # Guest workspaces get their own section, opened to show what was shared; own workspaces stay below.
     gt = app.guest_tree
@@ -173,7 +173,6 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     dlg.v["theme"].set("Ocean")
     dlg.v["font_size"].set(14)
     dlg.v["hover_delay"].set(5)            # out of range: corrected to the minimum
-    dlg.v["reopen"].set(False)
     dlg.v["fmt"].set("HTML (.html)")
     dlg._apply()
     assert app.theme_var.get() == "ocean" and style.lookup("Treeview", "background") == themes.OCEAN.surface
@@ -181,7 +180,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert app.hover.delay_ms == 200 and dlg.v["hover_delay"].get() == 200
     assert app.export_options.fmt == "html"
     saved = Preferences.load(app.settings.get)
-    assert (saved.theme, saved.reopen_last, saved.preview_font_size) == ("ocean", False, 14)
+    assert (saved.theme, saved.preview_font_size) == ("ocean", 14)
     dlg.set_values(Preferences())
     assert Preferences.load(app.settings.get).theme == "ocean"  # Restore defaults saves nothing by itself
     dlg._ok()
@@ -225,7 +224,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert app.creds is None and cleared == [] and app.feed is None
     assert dlg.account_label.cget("text") == "Not signed in." and dlg.sign_out_btn.instate(["disabled"])
     dlg.destroy()
-    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource(), load_last=False)
+    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
     app.load_feed("db")
     _wait(root, lambda: app.feed is not None)
 
@@ -348,6 +347,26 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     _wait(root, lambda: viewer.list.size() == 1)
     assert viewer.list.get(0).endswith("Altodata (guest) · DW Release Notes")
     viewer.destroy()
+
+    # Housekeeping on close: the feed on screen is cleared and not reopened; the next start is empty.
+    from notion_feed_reader.feed_view import START_TITLE
+    app.settings.set("last_source", "https://www.notion.so/left-by-an-older-version")
+    assert app.feed is not None
+    app.housekeeping()
+    assert app.feed is None and app.feed_title.cget("text") == START_TITLE
+    assert not app.table.get_children() and not app.checked
+    assert "Recent" in app.preview.get("1.0", "end")  # the start hint
+    saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert "last_source" not in saved
+    # With "Reopen what I was viewing last time" ticked, the feed is remembered and reopened.
+    app.prefs.reopen_last_feed = True
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None)
+    url = app.feed.url
+    app.housekeeping()
+    assert app.feed is None and app.settings.get("last_source") == url
+    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
+    _wait(root, lambda: app.feed is not None and len(app.shown) == 3)
     app.close()
 
 

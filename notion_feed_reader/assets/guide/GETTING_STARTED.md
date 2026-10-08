@@ -82,7 +82,9 @@ The left panel has three sections.
 
 You can also paste a Notion link into the box at the top of the left panel and click **Load**.
 
-> The app reopens the last page or database automatically the next time you start it.
+> When you close the app it clears the page or database on screen, so it starts on an empty page saying
+> **Please select a feed to get started**. To carry on where you left off instead, tick
+> **Reopen what I was viewing last time** in **Settings → General**.
 
 ## Step 4: Read your notes
 
@@ -143,8 +145,8 @@ Open **File → Settings…** (or **Ctrl+,**, or the **Settings…** toolbar but
 
 ![Settings: Account tab](images/settings.png)
 
-- **General:** reopen the last page or database at start-up, how many recent items to keep, and clear the
-  recent list or saved filters.
+- **General:** whether to reopen what you were viewing last time (off by default: the app starts on an
+  empty page), how many recent items to keep, and clear the recent list or saved filters.
 - **Account:** who you are signed in as, **Sign in… / Switch account…**, **Sign out**, and login options:
   keep me signed in, sign in automatically, and which tab the sign-in window opens on.
 - **Appearance:** **Theme** (System, Light, Dark, Sepia, Ocean, High contrast), preview text size,

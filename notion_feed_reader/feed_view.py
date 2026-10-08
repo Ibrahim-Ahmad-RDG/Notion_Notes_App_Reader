@@ -10,6 +10,11 @@ from notion_feed_reader.models import Block, Entry, Feed, RichText
 
 HOVER_MAX_BLOCKS = 40
 
+# The empty page shown at start-up and after the app has cleared the previous feed.
+START_TITLE = "Please select a feed to get started"
+START_HINT = ("Choose a page or database under Guest workspaces or Workspaces on the left, open one from "
+              "Recent, or paste a Notion link into the box above them.")
+
 
 def display_entry(entry: Entry, interpret_markdown: bool = True, max_blocks: Optional[int] = None) -> Entry:
     """A copy of ``entry`` prepared for display: Markdown formatted, optionally shortened."""
