@@ -67,6 +67,8 @@ def common(name: str, desc: str) -> list[str]:
         # keyring discovers its OS backends dynamically
         "--collect-submodules", "keyring.backends",
         "--hidden-import", "truststore",
+        # python-docx needs its built-in Word template (default.docx) for Word export
+        "--collect-data", "docx",
     ]
 
 

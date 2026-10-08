@@ -11,7 +11,7 @@ from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.tk_ui.dialogs import _Modal
 
-FORMATS = [("Markdown (.md)", "markdown"), ("HTML (.html)", "html")]
+FORMATS = [("Markdown (.md)", "markdown"), ("HTML (.html)", "html"), ("Word document (.docx)", "docx")]
 LAYOUTS = [("One combined document", False), ("One file per note + index", True)]
 SCOPES = [("Ticked notes", True), ("All notes shown", False)]
 THEME_LABELS = dict(themes.CHOICES)
