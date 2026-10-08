@@ -29,6 +29,13 @@ class Settings:
 
     def set(self, key: str, value: Any) -> None:
         self.data[key] = value
+        self._write()
+
+    def remove(self, key: str) -> None:
+        if self.data.pop(key, None) is not None:
+            self._write()
+
+    def _write(self) -> None:
         try:
             self.path.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
         except OSError:

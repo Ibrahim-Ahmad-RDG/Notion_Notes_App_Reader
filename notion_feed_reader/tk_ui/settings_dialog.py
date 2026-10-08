@@ -72,7 +72,7 @@ class SettingsDialog(_Modal):
     # --------------------------------------------------------------- tabs
     def _general(self, parent, clear_recent, clear_filters, open_data_folder) -> ttk.Frame:
         f = ttk.Frame(parent, padding=12)
-        ttk.Checkbutton(f, text="Reopen the last page or database when the app starts",
+        ttk.Checkbutton(f, text="Reopen what I was viewing last time (otherwise the app starts on an empty page)",
                         variable=self.v["reopen"]).grid(row=0, column=0, columnspan=2, sticky="w")
         ttk.Label(f, text="Recent list keeps").grid(row=1, column=0, sticky="w", pady=(10, 0))
         row = ttk.Frame(f)
@@ -227,7 +227,7 @@ class SettingsDialog(_Modal):
     # ------------------------------------------------------------- values
     def set_values(self, p: Preferences) -> None:
         v, e = self.v, p.export_options
-        v["reopen"].set(p.reopen_last)
+        v["reopen"].set(p.reopen_last_feed)
         v["recent_limit"].set(p.recent_limit)
         v["theme"].set(THEME_LABELS.get(p.theme, THEME_LABELS[themes.SYSTEM]))
         v["font_size"].set(p.preview_font_size)
@@ -259,7 +259,7 @@ class SettingsDialog(_Modal):
         export = ExportOptions(fmt=_value(FORMATS, v["fmt"].get()), per_entry=_value(LAYOUTS, v["layout"].get()),
                                checked_only=_value(SCOPES, v["scope"].get()), include_properties=v["props"].get(),
                                include_body=v["body"].get(), interpret_markdown=v["export_md"].get())
-        return replace(self._base, reopen_last=v["reopen"].get(), recent_limit=_int(v["recent_limit"], 15),
+        return replace(self._base, reopen_last_feed=v["reopen"].get(), recent_limit=_int(v["recent_limit"], 15),
                        theme=theme, preview_font_size=_int(v["font_size"], 10),
                        interpret_markdown=v["markdown"].get(), hover_preview=v["hover"].get(),
                        hover_delay_ms=_int(v["hover_delay"], 600), export_options=export,

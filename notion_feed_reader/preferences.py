@@ -36,8 +36,10 @@ class Preferences:
     hover_preview: bool = True
     hover_delay_ms: int = 600
     preview_font_size: int = 10
-    reopen_last: bool = True
     recent_limit: int = 15
+    # Off: closing the app clears the feed on screen and the next start is empty (housekeeping).
+    # A new key on purpose: older versions saved "reopen_last" = true for everyone.
+    reopen_last_feed: bool = False
     export_options: ExportOptions = field(default_factory=ExportOptions)
     export_dir: str = ""
     # Account / sign-in

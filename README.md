@@ -77,7 +77,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      **Workspaces** section below it. Double-click a database or page to load it.
    - Paste the page link into the box at the top of the Workspaces panel and press **Load**.
 
-   The app reopens the last source on start-up. Everything you open also goes into the **Recent** list
+   Closing the app clears the feed on screen (housekeeping), so each start opens on an empty page: *Please
+   select a feed to get started*. Tick *Settings → General → Reopen what I was viewing last time* to carry
+   on where you left off instead. Everything you open also goes into the **Recent** list
    at the top of the left panel. It is laid out like the Workspaces tree: grouped under each workspace
    (guest workspaces are marked), with when you last opened each item. Double-click to reopen. Right-click
    to *Pin to top* (pinned items are never dropped), open in Notion, copy the link, remove an item, or
@@ -100,7 +102,7 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      theme's colours so it blends into the menu bar and toolbar (Windows 10 gets a light or dark title
      bar). The choice is remembered.
    - **Settings** (*File → Settings…*, `Ctrl+,` or the toolbar button) brings the options together:
-     - *General*: reopen the last page or database on start-up, how many recent items to keep (5–50), clear
+     - *General*: reopen what you were viewing last time (off by default), how many recent items to keep (5–50), clear
        the recent list or saved filters, and open the app data folder (settings and error log).
      - *Account* (also *File → Account & login options…*): who you are signed in as, the method, and
        whether the sign-in is saved. Use *Sign in…* / *Switch account…* and *Sign out* from here. Login
