@@ -1,0 +1,117 @@
+from datetime import datetime, timezone
+
+from notion_feed_reader import changelog
+from notion_feed_reader.changelog import SnapshotStore, list_logs, log_filename, record, record_feed
+from notion_feed_reader.models import Entry, Feed, TreeNode
+
+TYPES = {"Version": "text", "Status": "status"}
+
+
+class Source:
+    """A workspace whose content the test changes between refreshes."""
+
+    def __init__(self):
+        self.items = [TreeNode(id="db", title="Release Notes", kind="database", has_children=False),
+                      TreeNode(id="p1", title="Overview", kind="page", has_children=False)]
+        # id -> (title, Version, Status, day edited, last edited by)
+        self.rows = {"r1": ("Version 1.0", "1.0", "Done", 1, "Sam Lee"),
+                     "r2": ("Version 1.1", "1.1", "In progress", 2, "Sam Lee")}
+
+    def list_children(self, node):
+        return list(self.items)
+
+    def load_feed(self, target_id):
+        entries = [Entry(id=rid, title=t, properties={"Version": v, "Status": s}, property_types=TYPES,
+                         last_edited_time=datetime(2026, 10, day, tzinfo=timezone.utc),
+                         created_by="Sam Lee", last_edited_by=by)
+                   for rid, (t, v, s, day, by) in self.rows.items()]
+        return Feed(id=target_id, title="Release Notes", property_names=list(TYPES), property_types=TYPES,
+                    entries=entries, kind="database")
+
+
+GUEST = TreeNode(id="s1", title="Acme Corp", kind="workspace", is_guest=True)
+
+
+def test_first_refresh_writes_a_baseline(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    paths = record(Source(), [GUEST], store, logs)
+    assert len(paths) == 1 and paths[0].name.startswith("Change log - Acme Corp (guest) - ")
+    text = paths[0].read_text(encoding="utf-8")
+    assert "First snapshot" in text and "**2** pages and databases" in text and "Release Notes** (2 notes)" in text
+
+
+def test_changes_between_refreshes(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    record(src, [GUEST], store, logs)
+    # Notion changes: a page renamed, a page added, a note edited, one added, one removed.
+    src.items[1] = TreeNode(id="p1", title="Project Overview", kind="page", has_children=False,
+                            last_edited_by="Ana Diaz")
+    src.items.append(TreeNode(id="p2", title="Known Issues", kind="page", has_children=False,
+                              last_edited_by="Ana Diaz"))
+    src.rows["r2"] = ("Version 1.1", "1.1", "Done", 5, "Ana Diaz")
+    src.rows["r3"] = ("Version 1.2", "1.2", "In progress", 6, "Ana Diaz")
+    del src.rows["r1"]
+    paths = record(src, [GUEST], store, logs)
+    assert len(paths) == 1
+    text = paths[0].read_text(encoding="utf-8")
+    assert "**Changed by:** Ana Diaz (3), Sam Lee (1)" in text  # Sam Lee created the new note
+    assert "➕ Added page **Known Issues** by Ana Diaz" in text
+    assert "✏️ Renamed page **Overview** → **Project Overview** by Ana Diaz" in text
+    assert "## Release Notes" in text
+    assert "➕ New: **Version 1.2** by Sam Lee (Version: 1.2; Status: In progress)" in text
+    assert "✏️ Edited: **Version 1.1** by Ana Diaz (last edited 2026-10-05" in text
+    assert "  - Status: In progress → Done" in text
+    assert "➖ Removed: **Version 1.0**\n" in text and "removals are not attributed" in text
+    # No change: nothing written; "always" writes a "no changes" log.
+    assert record(src, [GUEST], store, logs) == []
+    always = record(src, [GUEST], store, logs, always=True)
+    assert "No changes since the last refresh." in always[0].read_text(encoding="utf-8")
+
+
+def test_removed_workspace_and_rows_option(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    record(Source(), [GUEST], store, logs, include_rows=False)
+    assert store.load("s1").databases == {}
+    paths = record(Source(), [], store, logs)  # access to Acme Corp removed
+    assert "no longer available" in paths[0].read_text(encoding="utf-8")
+    assert store.load("s1") is None
+
+
+def test_feed_logs_on_load_and_reload(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    first = record_feed(src.load_feed("db"), "Acme Corp (guest)", store, logs)
+    assert first.name.startswith("Change log - Acme Corp (guest) · Release Notes - ")
+    assert "**Release Notes** has **2** notes" in first.read_text(encoding="utf-8")
+    assert "- **Version 1.0** by Sam Lee" in first.read_text(encoding="utf-8")
+    assert record_feed(src.load_feed("db"), "Acme Corp (guest)", store, logs) is None  # unchanged reload
+    src.rows["r1"] = ("Version 1.0", "1.0", "Archived", 9, "Ana Diaz")
+    changed = record_feed(src.load_feed("db"), "Acme Corp (guest)", store, logs)
+    text = changed.read_text(encoding="utf-8")
+    assert "✏️ Edited: **Version 1.0** by Ana Diaz" in text and "  - Status: Done → Archived" in text
+
+
+def test_file_names_and_listing(tmp_path):
+    when = datetime(2026, 10, 8, 14, 32, 5)
+    assert log_filename("Acme Corp (guest)", when) == "Change log - Acme Corp (guest) - 2026-10-08 14-32-05.md"
+    assert log_filename('A/B: "C"', when) == "Change log - AB C - 2026-10-08 14-32-05.md"
+    a = changelog.write_log(tmp_path, "Acme Corp (guest)", "x", when)
+    b = changelog.write_log(tmp_path, "Acme Corp (guest)", "y", when)  # same second: kept apart
+    c = changelog.write_log(tmp_path, "My Workspace · Meeting Notes", "z", datetime(2026, 10, 9, 8, 0, 0))
+    (tmp_path / "notes.txt").write_text("not a log")
+    logs = list_logs(tmp_path)
+    assert [l.path for l in logs] == [c, b, a]
+    assert b.name.endswith("14-32-05 (2).md")
+    assert logs[0].workspace_name == "My Workspace" and logs[0].workspace == "My Workspace · Meeting Notes"
+    assert list_logs(tmp_path / "missing") == []
+
+
+def test_unknown_editors_are_left_out(tmp_path):
+    """Notion does not always share who edited (e.g. integrations without user access)."""
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    record(src, [GUEST], store, logs)
+    src.rows["r1"] = ("Version 1.0", "1.0", "Archived", 9, "")
+    text = record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
+    assert "✏️ Edited: **Version 1.0** (last edited" in text and "Changed by" not in text

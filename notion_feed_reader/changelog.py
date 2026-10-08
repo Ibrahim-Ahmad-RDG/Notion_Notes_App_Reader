@@ -1,0 +1,392 @@
+"""Workspace change logs.
+
+Each time the workspaces are refreshed, a snapshot of every workspace (its
+pages and databases, and the rows of those databases) is compared with the
+snapshot from the previous refresh. When something changed, a Markdown log is
+written per workspace, named so it is easy to find:
+
+    Change log - Acme Corp (guest) - 2026-10-08 14-32-05.md
+
+Snapshots are kept in the app data folder; logs go to a folder the user picks.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Optional
+
+from notion_feed_reader.export import safe_filename
+from notion_feed_reader.feed_view import cell_display, columns
+from notion_feed_reader.markdown_text import strip_markdown
+from notion_feed_reader.models import TreeNode
+
+MAX_ITEMS = 300           # pages/databases per workspace
+MAX_DATABASES = 25        # databases whose rows are tracked, per workspace
+MAX_VALUE_CHARS = 120
+TIMESTAMP = "%Y-%m-%d %H-%M-%S"
+LOG_NAME = re.compile(r"^Change log - (?P<workspace>.+) - (?P<stamp>\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2})(?: \(\d+\))?\.md$")
+
+
+def default_log_dir() -> Path:
+    return Path.home() / "Documents" / "Notion Notes Reader" / "Change logs"
+
+
+def workspace_label(node: TreeNode) -> str:
+    return node.title + (" (guest)" if node.is_guest else "")
+
+
+# ----------------------------------------------------------------- snapshot
+@dataclass
+class Snapshot:
+    workspace_id: str
+    workspace: str              # display name, e.g. "Acme Corp (guest)"
+    taken_at: str               # ISO timestamp
+    items: dict[str, dict] = field(default_factory=dict)      # id -> {title, kind}
+    databases: dict[str, dict] = field(default_factory=dict)  # id -> {title, rows: {id: {title, edited, fields}}}
+
+    def to_json(self) -> dict:
+        return {"workspace_id": self.workspace_id, "workspace": self.workspace, "taken_at": self.taken_at,
+                "items": self.items, "databases": self.databases}
+
+    @classmethod
+    def from_json(cls, data: dict) -> "Snapshot":
+        return cls(data["workspace_id"], data.get("workspace", ""), data.get("taken_at", ""),
+                   data.get("items", {}), data.get("databases", {}))
+
+
+def _short(value: str) -> str:
+    value = " ".join(strip_markdown(value or "").split())
+    return value if len(value) <= MAX_VALUE_CHARS else value[:MAX_VALUE_CHARS - 1] + "…"
+
+
+def _rows(feed) -> dict[str, dict]:
+    """A loaded feed's rows: title, last edited and the database's own field values."""
+    names = columns(feed)[1:-2]
+    return {
+        e.id: {
+            "title": e.title,
+            "edited": e.last_edited_time.isoformat(timespec="minutes") if e.last_edited_time else "",
+            "by": e.last_edited_by,
+            "created_by": e.created_by,
+            "fields": {n: _short(cell_display(feed, e, i + 1)) for i, n in enumerate(names)},
+        }
+        for e in feed.entries
+    }
+
+
+def take_snapshot(source, workspace: TreeNode, include_rows: bool = True,
+                  cancelled: Callable[[], bool] = lambda: False) -> Snapshot:
+    """What a workspace contains now: its pages/databases (and teamspace contents) and database rows."""
+    snap = Snapshot(workspace.id, workspace_label(workspace), datetime.now().isoformat(timespec="seconds"))
+    nodes: list[TreeNode] = []
+    for node in source.list_children(workspace):
+        if node.kind == "teamspace":
+            nodes.extend(source.list_children(node))
+        else:
+            nodes.append(node)
+    for node in nodes[:MAX_ITEMS]:
+        snap.items[node.id] = {"title": node.title, "kind": node.kind, "by": node.last_edited_by}
+    if include_rows:
+        for node in [n for n in nodes if n.kind == "database"][:MAX_DATABASES]:
+            if cancelled():
+                break
+            try:
+                feed = source.load_feed(node.id)
+            except Exception:  # one unreadable database must not stop the rest
+                continue
+            snap.databases[node.id] = {"title": node.title, "rows": _rows(feed)}
+    return snap
+
+
+FEED_SEPARATOR = " · "  # "Workspace · Database" in feed log names
+
+
+def feed_label(feed, workspace: str = "") -> str:
+    return f"{workspace}{FEED_SEPARATOR}{feed.title}" if workspace else feed.title
+
+
+def feed_snapshot(feed, workspace: str = "") -> Snapshot:
+    """Snapshot of one loaded page or database (no extra downloads: the rows are already loaded)."""
+    return Snapshot(f"feed-{feed.id}", feed_label(feed, workspace), datetime.now().isoformat(timespec="seconds"),
+                    databases={feed.id: {"title": feed.title, "rows": _rows(feed)}})
+
+
+# -------------------------------------------------------------------- diff
+@dataclass
+class Changes:
+    added: list[dict] = field(default_factory=list)      # {title, kind, by}
+    removed: list[dict] = field(default_factory=list)
+    renamed: list[tuple[str, str, str, str]] = field(default_factory=list)  # (kind, old, new, by)
+    databases: dict[str, dict] = field(default_factory=dict)  # title -> {added, removed, renamed, edited}
+
+    @property
+    def empty(self) -> bool:
+        return not (self.added or self.removed or self.renamed or any(
+            d["added"] or d["removed"] or d["renamed"] or d["edited"] for d in self.databases.values()))
+
+    def counts(self) -> dict[str, int]:
+        rows = {k: sum(len(d[k]) for d in self.databases.values()) for k in ("added", "removed", "renamed", "edited")}
+        return {"items added": len(self.added), "items removed": len(self.removed),
+                "items renamed": len(self.renamed), "notes added": rows["added"], "notes removed": rows["removed"],
+                "notes renamed": rows["renamed"], "notes edited": rows["edited"]}
+
+    def people(self) -> dict[str, int]:
+        """Who made the changes (Notion's "last edited by"), with how many each; removals have no editor."""
+        names: list[str] = [i.get("by", "") for i in self.added] + [r[3] for r in self.renamed]
+        for d in self.databases.values():
+            names += [r.get("created_by") or r.get("by", "") for r in d["added"]]
+            names += [r[2] for r in d["renamed"]] + [r.get("by", "") for r in d["edited"]]
+        counts: dict[str, int] = {}
+        for name in filter(None, names):
+            counts[name] = counts.get(name, 0) + 1
+        return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower())))
+
+
+def compare(old: Snapshot, new: Snapshot) -> Changes:
+    ch = Changes()
+    for iid, item in new.items.items():
+        before = old.items.get(iid)
+        if before is None:
+            ch.added.append(item)
+        elif before["title"] != item["title"]:
+            ch.renamed.append((item["kind"], before["title"], item["title"], item.get("by", "")))
+    ch.removed = [item for iid, item in old.items.items() if iid not in new.items]
+
+    for did, db in new.databases.items():
+        before = old.databases.get(did)
+        if before is None:
+            continue  # a new database: reported as an added item, its rows form the baseline
+        result = {"added": [], "removed": [], "renamed": [], "edited": []}
+        old_rows, new_rows = before["rows"], db["rows"]
+        for rid, row in new_rows.items():
+            prev = old_rows.get(rid)
+            if prev is None:
+                result["added"].append(row)
+                continue
+            if prev["title"] != row["title"]:
+                result["renamed"].append((prev["title"], row["title"], row.get("by", "")))
+            diffs = [(name, prev["fields"].get(name, ""), value) for name, value in row["fields"].items()
+                     if prev["fields"].get(name, "") != value]
+            if diffs or (row["edited"] and prev["edited"] != row["edited"]):
+                result["edited"].append({"title": row["title"], "edited": row["edited"], "fields": diffs,
+                                         "by": row.get("by", "")})
+        result["removed"] = [row for rid, row in old_rows.items() if rid not in new_rows]
+        ch.databases[db["title"]] = result
+    return ch
+
+
+# --------------------------------------------------------------- rendering
+def _when(iso: str) -> str:
+    return iso.replace("T", " ")[:16] if iso else ""
+
+
+def _by(name: str) -> str:
+    return f" by {name}" if name else ""
+
+
+def _kind(kind: str) -> str:
+    return {"database": "database", "page": "page"}.get(kind, kind)
+
+
+def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
+    lines = [f"# Change log: {new.workspace}", "",
+             f"_Refreshed {_when(new.taken_at)}, compared with the refresh of {_when(old.taken_at)}._", ""]
+    if ch.empty:
+        lines += ["No changes since the last refresh.", ""]
+        return "\n".join(lines)
+    summary = [f"{n} {label}" for label, n in ch.counts().items() if n]
+    lines += ["## Summary", "", "- " + "\n- ".join(summary), ""]
+    people = ch.people()
+    if people:
+        lines += ["**Changed by:** " + ", ".join(f"{name} ({n})" for name, n in people.items()), ""]
+    if ch.added or ch.removed or ch.renamed:
+        lines += ["## Pages and databases", ""]
+        lines += [f"- ➕ Added {_kind(i['kind'])} **{i['title']}**{_by(i.get('by', ''))}" for i in ch.added]
+        lines += [f"- ➖ Removed {_kind(i['kind'])} **{i['title']}**" for i in ch.removed]
+        lines += [f"- ✏️ Renamed {_kind(k)} **{a}** → **{b}**{_by(by)}" for k, a, b, by in ch.renamed]
+        lines.append("")
+    for title, d in ch.databases.items():
+        if not (d["added"] or d["removed"] or d["renamed"] or d["edited"]):
+            continue
+        lines += [f"## {title}", ""]
+        for row in d["added"]:
+            facts = "; ".join(f"{k}: {v}" for k, v in row["fields"].items() if v)
+            lines.append(f"- ➕ New: **{row['title']}**{_by(row.get('created_by') or row.get('by', ''))}"
+                         + (f" ({facts})" if facts else ""))
+        for row in d["edited"]:
+            when = _by(row.get("by", "")) + (f" (last edited {_when(row['edited'])})" if row["edited"] else "")
+            if row["fields"]:
+                lines.append(f"- ✏️ Edited: **{row['title']}**{when}")
+                lines += [f"  - {name}: {old or '(empty)'} → {new or '(empty)'}" for name, old, new in row["fields"]]
+            else:
+                lines.append(f"- ✏️ Edited: **{row['title']}**{when}: page content changed")
+        lines += [f"- ✏️ Renamed: **{a}** → **{b}**{_by(by)}" for a, b, by in d["renamed"]]
+        lines += [f"- ➖ Removed: **{row['title']}**" for row in d["removed"]]
+        lines.append("")
+    if ch.removed or any(d["removed"] for d in ch.databases.values()):
+        lines += ["_Notion does not say who removed a page or note, so removals are not attributed._", ""]
+    return "\n".join(lines)
+
+
+def render_baseline(new: Snapshot) -> str:
+    if not new.items and len(new.databases) == 1:  # a single page or database (feed)
+        db = next(iter(new.databases.values()))
+        lines = [f"# Change log: {new.workspace}", "", f"_First snapshot, taken {_when(new.taken_at)}._", "",
+                 f"**{db['title']}** has **{len(db['rows'])}** notes. Future loads and reloads will list what "
+                 "changed compared with this snapshot.", "", "## Notes", ""]
+        lines += [f"- **{r['title']}**{_by(r.get('by', ''))}" for r in sorted(db["rows"].values(), key=lambda r: r["title"].lower())]
+        return "\n".join(lines) + "\n"
+    rows = sum(len(d["rows"]) for d in new.databases.values())
+    lines = [f"# Change log: {new.workspace}", "",
+             f"_First snapshot, taken {_when(new.taken_at)}._", "",
+             f"This workspace has **{len(new.items)}** pages and databases"
+             + (f", and **{rows}** notes in **{len(new.databases)}** databases" if new.databases else "")
+             + ". Future refreshes will list what changed compared with this snapshot.", "",
+             "## Contents", ""]
+    lines += [f"- {_kind(i['kind']).capitalize()}: **{i['title']}**"
+              + (f" ({len(new.databases[iid]['rows'])} notes)" if iid in new.databases else "")
+              for iid, i in sorted(new.items.items(), key=lambda kv: kv[1]["title"].lower())]
+    return "\n".join(lines) + "\n"
+
+
+def render_removed_workspace(name: str, when: str) -> str:
+    return (f"# Change log: {name}\n\n_Refreshed {_when(when)}._\n\n"
+            "This workspace is **no longer available** to your account: access was removed, or the workspace "
+            "was deleted or renamed out of reach.\n")
+
+
+# ------------------------------------------------------------------- files
+def log_filename(workspace: str, when: datetime) -> str:
+    return f"Change log - {safe_filename(workspace)} - {when.strftime(TIMESTAMP)}.md"
+
+
+def write_log(folder: Path, workspace: str, text: str, when: Optional[datetime] = None) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    when = when or datetime.now()
+    path = folder / log_filename(workspace, when)
+    n = 2
+    while path.exists():
+        path = folder / log_filename(workspace, when).replace(".md", f" ({n}).md")
+        n += 1
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@dataclass
+class LogFile:
+    path: Path
+    workspace: str      # as in the file name, e.g. "Acme Corp (guest)" or "Acme Corp (guest) · Release Notes"
+    when: datetime
+
+    @property
+    def workspace_name(self) -> str:
+        """The workspace only (feed logs also name the page or database)."""
+        return self.workspace.split(FEED_SEPARATOR, 1)[0]
+
+
+def list_logs(folder: Path) -> list[LogFile]:
+    """Change logs in ``folder``, newest first."""
+    logs = []
+    if folder.is_dir():
+        for p in folder.glob("Change log - *.md"):
+            m = LOG_NAME.match(p.name)
+            if m:
+                logs.append(LogFile(p, m.group("workspace"), datetime.strptime(m.group("stamp"), TIMESTAMP)))
+    return sorted(logs, key=lambda l: (l.when, _copy_number(l.path.name)), reverse=True)
+
+
+def _copy_number(name: str) -> int:
+    """1 for "... 14-32-05.md", n for a same-second "... 14-32-05 (n).md"."""
+    m = re.search(r" \((\d+)\)\.md$", name)
+    return int(m.group(1)) if m else 1
+
+
+# ------------------------------------------------------------------ store
+class SnapshotStore:
+    """Previous snapshots, one JSON file per workspace, plus the list of known workspaces."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.folder.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, workspace_id: str) -> Path:
+        return self.folder / f"{re.sub(r'[^0-9A-Za-z_-]', '_', workspace_id)}.json"
+
+    def load(self, workspace_id: str) -> Optional[Snapshot]:
+        try:
+            return Snapshot.from_json(json.loads(self._path(workspace_id).read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def save(self, snap: Snapshot) -> None:
+        self._path(snap.workspace_id).write_text(json.dumps(snap.to_json(), ensure_ascii=False), encoding="utf-8")
+
+    def known(self) -> dict[str, str]:
+        try:
+            return json.loads((self.folder / "_workspaces.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def set_known(self, workspaces: dict[str, str]) -> None:
+        (self.folder / "_workspaces.json").write_text(json.dumps(workspaces, ensure_ascii=False), encoding="utf-8")
+
+    def forget(self, workspace_id: str) -> None:
+        try:
+            self._path(workspace_id).unlink()
+        except OSError:
+            pass
+
+
+# --------------------------------------------------------------- recording
+def record(source, workspaces: list[TreeNode], store: SnapshotStore, log_dir: Path, include_rows: bool = True,
+           always: bool = False, progress: Callable[[int, int, str], None] = lambda *_: None,
+           cancelled: Callable[[], bool] = lambda: False) -> list[Path]:
+    """Snapshot every workspace, compare with the previous refresh and write logs. Returns the logs written."""
+    written: list[Path] = []
+    now = datetime.now()
+    known = store.known()
+    current = {w.id: workspace_label(w) for w in workspaces}
+
+    for n, ws in enumerate(workspaces):
+        if cancelled():
+            return written
+        label = workspace_label(ws)
+        progress(n, len(workspaces), f"Checking {label} for changes…")
+        try:
+            new = take_snapshot(source, ws, include_rows, cancelled)
+        except Exception:
+            continue  # unreachable right now: keep the old snapshot, try again next refresh
+        old = store.load(ws.id)
+        if old is None:
+            written.append(write_log(log_dir, label, render_baseline(new), now))
+        else:
+            ch = compare(old, new)
+            if not ch.empty or always:
+                written.append(write_log(log_dir, label, render_changes(old, new, ch), now))
+        store.save(new)
+
+    for wid, name in known.items():
+        if wid not in current and not cancelled():  # access removed (or workspace gone)
+            written.append(write_log(log_dir, name, render_removed_workspace(name, now.isoformat()), now))
+            store.forget(wid)
+    store.set_known(current)
+    progress(len(workspaces), len(workspaces), "")
+    return written
+
+
+def record_feed(feed, workspace: str, store: SnapshotStore, log_dir: Path, always: bool = False) -> Optional[Path]:
+    """Compare a just-loaded page or database with the last time it was loaded; write a log if it changed."""
+    new = feed_snapshot(feed, workspace)
+    old = store.load(new.workspace_id)
+    path = None
+    if old is None:
+        path = write_log(log_dir, new.workspace, render_baseline(new))
+    else:
+        ch = compare(old, new)
+        if not ch.empty or always:
+            path = write_log(log_dir, new.workspace, render_changes(old, new, ch))
+    store.save(new)
+    return path
