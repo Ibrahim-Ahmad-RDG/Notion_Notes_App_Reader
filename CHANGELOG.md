@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.12.0] - 2026-10-08
+
+### Added
+- **Right-click menus to copy, cut, paste and select all**, in both editions:
+  - Text boxes (link box, filters, sign-in fields, Settings): Cut, Copy, Paste, Delete, Select All, with
+    entries greyed out when they don't apply. Token (password) fields allow Paste only.
+  - Read-only text (preview, hover popups, the guide): Copy and Select All.
+  - Notes table: Copy title, Copy row (tab-separated, pastes into Excel as cells), Copy link, Open in
+    Notion, Tick/Untick, Tick all shown, Untick all, Copy all shown rows. **Ctrl+C** copies the selected
+    row.
+  - Workspace, guest and Recent items: **Copy title** next to Copy link.
+- **Ctrl+A** selects all in text boxes and the preview (Tkinter edition).
+- The Getting started guide has a "Copy, cut and paste" section and the new shortcuts.
+
+### Fixed
+- PyQt6: right-clicking inside a hover preview could hide the preview while its menu was open.
+
 ## [1.11.0] - 2026-10-07
 
 ### Changed

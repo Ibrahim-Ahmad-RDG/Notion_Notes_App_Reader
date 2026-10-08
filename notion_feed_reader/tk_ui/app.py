@@ -28,7 +28,7 @@ from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
-from notion_feed_reader.tk_ui import theming
+from notion_feed_reader.tk_ui import edit_menu, theming
 from notion_feed_reader.tk_ui.guide_window import GuideWindow
 from notion_feed_reader.tk_ui.hover import HoverController
 from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
@@ -87,6 +87,8 @@ class App:
         self.hover.watch(self.table, self._table_hover_key)
         self.hover.watch(self.ws_tree, self._tree_hover_key)
         self.hover.watch(self.guest_tree, self._tree_hover_key)
+        # Right-click Cut/Copy/Paste/Select All (and Ctrl+A) for every text field, dialogs included.
+        edit_menu.install(root)
 
         # Dialogs get a title bar matching the theme when they appear.
         root.bind_class("Toplevel", "<Map>", lambda e: theming.set_title_bar(e.widget), add="+")
@@ -315,6 +317,9 @@ class App:
         self.table.bind("<Button-1>", self._on_table_click, add="+")
         self.table.bind("<space>", lambda _e: self._toggle_selected())
         self.table.bind("<Double-1>", self._on_table_double)
+        self.table.bind("<Button-3>", self._table_menu)
+        self.table.bind("<Control-c>", lambda _e: self._copy_rows())
+        self.table.bind("<Control-C>", lambda _e: self._copy_rows())
 
         bottom = ttk.Frame(split, padding=(8, 0, 8, 6))
         self.preview = tk.Text(bottom, relief="flat", borderwidth=1, highlightthickness=1)
@@ -577,13 +582,55 @@ class App:
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="Load into the table", command=lambda: self.load_feed(node.id))
         menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(page_url(node.id)))
+        menu.add_command(label="Copy title", command=lambda: self._copy(node.title, "Title"))
         menu.add_command(label="Copy link", command=lambda: self._copy(page_url(node.id)))
         menu.tk_popup(event.x_root, event.y_root)
 
-    def _copy(self, text: str) -> None:
+    def _copy(self, text: str, what: str = "Link") -> None:
         self.root.clipboard_clear()
         self.root.clipboard_append(text)
-        self.show_status("Link copied.", 3000)
+        self.show_status(f"{what} copied.", 3000)
+
+    # ------------------------------------------------------------- table menu
+    def _row_text(self, entry: Entry) -> str:
+        """A table row as tab-separated text (pastes into Excel as cells)."""
+        md = self.markdown_var.get()
+        cols = feed_view.columns(self.feed)
+        return "\t".join(feed_view.cell_display(self.feed, entry, c, md) for c in range(len(cols)))
+
+    def _copy_rows(self, entries: Optional[list[Entry]] = None) -> str:
+        entries = entries if entries is not None else [e for e in map(self._entry, self.table.selection()) if e]
+        if not entries or not self.feed:
+            return "break"
+        header = "\t".join(feed_view.columns(self.feed))
+        rows = [self._row_text(e) for e in entries]
+        self._copy("\n".join([header] + rows) if len(rows) > 1 else rows[0],
+                   "Row" if len(rows) == 1 else f"{len(rows)} rows")
+        return "break"
+
+    def _table_menu(self, event) -> str:
+        iid = self.table.identify_row(event.y)
+        entry = self._entry(iid) if iid else None
+        menu = tk.Menu(self.root, tearoff=False)
+        if entry:
+            self.table.selection_set(iid)
+            self.table.focus(iid)
+            menu.add_command(label="Copy title", command=lambda: self._copy(entry.title, "Title"))
+            menu.add_command(label="Copy row", accelerator="Ctrl+C", command=lambda: self._copy_rows([entry]))
+            menu.add_command(label="Copy link", command=lambda: self._copy(entry.url),
+                             state="normal" if entry.url else "disabled")
+            menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(entry.url),
+                             state="normal" if entry.url else "disabled")
+            menu.add_separator()
+            menu.add_command(label="Untick" if entry.id in self.checked else "Tick",
+                             command=lambda: self._toggle(entry.id))
+        if self.shown:
+            menu.add_command(label="Tick all shown", command=lambda: self._set_ticks(self.shown, True))
+            menu.add_command(label="Untick all", command=lambda: self._set_ticks(self.feed.entries, False))
+            menu.add_command(label="Copy all shown rows", command=lambda: self._copy_rows(list(self.shown)))
+        if menu.index("end") is not None:
+            menu.tk_popup(event.x_root, event.y_root)
+        return "break"
 
     # ------------------------------------------------------------------ feeds
     def load_from_url(self) -> None:
@@ -1036,6 +1083,7 @@ class App:
             menu.add_command(label="Unpin" if entry and entry.pinned else "Pin to top",
                              command=lambda: (self.recent.toggle_pin(url), self._save_recent()))
             menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(url))
+            menu.add_command(label="Copy title", command=lambda: self._copy(entry.label if entry else url, "Title"))
             menu.add_command(label="Copy link", command=lambda: self._copy(url))
             menu.add_separator()
             menu.add_command(label="Remove from list", command=lambda: (self.recent.remove(url), self._save_recent()))

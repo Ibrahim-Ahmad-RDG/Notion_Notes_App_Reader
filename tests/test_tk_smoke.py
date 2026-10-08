@@ -245,6 +245,47 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     assert seen == [("guide", True), ("sign_in",), ("sign_in",)]
     assert app.settings.get("guide_shown") is True
 
+    # Right-click edit menu: editable entry, password entry and read-only text.
+    from tkinter import ttk as _ttk
+    from notion_feed_reader.tk_ui import edit_menu
+    box = _ttk.Entry(root)
+    box.insert(0, "hello world")
+    box.selection_range(0, 5)
+    labels = {label: on for label, on, _ in edit_menu.actions(box) if label}
+    assert labels == {"Cut": True, "Copy": True, "Paste": labels["Paste"], "Delete": True, "Select All": True}
+    edit_menu.cut(box)
+    assert box.get() == " world" and root.clipboard_get() == "hello"
+    box.icursor("end")
+    edit_menu.paste(box)
+    assert box.get() == " worldhello"
+    edit_menu.select_all(box)
+    assert box.selection_get() == " worldhello"
+    secret = _ttk.Entry(root, show="•")
+    secret.insert(0, "token")
+    secret.selection_range(0, "end")
+    sl = {label: on for label, on, _ in edit_menu.actions(secret) if label}
+    assert sl["Copy"] is False and sl["Cut"] is False and sl["Paste"] is True
+    edit_menu.copy(secret)
+    assert root.clipboard_get() == "hello"  # unchanged: the token was not copied
+    # Read-only preview text: Copy and Select All only.
+    app.preview.focus_set()
+    edit_menu.select_all(app.preview)
+    pl = [label for label, _, _ in edit_menu.actions(app.preview) if label]
+    assert pl == ["Copy", "Select All"]
+    edit_menu.copy(app.preview)
+    assert root.clipboard_get().startswith(app.preview.get("1.0", "1.end"))
+    box.destroy()
+    secret.destroy()
+
+    # Right-click on the table: copy title / row; Ctrl+C copies the selected row.
+    first = app.table.get_children()[0]
+    entry = app._entry(first)
+    app.table.selection_set(first)
+    app._copy_rows()
+    assert root.clipboard_get().split("\t")[0] == entry.title and "\n" not in root.clipboard_get()
+    app._copy_rows(list(app.shown))
+    assert root.clipboard_get().split("\n")[0].startswith("Title\t")
+
     # Recent: grouped under the workspace (like the Workspaces tree), saved, reopenable, pinnable.
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert saved["recent_sources"][0]["title"] == "DW Release Notes"
