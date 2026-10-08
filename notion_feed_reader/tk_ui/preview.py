@@ -281,6 +281,13 @@ class PreviewRenderer:
     def _indent_left(self, level: int) -> int:
         return level * INDENT
 
+    def render_blocks(self, blocks: list[Block]) -> None:
+        """Render a whole document (e.g. a change log parsed from Markdown)."""
+        self.clear()
+        self.text.configure(state="normal")
+        self._blocks(blocks, 0)
+        self.text.configure(state="disabled")
+
     def render_sections(self, title: str, sections) -> list[str]:
         """Render a document made of sections (e.g. the guide); returns a text mark per section."""
         self.clear()

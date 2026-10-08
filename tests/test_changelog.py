@@ -115,3 +115,22 @@ def test_unknown_editors_are_left_out(tmp_path):
     src.rows["r1"] = ("Version 1.0", "1.0", "Archived", 9, "")
     text = record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
     assert "✏️ Edited: **Version 1.0** (last edited" in text and "Changed by" not in text
+
+
+
+def test_snapshots_are_kept_per_account(tmp_path):
+    a = changelog.snapshot_store(tmp_path, "Ana@Example.com")
+    assert a.folder == changelog.snapshot_store(tmp_path, " ana@example.com").folder
+    assert a.folder != changelog.snapshot_store(tmp_path, "sam@example.com").folder
+    assert changelog.snapshot_store(tmp_path, "").folder.name == "default"
+
+
+def test_locked_source_and_feed_wording(tmp_path):
+    import threading
+    lock = threading.Lock()
+    src = changelog.LockedSource(Source(), lock)
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    assert record(src, [GUEST], store, logs) and not lock.locked()
+    record_feed(src.load_feed("db"), "", store, logs)
+    text = record_feed(src.load_feed("db"), "", store, logs, always=True).read_text(encoding="utf-8")
+    assert "_Loaded " in text and "compared with the load of" in text and "No changes since the last load." in text

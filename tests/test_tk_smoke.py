@@ -37,7 +37,7 @@ def _wait(root, condition, timeout=5.0):
             raise AssertionError("timed out")
 
 
-def test_tk_main_window_flow(root, tmp_path, monkeypatch):
+def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     from notion_feed_reader.tk_ui.app import App
     from notion_feed_reader.tk_ui.settings import Settings
 
@@ -315,6 +315,39 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     app.recent.remove(url)
     app._save_recent()
     assert "appear here" in app.recent_tree.item(app.recent_tree.get_children()[0], "text")
+
+    # Change logs: refreshing the workspaces and loading a feed write logs (in the test's private home).
+    import threading
+    from notion_feed_reader.changelog import default_log_dir, list_logs
+    assert str(default_log_dir()).startswith(str(private_folders))
+
+    def names():
+        return {log.workspace for log in list_logs(default_log_dir())}
+    _wait(root, lambda: app.changelog_task is None and threading.active_count() == 1
+          and {"Altodata (guest)", "My workspace", "Altodata (guest) · DW Release Notes"} <= names())
+    viewer = app.open_change_logs()
+    assert list(viewer.workspace.cget("values")) == ["All workspaces", "Altodata (guest)", "My workspace"]
+    viewer.workspace_var.set("My workspace")
+    viewer._fill_list()
+    assert viewer.list.size() >= 1 and viewer.list.get(0).endswith("My workspace")
+    assert "Change log: My workspace" in viewer.text.get("1.0", "end")
+    assert app.open_change_logs() is viewer  # one window, brought to the front
+    # Settings → Change log: a custom folder is used straight away.
+    from notion_feed_reader.preferences import Preferences
+    from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
+    dlg = SettingsDialog(root, Preferences.load(app.settings.get), app.apply_preferences,
+                         view_change_logs=app.open_change_logs)
+    assert dlg.notebook.tab(dlg.notebook.index("end") - 1, "text") == "Change log"
+    assert dlg.v["cl_enabled"].get() and dlg.v["cl_feeds"].get()
+    dlg.v["cl_dir"].set(str(tmp_path / "my logs"))
+    dlg._ok()
+    assert app.settings.get("changelog_dir") == str(tmp_path / "my logs")
+    assert viewer.folder == tmp_path / "my logs" and viewer.list.size() == 0
+    app.prefs.changelog_always = True
+    app.reload_feed()
+    _wait(root, lambda: viewer.list.size() == 1)
+    assert viewer.list.get(0).endswith("Altodata (guest) · DW Release Notes")
+    viewer.destroy()
     app.close()
 
 

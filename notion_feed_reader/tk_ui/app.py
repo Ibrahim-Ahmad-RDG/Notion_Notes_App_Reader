@@ -16,7 +16,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
-from notion_feed_reader import APP_NAME, __version__, auth, feed_view, themes
+from notion_feed_reader import APP_NAME, __version__, auth, changelog, feed_view, themes
 from notion_feed_reader.errors import log_dir, log_exception
 from notion_feed_reader.export import FORMATS, run_export, safe_filename
 
@@ -29,6 +29,7 @@ from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
+from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import edit_menu, theming
@@ -38,7 +39,7 @@ from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
 from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
 from notion_feed_reader.tk_ui.preview import PreviewRenderer
 from notion_feed_reader.tk_ui.settings import Settings
-from notion_feed_reader.tk_ui.tasks import TaskRunner
+from notion_feed_reader.tk_ui.tasks import SOURCE_LOCK, Task, TaskRunner
 
 TICK_ON, TICK_OFF = "☑", "☐"
 URL_HINT = "Paste a Notion page or database link…"
@@ -55,6 +56,8 @@ class App:
         self.creds: Optional[auth.Credentials] = None
         self.account_name = ""
         self.feed: Optional[Feed] = None
+        self.changelog_task: Optional[Task] = None      # change-log check running after a refresh
+        self.changelog_window: Optional[ChangeLogWindow] = None
         self.checked: set[str] = set()
         self.shown: list[Entry] = []
         self.sort_column = 0
@@ -147,6 +150,8 @@ class App:
         view_menu.add_command(label="Refresh workspaces", accelerator="F5", command=self.refresh_workspaces)
         view_menu.add_command(label="Reload feed", accelerator="Ctrl+R", command=self.reload_feed)
         view_menu.add_separator()
+        view_menu.add_command(label="Change logs…", accelerator="Ctrl+L", command=self.open_change_logs)
+        view_menu.add_separator()
         view_menu.add_checkbutton(label="Format Markdown typed in Notion text", variable=self.markdown_var,
                                   command=self._on_markdown_toggled)
         view_menu.add_checkbutton(label="Preview on hover", variable=self.hover_var,
@@ -177,6 +182,7 @@ class App:
         self.root.bind_all("<Control-comma>", lambda _e: self.open_settings())
         self.root.bind_all("<Control-q>", lambda _e: self.close())
         self.root.bind_all("<Control-r>", lambda _e: self.reload_feed())
+        self.root.bind_all("<Control-l>", lambda _e: self.open_change_logs())
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
         self.root.bind_all("<F1>", lambda _e: self.open_guide())
 
@@ -200,6 +206,7 @@ class App:
             b.pack(side="left", padx=(0, 4))
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
         self.btn_export.pack(side="left")
+        ttk.Button(bar, text="Change logs…", command=self.open_change_logs).pack(side="left", padx=(4, 0))
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
         ttk.Button(bar, text="Settings…", command=self.open_settings).pack(side="left")
         ttk.Separator(self.root, orient="horizontal").pack(side="top", fill="x")
@@ -456,6 +463,9 @@ class App:
         self.renderer.clear("Select a note to preview it.")
         self.count_label.configure(text="")
         self.workspace_nodes = {}
+        if self.changelog_task:
+            self.changelog_task.cancel()
+            self.changelog_task = None
 
     def _set_signed_in(self, on: bool) -> None:
         state_on, state_off = (["!disabled"], ["disabled"])
@@ -517,6 +527,7 @@ class App:
             if not members:
                 self.ws_tree.insert("", "end", text="None of your own — see Guest workspaces." if guests
                                     else "No workspaces — paste a page link above.")
+            self._record_changes(list(self.workspace_nodes.values()))
 
         def fail(exc: Exception) -> None:
             for tree in (self.guest_tree, self.ws_tree):
@@ -671,7 +682,9 @@ class App:
             self.feed_title.configure(text=feed.title)
             self.feed_link.configure(text="open in Notion")
             self.renderer.clear("Select a note to preview it.")
-            self.show_status(f"Loaded {len(feed.entries)} note(s).", 5000)
+            logged = self._record_feed(feed)
+            self.show_status(f"Loaded {len(feed.entries)} note(s)." + (
+                " Change log written — View → Change logs (Ctrl+L)." if logged else ""), 8000 if logged else 5000)
             self.settings.set("last_source", feed.url)
             self._remember_recent(feed)
             rows = self.table.get_children()
@@ -975,7 +988,8 @@ class App:
                               clear_recent=self._clear_recent, clear_filters=self._clear_filters,
                               open_data_folder=lambda: _open_path(log_dir()),
                               account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
-                              sign_in=self.sign_in, sign_out=self.sign_out, tab=tab)
+                              sign_in=self.sign_in, sign_out=self.sign_out,
+                              view_change_logs=self.open_change_logs, tab=tab)
 
     def _account_status(self) -> list[str]:
         saved = (auth.load() is not None) if self.creds else None
@@ -1007,7 +1021,83 @@ class App:
         entry = self._current_entry()
         if entry:
             self._show_entry(entry)
+        if self._change_logs_open():
+            self.changelog_window.set_folder(prefs.changelog_folder)
         self.show_status("Settings saved.", 3000)
+
+    # ------------------------------------------------------------- change log
+    def _snapshots(self) -> changelog.SnapshotStore:
+        return changelog.snapshot_store(log_dir(), self.account_name)
+
+    def _record_changes(self, workspaces: list[TreeNode]) -> None:
+        """After a refresh: compare every workspace with the last refresh and write change logs."""
+        if not (self.prefs.changelog_enabled and self.source and workspaces) or self.changelog_task:
+            return
+        source = changelog.LockedSource(self.source, SOURCE_LOCK)
+        task_box: list[Task] = []
+
+        def current() -> bool:  # ignore results of a check that was cancelled (sign-out, account switch)
+            return bool(task_box) and self.changelog_task is task_box[0]
+
+        def ok(paths) -> None:
+            if not current():
+                return
+            self.changelog_task = None
+            if paths:
+                self.show_status(f"Change log: {len(paths)} log(s) written — View → Change logs (Ctrl+L).", 10000)
+                if self._change_logs_open():
+                    self.changelog_window.reload()
+            else:
+                self.show_status("Change log: no changes since the last refresh.", 5000)
+
+        def fail(exc: Exception) -> None:
+            if not current():
+                return
+            self.changelog_task = None
+            log_exception(type(exc), exc, exc.__traceback__)
+            self.show_status(f"Could not write the change log: {exc}", 10000)
+
+        def progress(_done: int, _total: int, text: str) -> None:
+            if text and current():
+                self.show_status(text)
+
+        task = self.runner.run(changelog.record, source, workspaces, self._snapshots(), self.prefs.changelog_folder,
+                               include_rows=self.prefs.changelog_rows, always=self.prefs.changelog_always,
+                               on_done=ok, on_failed=fail, on_progress=progress, report_progress=True, lock=None)
+        task_box.append(task)
+        self.changelog_task = task
+
+    def _record_feed(self, feed: Feed) -> Optional[Path]:
+        """After a load or reload: log what changed in this page or database. Never stops the load."""
+        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds):
+            return None
+        ws = self.workspace_nodes.get(feed.workspace_id)
+        label = changelog.workspace_label(ws) if ws else feed.workspace
+        try:
+            path = changelog.record_feed(feed, label, self._snapshots(), self.prefs.changelog_folder,
+                                         always=self.prefs.changelog_always)
+        except Exception as exc:  # e.g. the log folder is not writable
+            log_exception(type(exc), exc, exc.__traceback__)
+            self.show_status(f"Could not write the change log: {exc}", 10000)
+            return None
+        if path and self._change_logs_open():
+            self.changelog_window.reload()
+        return path
+
+    def _change_logs_open(self) -> bool:
+        return self.changelog_window is not None and bool(self.changelog_window.winfo_exists())
+
+    def open_change_logs(self) -> ChangeLogWindow:
+        if self._change_logs_open():
+            self.changelog_window.reload()
+        else:
+            ws = self.workspace_nodes.get(self.feed.workspace_id) if self.feed else None
+            self.changelog_window = ChangeLogWindow(
+                self.root, self.prefs.changelog_folder, workspace=changelog.workspace_label(ws) if ws else "",
+                font_size=self.prefs.preview_font_size, open_settings=lambda: self.open_settings("Change log"))
+        self.changelog_window.deiconify()
+        self.changelog_window.lift()
+        return self.changelog_window
 
     def _clear_recent(self) -> None:
         self.recent.clear_unpinned()
@@ -1098,8 +1188,9 @@ class App:
         messagebox.showinfo(
             "About",
             f"{APP_NAME} {__version__} (Tkinter edition)\n\n"
-            "Reads Notion pages and databases, including workspaces you are a guest in, and exports them "
-            f"as Markdown or HTML.\n\nSettings: {self.settings.path}\nPython {sys.version.split()[0]}, "
+            "Reads Notion pages and databases, including workspaces you are a guest in, exports them "
+            "as Markdown, HTML or Word, and keeps change logs of what changed between refreshes.\n\n"
+            f"Settings: {self.settings.path}\nPython {sys.version.split()[0]}, "
             f"Tk {self.root.tk.call('info', 'patchlevel')}",
             parent=self.root,
         )

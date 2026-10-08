@@ -7,12 +7,19 @@ written per workspace, named so it is easy to find:
 
     Change log - Acme Corp (guest) - 2026-10-08 14-32-05.md
 
-Snapshots are kept in the app data folder; logs go to a folder the user picks.
+Loading or reloading a page or database does the same for that one feed:
+
+    Change log - Acme Corp (guest) · Release Notes - 2026-10-08 14-35-10.md
+
+Snapshots are kept in the app data folder, per account; logs go to a folder
+the user picks. Logs say who made each change when Notion shares it.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +43,31 @@ def default_log_dir() -> Path:
 
 def workspace_label(node: TreeNode) -> str:
     return node.title + (" (guest)" if node.is_guest else "")
+
+
+def snapshot_store(app_data: Path, account: str) -> "SnapshotStore":
+    """The snapshots of one account (so switching accounts never reports the other's workspaces as removed)."""
+    key = hashlib.sha1(account.strip().lower().encode("utf-8")).hexdigest()[:12] if account.strip() else "default"
+    return SnapshotStore(app_data / "snapshots" / key)
+
+
+class LockedSource:
+    """Wraps a Notion client so each call takes ``lock`` on its own.
+
+    A change-log check makes many calls; holding the lock per call instead of for
+    the whole check lets the user keep browsing while it runs.
+    """
+
+    def __init__(self, source, lock: threading.Lock) -> None:
+        self._source, self._lock = source, lock
+
+    def list_children(self, node):
+        with self._lock:
+            return self._source.list_children(node)
+
+    def load_feed(self, target_id: str):
+        with self._lock:
+            return self._source.load_feed(target_id)
 
 
 # ----------------------------------------------------------------- snapshot
@@ -192,10 +224,12 @@ def _kind(kind: str) -> str:
 
 
 def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
+    event = "load" if new.workspace_id.startswith("feed-") else "refresh"
     lines = [f"# Change log: {new.workspace}", "",
-             f"_Refreshed {_when(new.taken_at)}, compared with the refresh of {_when(old.taken_at)}._", ""]
+             f"_{event.capitalize()}ed {_when(new.taken_at)}, compared with the {event} of {_when(old.taken_at)}._",
+             ""]
     if ch.empty:
-        lines += ["No changes since the last refresh.", ""]
+        lines += [f"No changes since the last {event}.", ""]
         return "\n".join(lines)
     summary = [f"{n} {label}" for label, n in ch.counts().items() if n]
     lines += ["## Summary", "", "- " + "\n- ".join(summary), ""]

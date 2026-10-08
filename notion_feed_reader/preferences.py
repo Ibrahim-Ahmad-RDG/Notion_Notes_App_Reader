@@ -45,6 +45,18 @@ class Preferences:
     auto_sign_in: bool = True               # use the saved sign-in at start-up
     login_method: str = "browser"           # tab the sign-in window opens on (see LOGIN_METHODS)
     clear_browser_on_sign_out: bool = True  # sign out also clears the Notion login cookies
+    # Change log (see notion_feed_reader.changelog)
+    changelog_enabled: bool = True          # write a log of what changed when workspaces are refreshed
+    changelog_dir: str = ""                 # "" = changelog.default_log_dir()
+    changelog_rows: bool = True             # also compare the notes inside databases
+    changelog_feeds: bool = True            # log changes when a page or database is loaded or reloaded
+    changelog_always: bool = False          # write a log even when nothing changed
+
+    @property
+    def changelog_folder(self):
+        from pathlib import Path
+        from notion_feed_reader.changelog import default_log_dir
+        return Path(self.changelog_dir).expanduser() if self.changelog_dir.strip() else default_log_dir()
 
     def normalized(self) -> "Preferences":
         """A copy with every value valid: known theme, numbers within LIMITS."""
