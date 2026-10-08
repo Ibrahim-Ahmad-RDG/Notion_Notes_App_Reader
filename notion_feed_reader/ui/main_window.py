@@ -19,7 +19,7 @@ from notion_feed_reader import APP_NAME, __version__, auth, changelog
 from notion_feed_reader.export import FORMATS, run_export, safe_filename
 from notion_feed_reader import feed_view, themes
 from notion_feed_reader.export.html import entry_to_html_fragment
-from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
+from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, START_HINT, START_TITLE, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
@@ -211,7 +211,7 @@ class MainWindow(QMainWindow):
         self.resizeDocks([dock], [360], Qt.Orientation.Horizontal)
 
     def _build_central(self) -> None:
-        self.feed_title = QLabel("<h2>No feed loaded</h2>")
+        self.feed_title = QLabel(f"<h2>{START_TITLE}</h2>")
         self.feed_title.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.feed_title.setOpenExternalLinks(True)
 
@@ -267,7 +267,7 @@ class MainWindow(QMainWindow):
 
         self.preview = QTextBrowser()
         self.preview.setOpenExternalLinks(True)
-        self.preview.setHtml("<p style='color:#888'>Select a note to preview it.</p>")
+        self.preview.setHtml(_start_html())
 
         top = QWidget()
         tl = QVBoxLayout(top)
@@ -327,7 +327,7 @@ class MainWindow(QMainWindow):
                 auth.clear()
             if self.creds:
                 self._reset_view()  # switching account: drop what the previous account loaded
-            self._activate(dialog.credentials, dialog.display_name, load_last=not dialog.source_url)
+            self._activate(dialog.credentials, dialog.display_name, reopen=not dialog.source_url)
             if dialog.source_url:
                 self.url_edit.setText(dialog.source_url)
                 self.load_from_url()
@@ -355,7 +355,7 @@ class MainWindow(QMainWindow):
 
         self.runner.run(source.whoami, on_done=ok, on_failed=fail, lock=None)
 
-    def _activate(self, creds: auth.Credentials, name: str, source=None, load_last: bool = True) -> None:
+    def _activate(self, creds: auth.Credentials, name: str, source=None, reopen: bool = True) -> None:
         self.creds = creds
         self.account_name = name
         self.source = source or auth.make_source(creds)
@@ -365,7 +365,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Signed in.", 4000)
         self.refresh_workspaces()
         last = self.settings.value("last_source", "")
-        if load_last and self.prefs.reopen_last and last and not self.feed:
+        if reopen and self.prefs.reopen_last_feed and last and not self.feed:
             self.url_edit.setText(last)
             self.load_from_url()
 
@@ -385,13 +385,32 @@ class MainWindow(QMainWindow):
         self.user_label.setText("Not signed in")
         self._set_signed_in(False)
 
-    def _reset_view(self) -> None:
-        """Forget everything loaded through the current account."""
+    def _clear_feed(self) -> None:
+        """Back to the empty start page: no feed, no table, no preview, no filters."""
         self.feed = None
+        self.loading_bodies.clear()
         self.model.set_feed(None)
         self.filter_panel.set_feed(None, [])
         self.filters_btn.setChecked(False)
+        self.filter_edit.clear()
+        self.url_edit.clear()
         self.hover.hide()
+        self.feed_title.setText(f"<h2>{START_TITLE}</h2>")
+        self.preview.setHtml(_start_html())
+        self.count_label.setText("")
+
+    def housekeeping(self) -> None:
+        """Before closing: clear the feed on screen. The next start opens on the empty start page,
+        unless "Reopen what I was viewing last time" is ticked."""
+        if self.prefs.reopen_last_feed and self.feed and self.feed.url:
+            self.settings.setValue("last_source", self.feed.url)
+        elif not self.prefs.reopen_last_feed:
+            self.settings.remove("last_source")  # also left behind by versions that always reopened it
+        self._clear_feed()
+
+    def _reset_view(self) -> None:
+        """Forget everything loaded through the current account."""
+        self._clear_feed()
         self.page_previews.clear()
         self.tree.clear()
         self.guest_tree.clear()
@@ -399,8 +418,6 @@ class MainWindow(QMainWindow):
         if self.changelog_task:
             self.changelog_task.cancel()
             self.changelog_task = None
-        self.feed_title.setText("<h2>No feed loaded</h2>")
-        self.preview.clear()
 
     def _set_signed_in(self, on: bool) -> None:
         self.act_login.setEnabled(not on)
@@ -615,13 +632,12 @@ class MainWindow(QMainWindow):
             logged = self._record_feed(feed)
             self.statusBar().showMessage(f"Loaded {len(feed.entries)} note(s)." + (
                 " Change log written — View → Change logs (Ctrl+L)." if logged else ""), 8000 if logged else 5000)
-            self.settings.setValue("last_source", feed.url)
             self._remember_recent(feed)
             if self.proxy.rowCount():
                 self.table.selectRow(0)
 
         def fail(exc: Exception) -> None:
-            self.feed_title.setText("<h2>No feed loaded</h2>" if not self.feed else
+            self.feed_title.setText(f"<h2>{START_TITLE}</h2>" if not self.feed else
                                     f"<h2>{_esc(self.feed.title)}</h2>")
             self._on_error("Could not load")(exc)
 
@@ -1115,7 +1131,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.settings.setValue("geometry", self.saveGeometry())
+        self.housekeeping()
         super().closeEvent(event)
+
+
+def _start_html() -> str:
+    return (f"<h3 style='color:#888'>{_esc(START_TITLE)}</h3>"
+            f"<p style='color:#888'>{_esc(START_HINT)}</p>")
 
 
 def _esc(text: str) -> str:

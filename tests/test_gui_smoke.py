@@ -49,7 +49,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
 
     w = MainWindow()
     creds = auth.Credentials(auth.MODE_SESSION, "x")
-    w._activate(creds, "Test User", source=FakeSource(), load_last=False)
+    w._activate(creds, "Test User", source=FakeSource())
     # Guest workspaces get their own section, opened to show what was shared; own workspaces stay below.
     _wait(app, lambda: w.guest_tree.topLevelItemCount() == 1 and "Altodata" in w.guest_tree.topLevelItem(0).text(0))
     guest = w.guest_tree.topLevelItem(0)
@@ -159,7 +159,6 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     dlg.font_size.setValue(14)
     dlg.hover_delay.setValue(1500)
     dlg.recent_limit.setValue(5)
-    dlg.reopen.setChecked(False)
     dlg.fmt.setCurrentIndex(dlg.fmt.findData("html"))
     dlg.markdown.setChecked(False)
     dlg.applied.connect(w.apply_preferences)
@@ -169,7 +168,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     assert w.hover._show_timer.interval() == 1500 and w.recent.limit == 5
     assert not w.act_markdown.isChecked() and w.export_options.fmt == "html"
     reloaded = Preferences.load(w._qget)
-    assert (reloaded.theme, reloaded.reopen_last, reloaded.preview_font_size) == ("dark", False, 14)
+    assert (reloaded.theme, reloaded.recent_limit, reloaded.preview_font_size) == ("dark", 5, 14)
     dlg.set_values(Preferences())  # Restore defaults fills the form only...
     assert Preferences.load(w._qget).theme == "dark"  # ...nothing saved until Apply/OK
     dlg._apply()
@@ -226,8 +225,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     assert dlg.account_label.text() == "Not signed in." and not dlg.sign_out_btn.isEnabled()
     assert dlg.sign_in_btn.text() == "Sign in…"
     dlg.deleteLater()
-    w._activate(auth_mod.Credentials(auth_mod.MODE_SESSION, "x"), "Test User", source=FakeSource(),
-                load_last=False)
+    w._activate(auth_mod.Credentials(auth_mod.MODE_SESSION, "x"), "Test User", source=FakeSource())
     w.load_feed("db")
     _wait(app, lambda: w.feed is not None)
     w.filter_edit.setText("")
@@ -313,4 +311,33 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     _wait(app, lambda: viewer.list.count() == 1)
     assert viewer.list.item(0).text().endswith("Altodata (guest) · DW Release Notes")
     viewer.close()
+
+    # Housekeeping on close: the feed on screen is cleared and not reopened; the next start is empty.
+    from notion_feed_reader.feed_view import START_TITLE
+    QSettings().setValue("last_source", "https://www.notion.so/left-by-an-older-version")
+    assert w.feed is not None and w.proxy.rowCount() == 3
     w.close()
+    assert w.feed is None and w.proxy.rowCount() == 0 and START_TITLE in w.feed_title.text()
+    assert "select a feed" in w.preview.toPlainText().lower() and w.url_edit.text() == ""
+    assert QSettings().value("last_source") is None
+    fresh = MainWindow()
+    fresh._activate(creds, "Test User", source=FakeSource())
+    _wait(app, lambda: fresh.guest_tree.topLevelItemCount() == 1)
+    assert fresh.feed is None and START_TITLE in fresh.feed_title.text()
+    # With "Reopen what I was viewing last time" ticked, the feed is remembered and reopened.
+    dlg = SettingsDialog(Preferences.load(fresh._qget), fresh)
+    assert not dlg.reopen.isChecked()  # off by default
+    dlg.reopen.setChecked(True)
+    dlg.applied.connect(fresh.apply_preferences)
+    dlg._apply()
+    dlg.deleteLater()
+    fresh.load_feed("db")
+    _wait(app, lambda: fresh.feed is not None)
+    fresh.close()
+    assert fresh.feed is None and QSettings().value("last_source") == FakeSource().load_feed("db").url
+    again = MainWindow()
+    again._activate(creds, "Test User", source=FakeSource())
+    _wait(app, lambda: again.feed is not None and again.proxy.rowCount() == 3)
+    again.prefs.reopen_last_feed = False
+    again.close()
+    assert QSettings().value("last_source") is None

@@ -171,7 +171,7 @@ def main() -> int:
     root.geometry("1180x720+40+40")
     root.attributes("-topmost", True)
     source = SampleSource()
-    app._activate(sample_creds, "Alex Example <alex@example.com>", source=source, load_last=False)
+    app._activate(sample_creds, "Alex Example <alex@example.com>", source=source)
     settle(root, 1.5)
     app.load_feed("db")
     settle(root, 1.5)

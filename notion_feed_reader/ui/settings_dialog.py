@@ -62,7 +62,7 @@ class SettingsDialog(QDialog):
     # --------------------------------------------------------------- tabs
     def _general_tab(self, clear_recent, clear_filters, open_data_folder) -> QWidget:
         w = QWidget()
-        self.reopen = QCheckBox("Reopen the last page or database when the app starts")
+        self.reopen = QCheckBox("Reopen what I was viewing last time (otherwise the app starts on an empty page)")
         self.recent_limit = QSpinBox()
         self.recent_limit.setRange(*LIMITS["recent_limit"])
         self.recent_limit.setSuffix(" items")
@@ -245,7 +245,7 @@ class SettingsDialog(QDialog):
 
     # ------------------------------------------------------------- values
     def set_values(self, p: Preferences) -> None:
-        self.reopen.setChecked(p.reopen_last)
+        self.reopen.setChecked(p.reopen_last_feed)
         self.recent_limit.setValue(p.recent_limit)
         self.theme.setCurrentIndex(max(0, self.theme.findData(p.theme)))
         self.font_size.setValue(p.preview_font_size)
@@ -278,7 +278,7 @@ class SettingsDialog(QDialog):
             checked_only=bool(self.scope.currentData()), include_properties=self.props.isChecked(),
             include_body=self.body.isChecked(), interpret_markdown=self.export_md.isChecked(),
         )
-        return replace(self._base, reopen_last=self.reopen.isChecked(), recent_limit=self.recent_limit.value(),
+        return replace(self._base, reopen_last_feed=self.reopen.isChecked(), recent_limit=self.recent_limit.value(),
                        theme=self.theme.currentData(), preview_font_size=self.font_size.value(),
                        interpret_markdown=self.markdown.isChecked(), hover_preview=self.hover.isChecked(),
                        hover_delay_ms=self.hover_delay.value(), export_options=export,

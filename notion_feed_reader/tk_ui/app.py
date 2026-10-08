@@ -22,7 +22,7 @@ from notion_feed_reader.export import FORMATS, run_export, safe_filename
 
 SAVE_TYPES = {"markdown": ("Markdown", "*.md"), "html": ("HTML", "*.html *.htm"),
               "docx": ("Word document", "*.docx")}
-from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
+from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, START_HINT, START_TITLE, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
@@ -286,7 +286,7 @@ class App:
         top = ttk.Frame(split, padding=(8, 6, 8, 0))
         title_row = ttk.Frame(top)
         title_row.pack(fill="x")
-        self.feed_title = ttk.Label(title_row, text="No feed loaded", font=("TkDefaultFont", 14, "bold"))
+        self.feed_title = ttk.Label(title_row, text=START_TITLE, font=("TkDefaultFont", 14, "bold"))
         self.feed_title.pack(side="left")
         self.feed_link = ttk.Label(title_row, text="", style="Link.TLabel", cursor="hand2")
         self.feed_link.pack(side="left", padx=10)
@@ -339,7 +339,7 @@ class App:
         psb.pack(side="right", fill="y")
         self.renderer = PreviewRenderer(self.preview)
         self.renderer.set_base_size(self.prefs.preview_font_size)
-        self.renderer.clear("Select a note to preview it.")
+        self.renderer.clear(START_HINT)
 
         split.add(top, weight=1)
         split.add(bottom, weight=1)
@@ -418,7 +418,7 @@ class App:
 
         self.runner.run(source.whoami, on_done=ok, on_failed=fail, lock=None)
 
-    def _activate(self, creds: auth.Credentials, name: str, source=None, load_last: bool = True) -> None:
+    def _activate(self, creds: auth.Credentials, name: str, source=None, reopen: bool = True) -> None:
         self.creds = creds
         self.account_name = name
         self.source = source or auth.make_source(creds)
@@ -428,7 +428,7 @@ class App:
         self.show_status("Signed in.", 4000)
         self.refresh_workspaces()
         last = self.settings.get("last_source", "")
-        if load_last and self.prefs.reopen_last and last and not self.feed:
+        if reopen and self.prefs.reopen_last_feed and last and not self.feed:
             self.url_var.set(last)
             self.load_from_url()
 
@@ -449,23 +449,40 @@ class App:
     def _reset_view(self) -> None:
         """Forget everything loaded through the current account."""
         self.feed = None
-        self.checked.clear()
-        self.hover.hide()
+        self._clear_feed()
         self.page_previews.clear()
         self.ws_tree.delete(*self.ws_tree.get_children())
         self.guest_tree.delete(*self.guest_tree.get_children())
-        self._set_columns([])
-        self.filter_panel.set_feed(None, [])
-        if self.filters_visible:
-            self._toggle_filters()
-        self.feed_title.configure(text="No feed loaded")
-        self.feed_link.configure(text="")
-        self.renderer.clear("Select a note to preview it.")
-        self.count_label.configure(text="")
         self.workspace_nodes = {}
         if self.changelog_task:
             self.changelog_task.cancel()
             self.changelog_task = None
+
+    def _clear_feed(self) -> None:
+        """Back to the empty start page: no feed, no table, no preview, no filters."""
+        self.feed = None
+        self.checked.clear()
+        self.loading_bodies.clear()
+        self.hover.hide()
+        self._set_columns([])
+        self.filter_panel.set_feed(None, [])
+        if self.filters_visible:
+            self._toggle_filters()
+        if _real_text(self.url_var):
+            self.url_var.set("")
+        self.feed_title.configure(text=START_TITLE)
+        self.feed_link.configure(text="")
+        self.renderer.clear(START_HINT)
+        self.count_label.configure(text="")
+
+    def housekeeping(self) -> None:
+        """Before closing: clear the feed on screen. The next start opens on the empty start page,
+        unless "Reopen what I was viewing last time" is ticked."""
+        if self.prefs.reopen_last_feed and self.feed and self.feed.url:
+            self.settings.set("last_source", self.feed.url)
+        elif not self.prefs.reopen_last_feed:
+            self.settings.remove("last_source")  # also left behind by versions that always reopened it
+        self._clear_feed()
 
     def _set_signed_in(self, on: bool) -> None:
         state_on, state_off = (["!disabled"], ["disabled"])
@@ -685,7 +702,6 @@ class App:
             logged = self._record_feed(feed)
             self.show_status(f"Loaded {len(feed.entries)} note(s)." + (
                 " Change log written — View → Change logs (Ctrl+L)." if logged else ""), 8000 if logged else 5000)
-            self.settings.set("last_source", feed.url)
             self._remember_recent(feed)
             rows = self.table.get_children()
             if rows:
@@ -1197,6 +1213,7 @@ class App:
 
     def close(self) -> None:
         self.settings.set("geometry", self.root.geometry())
+        self.housekeeping()
         self.runner.close()
         self.root.destroy()
 

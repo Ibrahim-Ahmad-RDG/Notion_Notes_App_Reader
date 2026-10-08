@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.15.0] - 2026-10-08
+
+### Changed
+- **Clean start.** Closing the app now clears the page or database on screen (housekeeping), and the app
+  starts on an empty page: *Please select a feed to get started*, with a hint on where to pick one. This
+  also drops anything a previous session left half-loaded, such as items still shown as "Untitled".
+- Signing out, or switching account, returns to the same empty page.
+
+### Added
+- **Settings → General → Reopen what I was viewing last time**, off by default, to carry on where you
+  left off. It replaces the old *Reopen the last page or database* option, which was on for everyone;
+  that saved value is no longer used, so every install starts clean until the new box is ticked.
+
 ## [1.14.1] - 2026-10-08
 
 ### Fixed
