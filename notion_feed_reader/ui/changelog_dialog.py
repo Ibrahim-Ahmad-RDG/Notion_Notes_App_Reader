@@ -22,7 +22,7 @@ class ChangeLogDialog(QDialog):
                  open_settings: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Change logs")
-        self.resize(1000, 640)
+        self.resize(1120, 680)
         self.folder = folder
 
         self.workspace = QComboBox()
@@ -37,6 +37,8 @@ class ChangeLogDialog(QDialog):
         top.addWidget(self.folder_label, 1)
 
         self.list = QListWidget()
+        self.list.setWordWrap(True)  # long workspace/page names wrap instead of being cut off
+        self.list.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.list.currentItemChanged.connect(self._show)
         self.list.itemActivated.connect(lambda _item: self._open())
         self.view = QTextBrowser()
@@ -44,7 +46,7 @@ class ChangeLogDialog(QDialog):
         split = QSplitter()
         split.addWidget(self.list)
         split.addWidget(self.view)
-        split.setSizes([340, 660])
+        split.setSizes([380, 740])
 
         buttons = QHBoxLayout()
         self.open_btn = QPushButton("Open")

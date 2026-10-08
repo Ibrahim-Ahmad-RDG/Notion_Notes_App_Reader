@@ -1,11 +1,13 @@
 """Getting started guide window (PyQt6 edition)."""
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from html import escape
 from typing import Optional
 
-from PyQt6.QtCore import QUrl, Qt
+from PyQt6.QtCore import QTimer, QUrl, Qt
+from PyQt6.QtGui import QImageReader
 from PyQt6.QtWidgets import (
     QDialog, QDialogButtonBox, QLabel, QListWidget, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
@@ -49,7 +51,13 @@ class GuideDialog(QDialog):
         parts = [f"<h1>{escape(self.guide.title)}</h1>"]
         for n, section in enumerate(self.guide.sections):
             parts.append(f'<a name="section{n}"></a>{blocks_to_html(_file_urls(section.blocks))}')
-        self.browser.setHtml("\n".join(parts))
+        # QTextBrowser ignores most CSS: give tables spacing with HTML attributes instead.
+        self._html = "\n".join(parts).replace(
+            "<table>", '<table cellpadding="5" cellspacing="0" border="1" style="border-collapse: collapse;">')
+        self._image_widths: dict[str, int] = {}
+        self._fitted_to = 0
+        self._fit_timer = QTimer(self, singleShot=True, interval=150, timeout=self._fit_images)
+        self._fit_images()
 
         left = QWidget()
         ll = QVBoxLayout(left)
@@ -70,6 +78,37 @@ class GuideDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(split, 1)
         layout.addWidget(buttons)
+
+    def _available_width(self) -> int:
+        width = self.browser.viewport().width()
+        return (width if width > 100 else 760) - 30  # before the window is shown: the usual width
+
+    def _fit_images(self) -> None:
+        """Lay the guide out so screenshots fit the text pane (no sideways scrolling)."""
+        available = self._available_width()
+        self._fitted_to = available
+
+        def sized(m: re.Match) -> str:
+            url = m.group(1)
+            if url not in self._image_widths:
+                self._image_widths[url] = QImageReader(QUrl(url).toLocalFile()).size().width()
+            natural = self._image_widths[url]
+            width = min(natural, available) if natural > 0 else available
+            return f'<img width="{width}" src="{url}"'
+
+        bar = self.browser.verticalScrollBar()
+        position = bar.value() / max(1, bar.maximum())
+        self.browser.setHtml(re.sub(r'<img src="([^"]+)"', sized, self._html))
+        bar.setValue(int(position * bar.maximum()))
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._fit_timer.start()  # the text pane has its real width only once the window is shown
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if abs(self._available_width() - self._fitted_to) > 8:
+            self._fit_timer.start()
 
     def show_section(self, index: int) -> None:
         if index >= 0:

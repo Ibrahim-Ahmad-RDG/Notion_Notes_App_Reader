@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.14.1] - 2026-10-08
+
+### Fixed
+- **Databases shown as "Untitled"** until another page had been opened. Linked databases, and some
+  databases shared with guests, name their collection only on their view, and guests get nothing back
+  when the workspace id is left out. The title is now read from the view, fetched with the workspace id,
+  and as a last resort from the database's own page chunk.
+- **Guide and change logs showed text only partly:**
+  - Tables (such as Keyboard shortcuts) cut cells off at 30 characters in the Tkinter edition. Long cells
+    now wrap inside their column, sized to the window, and re-flow when the window is resized.
+  - Guide paragraphs kept the line breaks of the source file, so text broke mid-sentence. It now flows to
+    the window's width (line breaks typed into Notion are still kept).
+  - In the PyQt6 guide, screenshots were wider than the text pane, which scrolled sideways. They are now
+    scaled to fit, and the shortcuts table has cell spacing and borders.
+  - The change-log list cut off long workspace and page names: they wrap (PyQt6), or the list is wider
+    and scrolls sideways (Tkinter).
+
 ## [1.14.0] - 2026-10-08
 
 ### Added
