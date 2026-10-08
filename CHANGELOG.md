@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.14.0] - 2026-10-08
+
+### Added
+- **Change logs**, in both editions, for your own and guest workspaces:
+  - **Refresh workspaces** compares every workspace with the previous refresh in the background (you can
+    keep browsing) and writes a Markdown log for each one that changed: pages and databases added,
+    renamed or removed, and database notes added, edited (old → new value of each field) or removed.
+  - **Loading or reloading** a page or database does the same for that one feed.
+  - **Who made each change**: pages and notes now carry Notion's *created by* and *last edited by*, so
+    each change is attributed and the summary counts changes per person. Notion does not record who
+    removed something, so removals are not attributed.
+  - File names show the workspace and the time: `Change log - Acme Corp (guest) - 2026-10-08
+    14-32-05.md`, or `Change log - Acme Corp (guest) · Release Notes - … .md` for a single feed.
+  - A workspace you lose access to gets a final "no longer available" log.
+  - **View → Change logs…** (`Ctrl+L`, also on the toolbar): logs newest first, filtered by workspace,
+    with a formatted preview, and Open / Open folder / Delete.
+  - **Settings → Change log**: turn logs on or off for refreshes and for loads, compare database notes
+    or only the page list, write a log even when nothing changed, and choose the log folder (default
+    `Documents\Notion Notes Reader\Change logs`).
+  - Snapshots are kept per account in the app data folder.
+- The guide has a new step, "See what changed (change logs)", with a screenshot.
+
+### Changed
+- The About box mentions Word export and change logs.
+- Tests run with a private home and app data folder, so they never write to the real ones.
+
 ## [1.13.0] - 2026-10-08
 
 ### Added

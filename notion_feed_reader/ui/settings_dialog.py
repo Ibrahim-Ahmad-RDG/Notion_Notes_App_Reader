@@ -4,13 +4,14 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Callable, Optional
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from notion_feed_reader import themes
+from notion_feed_reader import changelog, themes
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 
@@ -27,7 +28,8 @@ class SettingsDialog(QDialog):
                  account_status: Optional[Callable[[], list[str]]] = None,
                  is_signed_in: Optional[Callable[[], bool]] = None,
                  sign_in: Optional[Callable[[], None]] = None,
-                 sign_out: Optional[Callable[[], None]] = None) -> None:
+                 sign_out: Optional[Callable[[], None]] = None,
+                 view_change_logs: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(560)
@@ -41,6 +43,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._account_tab(), "Account")
         tabs.addTab(self._appearance_tab(), "Appearance")
         tabs.addTab(self._export_tab(), "Export")
+        tabs.addTab(self._changelog_tab(view_change_logs), "Change log")
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
                                    | QDialogButtonBox.StandardButton.Apply
@@ -202,6 +205,44 @@ class SettingsDialog(QDialog):
         form.addRow("Default folder", folder)
         return w
 
+    def _changelog_tab(self, view_change_logs) -> QWidget:
+        w = QWidget()
+        self.cl_enabled = QCheckBox("Write a change log when workspaces are refreshed (F5)")
+        self.cl_feeds = QCheckBox("Write a change log when a page or database is loaded or reloaded (Ctrl+R)")
+        self.cl_rows = QCheckBox("Compare the notes inside databases, not only the list of pages")
+        self.cl_always = QCheckBox("Write a log even when nothing changed")
+        self.cl_dir = QLineEdit()
+        self.cl_dir.setPlaceholderText(str(changelog.default_log_dir()))
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse_logs)
+        open_folder = QPushButton("Open")
+        open_folder.clicked.connect(self._open_logs)
+        folder = QHBoxLayout()
+        folder.addWidget(self.cl_dir, 1)
+        folder.addWidget(browse)
+        folder.addWidget(open_folder)
+        form = QFormLayout(w)
+        form.addRow(self.cl_enabled)
+        form.addRow(self.cl_feeds)
+        form.addRow(self.cl_rows)
+        form.addRow(self.cl_always)
+        form.addRow("Log folder", folder)
+        note = QLabel(
+            "<small>Logs cover your own and guest workspaces and list pages, databases and notes that were "
+            "added, renamed, edited or removed, and who made each change when Notion shares it. File names "
+            "show the workspace and the time, e.g. <i>Change log - Acme Corp (guest) - 2026-10-08 "
+            "14-32-05.md</i>. The first refresh of a workspace records a starting point.</small>")
+        note.setWordWrap(True)
+        form.addRow(note)
+        if view_change_logs:
+            b = QPushButton("View change logs…")
+            b.clicked.connect(view_change_logs)
+            row = QHBoxLayout()
+            row.addWidget(b)
+            row.addStretch(1)
+            form.addRow(row)
+        return w
+
     # ------------------------------------------------------------- values
     def set_values(self, p: Preferences) -> None:
         self.reopen.setChecked(p.reopen_last)
@@ -225,6 +266,11 @@ class SettingsDialog(QDialog):
         self.auto_sign_in.setEnabled(p.remember_sign_in)
         self.login_method.setCurrentIndex(max(0, self.login_method.findData(p.login_method)))
         self.clear_browser.setChecked(p.clear_browser_on_sign_out)
+        self.cl_enabled.setChecked(p.changelog_enabled)
+        self.cl_feeds.setChecked(p.changelog_feeds)
+        self.cl_rows.setChecked(p.changelog_rows)
+        self.cl_always.setChecked(p.changelog_always)
+        self.cl_dir.setText(p.changelog_dir)
 
     def values(self) -> Preferences:
         export = ExportOptions(
@@ -240,13 +286,29 @@ class SettingsDialog(QDialog):
                        remember_sign_in=self.remember_sign_in.isChecked(),
                        auto_sign_in=self.auto_sign_in.isChecked(),
                        login_method=self.login_method.currentData(),
-                       clear_browser_on_sign_out=self.clear_browser.isChecked()).normalized()
+                       clear_browser_on_sign_out=self.clear_browser.isChecked(),
+                       changelog_enabled=self.cl_enabled.isChecked(), changelog_feeds=self.cl_feeds.isChecked(),
+                       changelog_rows=self.cl_rows.isChecked(), changelog_always=self.cl_always.isChecked(),
+                       changelog_dir=self.cl_dir.text().strip()).normalized()
 
     # ------------------------------------------------------------ actions
     def _browse(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Default export folder", self.export_dir.text())
         if folder:
             self.export_dir.setText(folder)
+
+    def _log_folder(self):
+        return replace(self._base, changelog_dir=self.cl_dir.text().strip()).changelog_folder
+
+    def _browse_logs(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Change log folder", str(self._log_folder()))
+        if folder:
+            self.cl_dir.setText(folder)
+
+    def _open_logs(self) -> None:
+        folder = self._log_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _confirm(self, question: str, callback: Callable[[], None]) -> None:
         if QMessageBox.question(self, "Settings", question) == QMessageBox.StandardButton.Yes:

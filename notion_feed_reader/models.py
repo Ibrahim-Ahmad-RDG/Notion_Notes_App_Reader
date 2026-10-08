@@ -68,6 +68,8 @@ class Entry:
     rich_properties: dict[str, list[RichText]] = field(default_factory=dict)
     created_time: Optional[datetime] = None
     last_edited_time: Optional[datetime] = None
+    created_by: str = ""        # people's names, when Notion shares them
+    last_edited_by: str = ""
     blocks: Optional[list[Block]] = None  # None = body not fetched yet
 
     @property
@@ -101,3 +103,4 @@ class TreeNode:
     space_id: str = ""
     is_guest: bool = False
     has_children: bool = True
+    last_edited_by: str = ""  # name, when known (pages and databases)

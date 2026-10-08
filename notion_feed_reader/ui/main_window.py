@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from notion_feed_reader import APP_NAME, __version__, auth
+from notion_feed_reader import APP_NAME, __version__, auth, changelog
 from notion_feed_reader.export import FORMATS, run_export, safe_filename
 from notion_feed_reader import feed_view, themes
 from notion_feed_reader.export.html import entry_to_html_fragment
@@ -23,9 +23,10 @@ from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filter
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
 from notion_feed_reader.notion.ids import extract_id, page_url
-from notion_feed_reader.errors import log_dir
+from notion_feed_reader.errors import log_dir, log_exception
 from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
+from notion_feed_reader.ui.changelog_dialog import ChangeLogDialog
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
 from notion_feed_reader.ui.filter_panel import FilterPanel
@@ -34,7 +35,7 @@ from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
 from notion_feed_reader.ui.theming import ThemeManager, preview_css
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
-from notion_feed_reader.ui.workers import Task, TaskRunner
+from notion_feed_reader.ui.workers import SOURCE_LOCK, Task, TaskRunner
 
 NODE_ROLE = Qt.ItemDataRole.UserRole
 PLACEHOLDER = "__placeholder__"
@@ -55,6 +56,8 @@ class MainWindow(QMainWindow):
         self.page_previews: dict[str, list] = {}   # page id -> blocks, for workspace-tree hover
         self.hover_nodes: dict[str, TreeNode] = {}
         self.workspace_nodes: dict[str, TreeNode] = {}  # workspace id -> node (name, guest flag)
+        self.changelog_task: Optional[Task] = None      # change-log check running after a refresh
+        self.changelog_dialog: Optional[ChangeLogDialog] = None
         self.prefs = Preferences.load(self._qget)
         self.export_options = self.prefs.export_options
 
@@ -92,8 +95,10 @@ class MainWindow(QMainWindow):
                                   shortcut=QKeySequence("Ctrl+R"))
         self.act_export = QAction("Export…", self, triggered=self.export, shortcut=QKeySequence("Ctrl+E"))
         self.act_settings = QAction("Settings…", self, triggered=self.open_settings, shortcut=QKeySequence("Ctrl+,"))
+        self.act_changelog = QAction("Change logs…", self, triggered=self.open_change_logs,
+                                     shortcut=QKeySequence("Ctrl+L"))
         for a in (self.act_login, self.act_logout, None, self.act_refresh, self.act_reload, None, self.act_export,
-                  None, self.act_settings):
+                  self.act_changelog, None, self.act_settings):
             tb.addSeparator() if a is None else tb.addAction(a)
 
         file_menu = self.menuBar().addMenu("&File")
@@ -114,6 +119,8 @@ class MainWindow(QMainWindow):
         self.act_hover.toggled.connect(self._on_hover_toggled)
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_refresh, self.act_reload])
+        view_menu.addSeparator()
+        view_menu.addAction(self.act_changelog)
         view_menu.addSeparator()
         view_menu.addActions([self.act_markdown, self.act_hover])
         view_menu.addSeparator()
@@ -389,6 +396,9 @@ class MainWindow(QMainWindow):
         self.tree.clear()
         self.guest_tree.clear()
         self.workspace_nodes = {}
+        if self.changelog_task:
+            self.changelog_task.cancel()
+            self.changelog_task = None
         self.feed_title.setText("<h2>No feed loaded</h2>")
         self.preview.clear()
 
@@ -449,6 +459,7 @@ class MainWindow(QMainWindow):
                 self.tree.addTopLevelItem(self._note_item(
                     "None of your own — see Guest workspaces." if guests
                     else "No workspaces — paste a page link above."))
+            self._record_changes(list(self.workspace_nodes.values()))
 
         def fail(exc: Exception) -> None:
             for tree in (self.guest_tree, self.tree):
@@ -601,7 +612,9 @@ class MainWindow(QMainWindow):
             self._render_feed_title()
             self.preview.setHtml("<p style='color:#888'>Select a note to preview it.</p>")
             self._update_counts()
-            self.statusBar().showMessage(f"Loaded {len(feed.entries)} note(s).", 5000)
+            logged = self._record_feed(feed)
+            self.statusBar().showMessage(f"Loaded {len(feed.entries)} note(s)." + (
+                " Change log written — View → Change logs (Ctrl+L)." if logged else ""), 8000 if logged else 5000)
             self.settings.setValue("last_source", feed.url)
             self._remember_recent(feed)
             if self.proxy.rowCount():
@@ -887,7 +900,8 @@ class MainWindow(QMainWindow):
                                 open_data_folder=lambda: QDesktopServices.openUrl(
                                     QUrl.fromLocalFile(str(log_dir()))),
                                 account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
-                                sign_in=self.sign_in, sign_out=self.sign_out)
+                                sign_in=self.sign_in, sign_out=self.sign_out,
+                                view_change_logs=self.open_change_logs)
         if tab:
             names = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
             if tab in names:
@@ -921,7 +935,85 @@ class MainWindow(QMainWindow):
             self.set_theme(prefs.theme)
         else:
             self._on_theme_changed(self.theme_manager.theme)  # text size may have changed
+        if self.changelog_dialog:
+            self.changelog_dialog.set_folder(prefs.changelog_folder)
         self.statusBar().showMessage("Settings saved.", 3000)
+
+    # ------------------------------------------------------------- change log
+    def _snapshots(self) -> changelog.SnapshotStore:
+        return changelog.snapshot_store(log_dir(), self.account_name)
+
+    def _record_changes(self, workspaces: list[TreeNode]) -> None:
+        """After a refresh: compare every workspace with the last refresh and write change logs."""
+        if not (self.prefs.changelog_enabled and self.source and workspaces) or self.changelog_task:
+            return
+        source = changelog.LockedSource(self.source, SOURCE_LOCK)
+
+        def current() -> bool:  # ignore results of a check that was cancelled (sign-out, account switch)
+            return self.changelog_task is task
+
+        def ok(paths) -> None:
+            if not current():
+                return
+            self.changelog_task = None
+            if paths:
+                self.statusBar().showMessage(f"Change log: {len(paths)} log(s) written — View → Change logs "
+                                             "(Ctrl+L).", 10000)
+                if self.changelog_dialog:
+                    self.changelog_dialog.reload()
+            else:
+                self.statusBar().showMessage("Change log: no changes since the last refresh.", 5000)
+
+        def fail(exc: Exception) -> None:
+            if not current():
+                return
+            self.changelog_task = None
+            log_exception(type(exc), exc, exc.__traceback__)
+            self.statusBar().showMessage(f"Could not write the change log: {exc}", 10000)
+
+        def progress(_done: int, _total: int, text: str) -> None:
+            if text and current():
+                self.statusBar().showMessage(text)
+
+        task = Task(changelog.record, source, workspaces, self._snapshots(), self.prefs.changelog_folder,
+                    include_rows=self.prefs.changelog_rows, always=self.prefs.changelog_always,
+                    report_progress=True, lock=None)
+        self.changelog_task = self.runner.start(task, ok, fail, progress)
+
+    def _record_feed(self, feed: Feed) -> Optional[Path]:
+        """After a load or reload: log what changed in this page or database. Never stops the load."""
+        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds):
+            return None
+        ws = self.workspace_nodes.get(feed.workspace_id)
+        label = changelog.workspace_label(ws) if ws else feed.workspace
+        try:
+            path = changelog.record_feed(feed, label, self._snapshots(), self.prefs.changelog_folder,
+                                         always=self.prefs.changelog_always)
+        except Exception as exc:  # e.g. the log folder is not writable
+            log_exception(type(exc), exc, exc.__traceback__)
+            self.statusBar().showMessage(f"Could not write the change log: {exc}", 10000)
+            return None
+        if path and self.changelog_dialog:
+            self.changelog_dialog.reload()
+        return path
+
+    def open_change_logs(self) -> None:
+        if self.changelog_dialog is None:
+            ws = self.workspace_nodes.get(self.feed.workspace_id) if self.feed else None
+            self.changelog_dialog = ChangeLogDialog(
+                self.prefs.changelog_folder, self, workspace=changelog.workspace_label(ws) if ws else "",
+                open_settings=lambda: self.open_settings("Change log"))
+            self.changelog_dialog.finished.connect(self._change_logs_closed)
+        else:
+            self.changelog_dialog.reload()
+        self.changelog_dialog.show()
+        self.changelog_dialog.raise_()
+        self.changelog_dialog.activateWindow()
+
+    def _change_logs_closed(self, _result: int = 0) -> None:
+        if self.changelog_dialog:
+            self.changelog_dialog.deleteLater()
+            self.changelog_dialog = None
 
     def _clear_recent(self) -> None:
         self.recent.clear_unpinned()
@@ -1016,7 +1108,8 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self, "About",
             f"<b>{APP_NAME}</b> {__version__}<br><br>Reads Notion pages and databases, including "
-            "workspaces you are a guest in, and exports them as Markdown or HTML.<br><br>"
+            "workspaces you are a guest in, exports them as Markdown, HTML or Word, and keeps change logs "
+            "of what changed between refreshes.<br><br>"
             f"Settings: {_esc(self.settings.fileName())}<br>Python {_esc(sys.version.split()[0])}",
         )
 

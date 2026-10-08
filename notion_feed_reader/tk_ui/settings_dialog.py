@@ -6,7 +6,7 @@ from dataclasses import replace
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
-from notion_feed_reader import themes
+from notion_feed_reader import changelog, themes
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.tk_ui.dialogs import _Modal
@@ -29,6 +29,7 @@ class SettingsDialog(_Modal):
                  is_signed_in: Optional[Callable[[], bool]] = None,
                  sign_in: Optional[Callable[[], None]] = None,
                  sign_out: Optional[Callable[[], None]] = None,
+                 view_change_logs: Optional[Callable[[], None]] = None,
                  tab: str = "") -> None:
         super().__init__(master, "Settings")
         self._base = prefs
@@ -44,6 +45,8 @@ class SettingsDialog(_Modal):
             "export_dir": tk.StringVar(),
             "remember_sign_in": tk.BooleanVar(), "auto_sign_in": tk.BooleanVar(), "login_method": tk.StringVar(),
             "clear_browser": tk.BooleanVar(),
+            "cl_enabled": tk.BooleanVar(), "cl_feeds": tk.BooleanVar(), "cl_rows": tk.BooleanVar(),
+            "cl_always": tk.BooleanVar(), "cl_dir": tk.StringVar(),
         }
         self.notebook = notebook = ttk.Notebook(self.body)
         notebook.pack(fill="both", expand=True)
@@ -51,6 +54,7 @@ class SettingsDialog(_Modal):
         notebook.add(self._account(notebook), text="Account")
         notebook.add(self._appearance(notebook), text="Appearance")
         notebook.add(self._export(notebook), text="Export")
+        notebook.add(self._changelog(notebook, view_change_logs), text="Change log")
         for i in range(notebook.index("end")):
             if notebook.tab(i, "text") == tab:
                 notebook.select(i)
@@ -193,6 +197,33 @@ class SettingsDialog(_Modal):
         f.columnconfigure(1, weight=1)
         return f
 
+    def _changelog(self, parent, view_change_logs) -> ttk.Frame:
+        f = ttk.Frame(parent, padding=12)
+        for r, (text, var) in enumerate((
+                ("Write a change log when workspaces are refreshed (F5)", "cl_enabled"),
+                ("Write a change log when a page or database is loaded or reloaded (Ctrl+R)", "cl_feeds"),
+                ("Compare the notes inside databases, not only the list of pages", "cl_rows"),
+                ("Write a log even when nothing changed", "cl_always"))):
+            ttk.Checkbutton(f, text=text, variable=self.v[var]).grid(row=r, column=0, columnspan=4, sticky="w",
+                                                                     pady=(0 if r == 0 else 4, 0))
+        ttk.Label(f, text="Log folder").grid(row=4, column=0, sticky="w", pady=(12, 0))
+        ttk.Entry(f, textvariable=self.v["cl_dir"], width=40).grid(row=4, column=1, sticky="ew", pady=(12, 0))
+        ttk.Button(f, text="Browse…", command=self._browse_logs).grid(row=4, column=2, padx=(4, 0), pady=(12, 0))
+        ttk.Button(f, text="Open", command=self._open_logs).grid(row=4, column=3, padx=(4, 0), pady=(12, 0))
+        ttk.Label(f, text=f"Leave empty to use {changelog.default_log_dir()}", style="Muted.TLabel",
+                  wraplength=420, justify="left").grid(row=5, column=1, columnspan=3, sticky="w")
+        ttk.Label(f, style="Muted.TLabel", wraplength=520, justify="left",
+                  text="Logs cover your own and guest workspaces and list pages, databases and notes that were "
+                       "added, renamed, edited or removed, and who made each change when Notion shares it. File "
+                       "names show the workspace and the time, e.g. “Change log - Acme Corp (guest) - 2026-10-08 "
+                       "14-32-05.md”. The first refresh of a workspace records a starting point.").grid(
+            row=6, column=0, columnspan=4, sticky="w", pady=(12, 0))
+        if view_change_logs:
+            ttk.Button(f, text="View change logs…", command=view_change_logs).grid(
+                row=7, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        f.columnconfigure(1, weight=1)
+        return f
+
     # ------------------------------------------------------------- values
     def set_values(self, p: Preferences) -> None:
         v, e = self.v, p.export_options
@@ -214,6 +245,11 @@ class SettingsDialog(_Modal):
         v["auto_sign_in"].set(p.auto_sign_in)
         v["login_method"].set(_label(METHODS, p.login_method))
         v["clear_browser"].set(p.clear_browser_on_sign_out)
+        v["cl_enabled"].set(p.changelog_enabled)
+        v["cl_feeds"].set(p.changelog_feeds)
+        v["cl_rows"].set(p.changelog_rows)
+        v["cl_always"].set(p.changelog_always)
+        v["cl_dir"].set(p.changelog_dir)
         self._sync_hover()
         self._sync_remember()
 
@@ -230,7 +266,10 @@ class SettingsDialog(_Modal):
                        export_dir=v["export_dir"].get().strip(),
                        remember_sign_in=v["remember_sign_in"].get(), auto_sign_in=v["auto_sign_in"].get(),
                        login_method=_value(METHODS, v["login_method"].get()),
-                       clear_browser_on_sign_out=v["clear_browser"].get()).normalized()
+                       clear_browser_on_sign_out=v["clear_browser"].get(),
+                       changelog_enabled=v["cl_enabled"].get(), changelog_feeds=v["cl_feeds"].get(),
+                       changelog_rows=v["cl_rows"].get(), changelog_always=v["cl_always"].get(),
+                       changelog_dir=v["cl_dir"].get().strip()).normalized()
 
     # ------------------------------------------------------------ actions
     def _sync_hover(self) -> None:
@@ -241,6 +280,24 @@ class SettingsDialog(_Modal):
                                          title="Default export folder")
         if folder:
             self.v["export_dir"].set(folder)
+
+    def _log_folder(self):
+        return replace(self._base, changelog_dir=self.v["cl_dir"].get().strip()).changelog_folder
+
+    def _browse_logs(self) -> None:
+        folder = filedialog.askdirectory(parent=self, initialdir=str(self._log_folder()), title="Change log folder")
+        if folder:
+            self.v["cl_dir"].set(folder)
+
+    def _open_logs(self) -> None:
+        import os
+        import webbrowser
+        folder = self._log_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        if hasattr(os, "startfile"):
+            os.startfile(str(folder))  # type: ignore[attr-defined]
+        else:
+            webbrowser.open(folder.as_uri())
 
     def _confirm(self, question: str, callback: Callable[[], None]) -> None:
         if messagebox.askyesno("Settings", question, parent=self):

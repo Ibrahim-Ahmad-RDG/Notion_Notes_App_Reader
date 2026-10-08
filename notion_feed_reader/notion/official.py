@@ -119,10 +119,11 @@ class OfficialNotionClient:
             for child in self._paginate("GET", f"blocks/{node.id}/children"):
                 if child["type"] == "child_page":
                     nodes.append(TreeNode(id=child["id"], title=child["child_page"].get("title") or "Untitled",
-                                          kind="page"))
+                                          kind="page", last_edited_by=self._person(child, "last_edited_by")))
                 elif child["type"] == "child_database":
                     nodes.append(TreeNode(id=child["id"], title=child["child_database"].get("title") or "Database",
-                                          kind="database", has_children=False))
+                                          kind="database", has_children=False,
+                                          last_edited_by=self._person(child, "last_edited_by")))
             return nodes
         return []
 
@@ -131,7 +132,7 @@ class OfficialNotionClient:
         title = plain_text(self.rich_text(item.get("title"))) if is_db else self._page_title(item)
         icon = (item.get("icon") or {}).get("emoji", "")
         return TreeNode(id=item["id"], title=title or "Untitled", kind="database" if is_db else "page",
-                        icon=icon, has_children=not is_db)
+                        icon=icon, has_children=not is_db, last_edited_by=self._person(item, "last_edited_by"))
 
     # ---------------------------------------------------------------- feeds
     def load_feed(self, target_id: str) -> Feed:
@@ -171,6 +172,8 @@ class OfficialNotionClient:
                     id=c["id"], title=c["child_page"].get("title") or "Untitled", url=page_url(c["id"]),
                     created_time=from_iso(c.get("created_time")),
                     last_edited_time=from_iso(c.get("last_edited_time")),
+                    created_by=self._person(c, "created_by"),
+                    last_edited_by=self._person(c, "last_edited_by"),
                 ))
         else:
             feed.entries.append(self._entry_from_page(page, {}))
@@ -201,6 +204,8 @@ class OfficialNotionClient:
             url=page.get("url") or page_url(page["id"]),
             created_time=from_iso(page.get("created_time")),
             last_edited_time=from_iso(page.get("last_edited_time")),
+            created_by=self._person(page, "created_by"),
+            last_edited_by=self._person(page, "last_edited_by"),
             property_types=types,
         )
         for name, prop in (page.get("properties") or {}).items():
@@ -268,6 +273,14 @@ class OfficialNotionClient:
             except NotionError:
                 self._users[uid] = uid
         return self._users[uid]
+
+    def _person(self, obj: dict, key: str) -> str:
+        """A page's creator or last editor by name; "" when the integration may not read people."""
+        user = obj.get(key) or {}
+        if not user.get("id"):
+            return ""
+        name = self._user(user)
+        return "" if name == user.get("id") else name
 
     def _title_of(self, page_id: str) -> str:
         if page_id not in self._titles:

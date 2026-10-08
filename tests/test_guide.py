@@ -9,7 +9,8 @@ def test_guide_structure():
     assert guide.title == "Getting started with Notion Notes Reader"
     assert titles[0] == "Introduction"
     for expected in ("Step 1: Start the app", "Step 2: Sign in to Notion", "Step 3: Find your notes",
-                     "Step 6: Export to Markdown, HTML or Word", "Troubleshooting", "Keyboard shortcuts"):
+                     "Step 6: Export to Markdown, HTML or Word",
+                     "Step 8: See what changed (change logs)", "Troubleshooting", "Keyboard shortcuts"):
         assert expected in titles
     sign_in = next(s for s in guide.sections if s.title.startswith("Step 2"))
     subheadings = [b.rich_text[0].text for b in sign_in.blocks if b.type == "heading_3"]
@@ -19,7 +20,7 @@ def test_guide_structure():
 
 def test_guide_screenshots_exist_and_fit():
     files = image_files(load_guide())
-    assert len(files) == 5
+    assert len(files) == 6
     for f in files:
         data = f.read_bytes()
         assert data[:8] == b"\x89PNG\r\n\x1a\n", f
@@ -31,5 +32,6 @@ def test_guide_mentions_only_real_labels():
     text = GUIDE_FILE.read_text(encoding="utf-8")
     # Labels that exist in the app (guards against the guide drifting from the UI).
     for label in ("Open Notion sign-in window…", "Keep me signed in on this computer", "Refresh workspaces",
-                  "+ Add filter", "Tick shown", "Continue to sign in", "Restore defaults"):
+                  "+ Add filter", "Tick shown", "Continue to sign in", "Restore defaults",
+                  "Change logs…", "Open folder", "Write a log even when nothing changed"):
         assert label in text
