@@ -5,7 +5,7 @@ from typing import Callable, Hashable, Optional
 
 from PyQt6.QtCore import QEvent, QModelIndex, QObject, QPoint, QTimer, Qt
 from PyQt6.QtGui import QCursor, QGuiApplication
-from PyQt6.QtWidgets import QAbstractItemView, QFrame, QTextBrowser, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QAbstractItemView, QApplication, QFrame, QTextBrowser, QVBoxLayout, QWidget
 
 from notion_feed_reader.export.html import PREVIEW_CSS
 
@@ -129,6 +129,9 @@ class HoverController(QObject):
             self._hide_timer.start()
 
     def _hide_if_away(self) -> None:
+        if QApplication.activePopupWidget() is not None:  # e.g. the popup's right-click menu is open
+            self._hide_timer.start()
+            return
         if not self.popup.underMouse() and not self.popup.geometry().contains(QCursor.pos()):
             self.popup.hide()
             self.popup.key = None

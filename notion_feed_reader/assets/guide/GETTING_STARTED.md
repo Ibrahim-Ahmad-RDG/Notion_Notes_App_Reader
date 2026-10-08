@@ -95,6 +95,18 @@ You can also paste a Notion link into the box at the top of the left panel and c
 - Text pasted into Notion as Markdown (such as `## Heading`, `- item` or `**bold**`), including in text
   fields like **Description**, is shown properly formatted.
 
+### Copy, cut and paste
+
+**Right-click** almost anything to copy it:
+
+- **Text boxes** (the link box, filters, sign-in fields, Settings): **Cut**, **Copy**, **Paste**,
+  **Delete** and **Select All**. Token fields allow **Paste** only, so a token can't be copied back out.
+- **The preview, hover previews and this guide:** select text, then **Copy**, or **Select All**.
+- **A row in the table:** **Copy title**, **Copy row** (pastes into Excel as separate cells),
+  **Copy link**, **Open in Notion**, **Tick** or **Untick**, **Tick all shown**, and **Copy all shown
+  rows**. **Ctrl+C** copies the selected row.
+- **Pages and databases in the left panel:** **Copy title** and **Copy link**.
+
 ## Step 5: Filter your notes
 
 ![Filters and the hover preview](images/filters.png)
@@ -162,6 +174,8 @@ Click **Apply** or **OK** to save. **Restore defaults** resets the form only.
 | Keys | Action |
 |------|--------|
 | F1 | Open this guide |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (Ctrl+C on the table copies the selected row) |
+| Ctrl+A | Select all text in a text box or the preview |
 | Ctrl+E | Export |
 | Ctrl+R | Reload the current page or database |
 | F5 | Refresh workspaces |
