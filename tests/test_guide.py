@@ -9,7 +9,7 @@ def test_guide_structure():
     assert guide.title == "Getting started with Notion Notes Reader"
     assert titles[0] == "Introduction"
     for expected in ("Step 1: Start the app", "Step 2: Sign in to Notion", "Step 3: Find your notes",
-                     "Step 6: Export to Markdown or HTML", "Troubleshooting", "Keyboard shortcuts"):
+                     "Step 6: Export to Markdown, HTML or Word", "Troubleshooting", "Keyboard shortcuts"):
         assert expected in titles
     sign_in = next(s for s in guide.sections if s.title.startswith("Step 2"))
     subheadings = [b.rich_text[0].text for b in sign_in.blocks if b.type == "heading_3"]

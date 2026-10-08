@@ -6,7 +6,8 @@
 > start the app.
 
 A desktop tool for browsing, reading, filtering and exporting notes kept in **Notion**, such as
-release notes, meeting notes, project updates or any other database or page, to **Markdown** or **HTML**.
+release notes, meeting notes, project updates or any other database or page, to **Markdown**, **HTML**
+or **Word** (.docx).
 
 It signs in to Notion as *you*, so it can see everything your account can see, including pages
 other organisations have shared with you as a **guest** in their workspace.
@@ -111,7 +112,8 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
 
      *Restore defaults* resets the form, and nothing is saved until you press *Apply* or *OK*.
 4. **Export** (`Ctrl+E`):
-   - Markdown or a standalone HTML page (light and dark theme, table of contents)
+   - Markdown, a standalone HTML page (light and dark theme, table of contents), or a Word document
+     (Word's own heading, list and table styles, so the Navigation Pane lists every note)
    - ticked rows, or every row currently shown
    - one combined document, or one file per note plus an index
 

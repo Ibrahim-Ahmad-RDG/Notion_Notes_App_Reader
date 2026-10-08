@@ -234,7 +234,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     assert guide.toc.size() == len(guide.guide.sections) >= 10
     assert len(guide.renderer._images) == 5 and guide.text.image_names()
     guide.select_section("Export")
-    assert guide.toc.get(guide.toc.curselection()[0]).strip() == "Step 6: Export to Markdown or HTML"
+    assert guide.toc.get(guide.toc.curselection()[0]).strip() == "Step 6: Export to Markdown, HTML or Word"
     guide.destroy()
     seen = []
     monkeypatch.setattr(app, "open_guide", lambda first_run=False, **k: seen.append(("guide", first_run)))
@@ -276,6 +276,14 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch):
     assert root.clipboard_get().startswith(app.preview.get("1.0", "1.end"))
     box.destroy()
     secret.destroy()
+
+    # Export window offers Word.
+    from notion_feed_reader.export import ExportOptions
+    from notion_feed_reader.tk_ui.dialogs import ExportDialog as TkExportDialog
+    ed = TkExportDialog(root, 1, 3, ExportOptions(fmt="docx"))
+    assert ed.fmt.get() == "docx"
+    ed._ok()
+    assert ed.result.fmt == "docx"
 
     # Right-click on the table: copy title / row; Ctrl+C copies the selected row.
     first = app.table.get_children()[0]

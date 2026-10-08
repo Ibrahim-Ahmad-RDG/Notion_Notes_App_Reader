@@ -4,3 +4,4 @@ keyring>=24
 truststore>=0.9
 # Optional: Notion sign-in window (Edge WebView2). Without it, use the Session token tab.
 pywebview>=5.0
+python-docx>=1.1    # Word (.docx) export

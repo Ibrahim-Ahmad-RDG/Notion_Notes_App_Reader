@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from notion_feed_reader import APP_NAME, __version__, auth
-from notion_feed_reader.export import run_export, safe_filename
+from notion_feed_reader.export import FORMATS, run_export, safe_filename
 from notion_feed_reader import feed_view, themes
 from notion_feed_reader.export.html import entry_to_html_fragment
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
@@ -816,7 +816,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Nothing to export", "No notes match the selection.")
             return
 
-        ext = ".md" if opts.fmt == "markdown" else ".html"
+        ext = FORMATS[opts.fmt]
         start_dir = self.settings.value("export_dir", "") or str(Path.home() / "Documents")
         if opts.per_entry:
             folder = QFileDialog.getExistingDirectory(self, "Choose a folder for the exported files", start_dir)
@@ -826,7 +826,8 @@ class MainWindow(QMainWindow):
             self.settings.setValue("export_dir", folder)
         else:
             suggested = str(Path(start_dir) / (safe_filename(self.feed.title) + ext))
-            filt = "Markdown (*.md)" if opts.fmt == "markdown" else "HTML (*.html *.htm)"
+            filt = {"markdown": "Markdown (*.md)", "html": "HTML (*.html *.htm)",
+                    "docx": "Word document (*.docx)"}[opts.fmt]
             path, _ = QFileDialog.getSaveFileName(self, "Export notes", suggested, filt)
             if not path:
                 return
