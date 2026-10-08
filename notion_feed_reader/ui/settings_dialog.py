@@ -174,6 +174,7 @@ class SettingsDialog(QDialog):
         self.fmt = QComboBox()
         self.fmt.addItem("Markdown (.md)", "markdown")
         self.fmt.addItem("HTML (.html)", "html")
+        self.fmt.addItem("Word document (.docx)", "docx")
         self.layout_combo = QComboBox()
         self.layout_combo.addItem("One combined document", False)
         self.layout_combo.addItem("One file per note + index", True)

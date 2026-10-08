@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.13.0] - 2026-10-08
+
+### Added
+- **Export to Word (.docx)**, in both editions, as a third format next to Markdown and HTML:
+  - Uses Word's own styles: a Title, Heading 1 for each note (so Word's Navigation Pane lists them), and
+    the note's own headings below it. Bulleted lists use List Bullet styles; numbered lists and to-dos are
+    written as text, so numbering never runs on from one list to the next.
+  - Includes quotes, shaded callouts and code blocks, Word tables (with a bold header row), dividers and
+    clickable links.
+  - Each note's fields are shown in a two-column table, with Markdown in text fields such as Description
+    formatted.
+  - One combined document (with a contents list, each note on a new page), or one `.docx` per note plus
+    an `Index.docx` linking to them.
+- Word is available in the export window, as the export default in Settings, and in the save dialog.
+- The guide's export step covers Word.
+
 ## [1.12.0] - 2026-10-08
 
 ### Added

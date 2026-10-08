@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Callable, Optional
 
 from notion_feed_reader import themes
-from notion_feed_reader.export import ExportOptions
+from notion_feed_reader.export import FORMATS, ExportOptions
 
 # Sign-in methods, in the order of the sign-in window's tabs.
 LOGIN_METHODS: list[tuple[str, str]] = [
@@ -52,7 +52,7 @@ class Preferences:
         for name, (lo, hi) in LIMITS.items():
             values[name] = min(hi, max(lo, int(getattr(self, name))))
         theme = self.theme if self.theme == themes.SYSTEM or self.theme in themes.THEMES else themes.DEFAULT
-        fmt = self.export_options.fmt if self.export_options.fmt in ("markdown", "html") else "markdown"
+        fmt = self.export_options.fmt if self.export_options.fmt in FORMATS else "markdown"
         method = self.login_method if self.login_method in dict(LOGIN_METHODS) else "browser"
         return replace(self, theme=theme, export_options=replace(self.export_options, fmt=fmt),
                        login_method=method, **values)

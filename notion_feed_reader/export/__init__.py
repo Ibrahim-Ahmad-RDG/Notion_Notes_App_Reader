@@ -1,4 +1,4 @@
-"""Export feeds to Markdown or HTML files."""
+"""Export feeds to Markdown, HTML or Word (.docx) files."""
 from __future__ import annotations
 
 import re
@@ -12,12 +12,23 @@ from notion_feed_reader.export import markdown as md_export
 from notion_feed_reader.markdown_text import expand_markdown
 from notion_feed_reader.models import Entry, Feed
 
-FORMATS = {"markdown": ".md", "html": ".html"}
+FORMATS = {"markdown": ".md", "html": ".html", "docx": ".docx"}
+FORMAT_LABELS = {"markdown": "Markdown (.md)", "html": "HTML (.html, standalone page)",
+                 "docx": "Word document (.docx)"}
+
+
+def _docx():
+    """The Word exporter, imported only when needed (python-docx is a separate package)."""
+    try:
+        from notion_feed_reader.export import docx as docx_export
+    except ImportError as exc:  # python-docx not installed
+        raise RuntimeError("Word export needs the python-docx package (pip install python-docx).") from exc
+    return docx_export
 
 
 @dataclass
 class ExportOptions:
-    fmt: str = "markdown"          # "markdown" | "html"
+    fmt: str = "markdown"          # "markdown" | "html" | "docx"
     per_entry: bool = False        # one file per note + index
     checked_only: bool = True      # ticked entries vs. every entry currently shown
     include_properties: bool = True
@@ -76,6 +87,9 @@ def write_single(path: Path, fmt: str, title: str, entries: list[Entry], include
     path = Path(path)
     if path.suffix.lower() != FORMATS[fmt]:
         path = path.with_suffix(FORMATS[fmt])
+    if fmt == "docx":
+        return _docx().write_feed(path, title, entries, include_properties, property_order, source_url,
+                                  interpret_markdown)
     path.write_text(render_feed(fmt, title, entries, include_properties, property_order, source_url,
                                 interpret_markdown), encoding="utf-8")
     return path
@@ -99,6 +113,10 @@ def write_per_entry(folder: Path, fmt: str, title: str, entries: list[Entry], in
             name = f"{base} ({n})"
         used.add(name.lower())
         path = folder / f"{name}{ext}"
+        if fmt == "docx":
+            _docx().write_entry(path, entry, include_properties, property_order, interpret_markdown)
+            written.append(path)
+            continue
         if fmt == "markdown":
             text = md_export.entry_to_md(entry, 1, include_properties, property_order, interpret_markdown)
         else:
@@ -106,11 +124,13 @@ def write_per_entry(folder: Path, fmt: str, title: str, entries: list[Entry], in
         path.write_text(text, encoding="utf-8")
         written.append(path)
 
-    index_name = "README.md" if fmt == "markdown" else "index.html"
+    index_name = {"markdown": "README.md", "html": "index.html", "docx": "Index.docx"}[fmt]
     if index_name.lower() in used:
         index_name = "_index" + ext
     index = folder / index_name
-    if fmt == "markdown":
+    if fmt == "docx":
+        _docx().write_index(index, title, [(t, p.name) for t, p in zip(titles, written)], source_url)
+    elif fmt == "markdown":
         links = "\n".join(f"- [{md_export.escape(t)}](<{p.name}>)" for t, p in zip(titles, written))
         src = f"\n\nSource: {source_url}" if source_url else ""
         index.write_text(f"# {md_export.escape(title)}{src}\n\n{links}\n", encoding="utf-8")

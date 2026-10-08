@@ -47,7 +47,8 @@ class ExportDialog(_Modal):
                     rb.state(["disabled"])
 
         group("Format", self.fmt, [("Markdown (.md)", "markdown", True),
-                                   ("HTML (.html, standalone page)", "html", True)])
+                                   ("HTML (.html, standalone page)", "html", True),
+                                   ("Word document (.docx)", "docx", True)])
         group("Which notes", self.scope, [(f"Ticked entries ({checked_count})", "checked", checked_count > 0),
                                                   (f"All entries currently shown ({visible_count})", "visible", True)])
         group("Layout", self.layout, [("One combined document with a table of contents", "single", True),

@@ -122,13 +122,15 @@ You can also paste a Notion link into the box at the top of the left panel and c
 - The value lists offer the values that exist in the database. Dates are written as `YYYY-MM-DD`.
 - Filters are remembered for each database.
 
-## Step 6: Export to Markdown or HTML
+## Step 6: Export to Markdown, HTML or Word
 
 1. Optional: tick the notes you want using the box in the first column (**Tick shown** ticks every row
    currently shown).
 2. Click **Export…** in the toolbar, or press **Ctrl+E**.
 3. Choose:
-   - **Format:** Markdown (`.md`) or HTML (a stand-alone web page).
+   - **Format:** Markdown (`.md`), HTML (a stand-alone web page) or a **Word document** (`.docx`), with
+     real headings, lists, tables and links. In Word, open **View → Navigation Pane** to jump between
+     notes.
    - **Which notes:** the ticked ones, or all the ones shown, with your filters applied.
    - **Layout:** one document with a table of contents, or one file per note plus an index.
 4. Click **Export…**, choose where to save, and the app offers to open the result.

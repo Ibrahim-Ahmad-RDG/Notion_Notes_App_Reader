@@ -252,6 +252,15 @@ def test_main_window_flow(app, tmp_path, monkeypatch):
     w.start()
     assert seen == [("guide", True), ("sign_in",), ("sign_in",)]
 
+    # Export window offers Word.
+    from notion_feed_reader.export import ExportOptions
+    from notion_feed_reader.ui.export_dialog import ExportDialog as QtExportDialog
+    ed = QtExportDialog(1, 3, ExportOptions(fmt="docx"), w)
+    assert ed.word.isChecked() and ed.options().fmt == "docx"
+    ed.md.setChecked(True)
+    assert ed.options().fmt == "markdown"
+    ed.deleteLater()
+
     # Right-click on the table: copy title / row / link; Ctrl+C copies the selected row.
     from PyQt6.QtWidgets import QApplication as _QApp
     clip = _QApp.clipboard()

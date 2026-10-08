@@ -18,7 +18,10 @@ from typing import Optional
 
 from notion_feed_reader import APP_NAME, __version__, auth, feed_view, themes
 from notion_feed_reader.errors import log_dir, log_exception
-from notion_feed_reader.export import run_export, safe_filename
+from notion_feed_reader.export import FORMATS, run_export, safe_filename
+
+SAVE_TYPES = {"markdown": ("Markdown", "*.md"), "html": ("HTML", "*.html *.htm"),
+              "docx": ("Word document", "*.docx")}
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 from notion_feed_reader.notion import AuthError
@@ -921,7 +924,7 @@ class App:
             messagebox.showinfo("Nothing to export", "No notes match the selection.", parent=self.root)
             return
 
-        ext = ".md" if opts.fmt == "markdown" else ".html"
+        ext = FORMATS[opts.fmt]
         start_dir = self.settings.get("export_dir") or str(Path.home() / "Documents")
         if opts.per_entry:
             folder = filedialog.askdirectory(parent=self.root, initialdir=start_dir,
@@ -931,7 +934,7 @@ class App:
             target = Path(folder) / safe_filename(self.feed.title)
             self.settings.set("export_dir", folder)
         else:
-            types = [("Markdown", "*.md")] if opts.fmt == "markdown" else [("HTML", "*.html *.htm")]
+            types = [SAVE_TYPES[opts.fmt]]
             path = filedialog.asksaveasfilename(parent=self.root, initialdir=start_dir, defaultextension=ext,
                                                 initialfile=safe_filename(self.feed.title) + ext,
                                                 filetypes=types, title="Export notes")
