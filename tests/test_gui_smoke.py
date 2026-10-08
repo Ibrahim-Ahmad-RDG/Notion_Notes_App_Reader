@@ -252,6 +252,22 @@ def test_main_window_flow(app, tmp_path, monkeypatch):
     w.start()
     assert seen == [("guide", True), ("sign_in",), ("sign_in",)]
 
+    # Right-click on the table: copy title / row / link; Ctrl+C copies the selected row.
+    from PyQt6.QtWidgets import QApplication as _QApp
+    clip = _QApp.clipboard()
+    entry = w.proxy.visible_entries()[0]
+    w._copy(entry.title, "Title")
+    assert clip.text() == entry.title
+    w._copy_rows([entry])
+    assert clip.text().split("\t")[0] == entry.title and "\n" not in clip.text()
+    w._copy_rows(w.proxy.visible_entries()[:2])
+    lines = clip.text().split("\n")
+    assert lines[0].split("\t")[0] == "Title" and len(lines) == 3  # header + 2 rows
+    w.table.selectRow(0)
+    w._copy_rows()  # what Ctrl+C does
+    assert clip.text().split("\t")[0] == w.proxy.visible_entries()[0].title
+    assert [a.text() for a in w.table.actions()] == ["Copy row"]
+
     out = write_single(tmp_path / "notes.md", "markdown", w.feed.title, w.proxy.visible_entries())
     assert "## Release 1.1.0" in out.read_text(encoding="utf-8")
     w.close()

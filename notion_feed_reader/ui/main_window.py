@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 
 from notion_feed_reader import APP_NAME, __version__, auth
 from notion_feed_reader.export import run_export, safe_filename
-from notion_feed_reader import themes
+from notion_feed_reader import feed_view, themes
 from notion_feed_reader.export.html import entry_to_html_fragment
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
@@ -251,6 +251,12 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.selectionModel().selectionChanged.connect(self._on_selection)
         self.table.doubleClicked.connect(self._open_selected_in_notion)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._table_menu)
+        copy_rows = QAction("Copy row", self.table, shortcut=QKeySequence.StandardKey.Copy,
+                            triggered=lambda: self._copy_rows())
+        copy_rows.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        self.table.addAction(copy_rows)
 
         self.preview = QTextBrowser()
         self.preview.setOpenExternalLinks(True)
@@ -508,8 +514,55 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction("Load into the table", lambda: self.load_feed(node.id))
         menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(page_url(node.id))))
-        menu.addAction("Copy link", lambda: QGuiApplication.clipboard().setText(page_url(node.id)))
+        menu.addAction("Copy title", lambda: self._copy(node.title, "Title"))
+        menu.addAction("Copy link", lambda: self._copy(page_url(node.id)))
         menu.exec(tree.viewport().mapToGlobal(pos))
+
+    def _copy(self, text: str, what: str = "Link") -> None:
+        QGuiApplication.clipboard().setText(text)
+        self.statusBar().showMessage(f"{what} copied.", 3000)
+
+    # ------------------------------------------------------------- table menu
+    def _selected_entries(self) -> list[Entry]:
+        rows = self.table.selectionModel().selectedRows()
+        return [self.proxy.data(r, ENTRY_ROLE) for r in rows]
+
+    def _row_text(self, entry: Entry) -> str:
+        """A table row as tab-separated text (pastes into Excel as cells)."""
+        cols = feed_view.columns(self.feed)
+        md = self.act_markdown.isChecked()
+        return "\t".join(feed_view.cell_display(self.feed, entry, c, md) for c in range(len(cols)))
+
+    def _copy_rows(self, entries: Optional[list[Entry]] = None) -> None:
+        entries = entries if entries is not None else self._selected_entries()
+        if not entries or not self.feed:
+            return
+        rows = [self._row_text(e) for e in entries]
+        if len(rows) == 1:
+            self._copy(rows[0], "Row")
+        else:
+            self._copy("\n".join(["\t".join(feed_view.columns(self.feed))] + rows), f"{len(rows)} rows")
+
+    def _table_menu(self, pos) -> None:
+        index = self.table.indexAt(pos)
+        entry = self.proxy.data(index.siblingAtColumn(0), ENTRY_ROLE) if index.isValid() else None
+        menu = QMenu(self)
+        if entry:
+            self.table.selectRow(index.row())
+            menu.addAction("Copy title", lambda: self._copy(entry.title, "Title"))
+            menu.addAction("Copy row", lambda: self._copy_rows([entry])).setShortcut(QKeySequence.StandardKey.Copy)
+            menu.addAction("Copy link", lambda: self._copy(entry.url)).setEnabled(bool(entry.url))
+            menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(entry.url))).setEnabled(bool(entry.url))
+            menu.addSeparator()
+            ticked = entry.id in self.model.checked
+            menu.addAction("Untick" if ticked else "Tick", lambda: self.model.set_checked([entry], not ticked))
+        visible = self.proxy.visible_entries()
+        if visible:
+            menu.addAction("Tick all shown", lambda: self.model.set_checked(visible, True))
+            menu.addAction("Untick all", lambda: self.model.set_checked(self.model.entries, False))
+            menu.addAction("Copy all shown rows", lambda: self._copy_rows(visible))
+        if not menu.isEmpty():
+            menu.exec(self.table.viewport().mapToGlobal(pos))
 
     # ------------------------------------------------------------------ feeds
     def load_from_url(self) -> None:
@@ -950,7 +1003,8 @@ class MainWindow(QMainWindow):
             menu.addAction("Unpin" if entry and entry.pinned else "Pin to top",
                            lambda: (self.recent.toggle_pin(url), self._save_recent()))
             menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(url)))
-            menu.addAction("Copy link", lambda: QGuiApplication.clipboard().setText(url))
+            menu.addAction("Copy title", lambda: self._copy(entry.label if entry else url, "Title"))
+            menu.addAction("Copy link", lambda: self._copy(url))
             menu.addSeparator()
             menu.addAction("Remove from list", lambda: (self.recent.remove(url), self._save_recent()))
         clear = menu.addAction("Clear unpinned", lambda: (self.recent.clear_unpinned(), self._save_recent()))
