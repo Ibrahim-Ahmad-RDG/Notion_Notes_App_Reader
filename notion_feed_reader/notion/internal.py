@@ -289,6 +289,24 @@ class InternalNotionClient:
             filter(None, [user.get("given_name"), user.get("family_name")])
         ) or user.get("email") or uid
 
+    def _load_users(self, blocks: list[dict]) -> None:
+        """Fetch the people who created or last edited ``blocks`` in one request."""
+        uids = {b.get(k) for b in blocks for k in ("created_by_id", "last_edited_by_id")}
+        missing = [u for u in uids if u and self.store.get("notion_user", u) is None]
+        if missing:
+            try:
+                self.sync_records("notion_user", missing)
+            except NotionError:
+                pass
+
+    def _person(self, block: dict, key: str) -> str:
+        """A block's creator or last editor by name; "" when Notion does not share it."""
+        uid = block.get(key) or ""
+        if not uid or self.store.get("notion_user", uid) is None:
+            return ""
+        name = self.user_name(uid)
+        return "" if name == uid else name
+
     # ----------------------------------------------------------- workspace
     def list_workspaces(self) -> list[TreeNode]:
         """Workspaces you are a member of, plus workspaces you are a guest in.
@@ -406,6 +424,7 @@ class InternalNotionClient:
         """Tree nodes for the pages and databases among ``ids``; other blocks are ignored."""
         ids = [i for i in dict.fromkeys(ids) if i]
         self.sync_records("block", ids, space_id)
+        self._load_users([b for b in map(self.store.block, ids) if b])
         nodes = []
         for bid in ids:
             block = self.store.block(bid)
@@ -415,12 +434,14 @@ class InternalNotionClient:
             if btype in PAGE_TYPES:
                 nodes.append(TreeNode(id=bid, title=self.block_title(block) or "Untitled",
                                       kind="page", icon=_icon((block.get("format") or {}).get("page_icon")),
-                                      space_id=block.get("space_id") or space_id))
+                                      space_id=block.get("space_id") or space_id,
+                                      last_edited_by=self._person(block, "last_edited_by_id")))
             elif btype in DATABASE_TYPES:
                 nodes.append(TreeNode(id=bid, title=self.block_title(block) or "Untitled database",
                                       kind="database", space_id=block.get("space_id") or space_id,
                                       icon=_icon((block.get("format") or {}).get("page_icon")),
-                                      has_children=False))
+                                      has_children=False,
+                                      last_edited_by=self._person(block, "last_edited_by_id")))
         return nodes
 
     def space_name(self, space_id: str) -> str:
@@ -505,6 +526,8 @@ class InternalNotionClient:
             url=page_url(block["id"]),
             created_time=from_millis(block.get("created_time")),
             last_edited_time=from_millis(block.get("last_edited_time")),
+            created_by=self._person(block, "created_by_id"),
+            last_edited_by=self._person(block, "last_edited_by_id"),
         )
 
     def _feed_from_database(self, block: dict, limit: int = 5000) -> Feed:
@@ -519,6 +542,7 @@ class InternalNotionClient:
 
         row_ids = self._query_collection(cid, view_ids[0] if view_ids else "", space_id, limit)
         self.sync_records("block", row_ids, space_id)
+        self._load_users([b for b in map(self.store.block, row_ids) if b])
 
         schema: dict = collection.get("schema") or {}
         ordered = self._ordered_property_ids(schema, view)

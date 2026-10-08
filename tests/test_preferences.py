@@ -52,3 +52,16 @@ def test_round_trip_through_a_store():
     prefs.save(store.__setitem__)
     assert store["export_options"]["fmt"] == "html"  # saved as a plain dict
     assert Preferences.load(store.get) == prefs
+
+
+def test_change_log_settings():
+    from pathlib import Path
+    from notion_feed_reader.changelog import default_log_dir
+    prefs = Preferences.load(lambda key: None)
+    assert prefs.changelog_enabled and prefs.changelog_rows and prefs.changelog_feeds
+    assert not prefs.changelog_always and prefs.changelog_folder == default_log_dir()
+    custom = Preferences.load({"changelog_dir": "D:/Logs", "changelog_enabled": "false"}.get)
+    assert custom.changelog_folder == Path("D:/Logs") and custom.changelog_enabled is False
+    store: dict = {}
+    custom.save(store.__setitem__)
+    assert Preferences.load(store.get) == custom

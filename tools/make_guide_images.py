@@ -3,7 +3,8 @@
     python tools/make_guide_images.py
 
 Runs the Tkinter edition with invented sample data (no Notion account, nothing
-read from Windows Credential Manager) in the Light theme, and writes
+read from Windows Credential Manager, change logs kept in a temporary folder) in the
+Light theme, and writes
 notion_feed_reader/assets/guide/images/*.png. The windows are briefly shown on
 screen while they are captured: don't move the mouse over them.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
+import os
 import sys
 import tempfile
 import time
@@ -59,13 +61,31 @@ class SampleSource:
                 TreeNode(id="issues", title="Known Issues", kind="database", has_children=False),
                 TreeNode(id="overview", title="Project Overview", kind="page", has_children=False)]
 
+    def __init__(self) -> None:
+        self.notes = list(self.NOTES)
+        self.editors = {}  # note index -> who last edited it
+
+    def changes_made_in_notion(self) -> None:
+        """Invented edits between two refreshes, for the change log screenshot."""
+        self.notes[3] = ("Version 2.5.0", "2.5.0", "2026-10-21", "Done", "Bulk upload")
+        self.notes.append(("Version 2.5.1", "2.5.1", "2026-10-28", "In progress", "Hotfix for bulk upload"))
+        self.editors = {3: "Sam Lee", 4: "Jordan Kim"}
+
     def load_feed(self, target_id):
+        if target_id != "db":  # the other sample databases: one unchanging note each
+            title = {"issues": "Known Issues", "journal": "Meeting Notes"}.get(target_id, "Notes")
+            note = Entry(id=f"{target_id}-1", title="First note", properties={}, property_types={},
+                         last_edited_time=datetime(2026, 9, 1, tzinfo=timezone.utc))
+            return Feed(id=target_id, title=title, entries=[note], kind="database")
         entries = []
-        for n, (title, version, date, status, desc) in enumerate(self.NOTES):
+        for n, (title, version, date, status, desc) in enumerate(self.notes):
             entries.append(Entry(
                 id=f"e{n}", title=title, url=f"https://www.notion.so/{n:032x}",
                 properties={"Version": version, "Date": date, "Status": status, "Description": desc},
-                property_types=self.TYPES, created_time=datetime(2026, 8, 1 + n, tzinfo=timezone.utc)))
+                property_types=self.TYPES, created_time=datetime(2026, 8, 1 + n, tzinfo=timezone.utc),
+                created_by=self.editors.get(n, "Alex Example"),
+                last_edited_by=self.editors.get(n, "Alex Example"),
+                last_edited_time=datetime(2026, 10, 8 if n in self.editors else 1, 9, n, tzinfo=timezone.utc)))
         return Feed(id="db", title="Release Notes", url="https://www.notion.so/" + "d" * 32,
                     property_names=list(self.TYPES), property_types=self.TYPES, entries=entries,
                     kind="database", workspace="Acme Corp", workspace_id="s1")
@@ -139,14 +159,19 @@ def main() -> int:
     auth.save = lambda c: True
     auth.clear = lambda: None
 
-    settings_file = Path(tempfile.mkdtemp()) / "settings.json"
+    scratch = Path(tempfile.mkdtemp())
+    os.environ["APPDATA"] = str(scratch / "AppData")  # change-log snapshots stay out of the real app data
+    settings_file = scratch / "settings.json"
+    import json
+    settings_file.write_text(json.dumps({"changelog_dir": str(scratch / "Change logs")}), encoding="utf-8")
     root = tk.Tk()
     appmod._apply_icon(root)
     app = appmod.App(root, Settings(settings_file))
     app.set_theme("light")
     root.geometry("1180x720+40+40")
     root.attributes("-topmost", True)
-    app._activate(sample_creds, "Alex Example <alex@example.com>", source=SampleSource(), load_last=False)
+    source = SampleSource()
+    app._activate(sample_creds, "Alex Example <alex@example.com>", source=source, load_last=False)
     settle(root, 1.5)
     app.load_feed("db")
     settle(root, 1.5)
@@ -192,6 +217,21 @@ def main() -> int:
     bring_forward(dialog)
     capture(qapp, "settings", frame_bounds(dialog))
     dialog.destroy()
+
+    # 6) Change logs: what changed in the guest workspace between two refreshes.
+    root.attributes("-topmost", False)
+    settle(root, 1.5)  # the first refresh's change-log check (the starting point)
+    source.changes_made_in_notion()
+    app.refresh_workspaces()
+    settle(root, 2.0)
+    viewer = app.open_change_logs()
+    viewer.geometry("1000x620+80+80")
+    viewer.folder_label.configure(text=r"Folder: C:\Users\Alex\Documents\Notion Notes Reader\Change logs")
+    viewer.workspace_var.set("Acme Corp (guest)")
+    viewer._fill_list()
+    bring_forward(viewer)
+    capture(qapp, "change_logs", frame_bounds(viewer))
+    viewer.destroy()
 
     root.destroy()
     return 0

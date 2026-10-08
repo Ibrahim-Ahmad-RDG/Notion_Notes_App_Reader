@@ -1,8 +1,8 @@
 # Getting started with Notion Notes Reader
 
 Notion Notes Reader lets you browse, read, filter and export notes kept in **Notion**, such as release
-notes, meeting notes, project updates or any other Notion database or page. You can export them as Markdown
-or HTML documents. It signs in to Notion as *you*, so it sees exactly what your account can see, including
+notes, meeting notes, project updates or any other Notion database or page. You can export them as Markdown,
+HTML or Word documents, and keep a log of what changed and who changed it. It signs in to Notion as *you*, so it sees exactly what your account can see, including
 pages other organisations have shared with you as a **guest**.
 
 This guide takes you through it step by step. Open it at any time with **Help → Getting started guide**
@@ -150,8 +150,38 @@ Open **File → Settings…** (or **Ctrl+,**, or the **Settings…** toolbar but
 - **Appearance:** **Theme** (System, Light, Dark, Sepia, Ocean, High contrast), preview text size,
   Markdown formatting and hover previews.
 - **Export:** the defaults for the export window and your default export folder.
+- **Change log:** turn change logs on or off and choose the folder they are saved in (Step 8).
 
 Click **Apply** or **OK** to save. **Restore defaults** resets the form only.
+
+## Step 8: See what changed (change logs)
+
+The app keeps a log of what changed in your workspaces, including guest workspaces:
+
+- **Refresh workspaces (F5)** checks every workspace in the background. For each one that changed, it
+  writes a log listing the pages and databases that were added, renamed or removed, and the notes inside
+  databases that were added, edited (with the old and new value of each field) or removed.
+- **Loading or reloading a page or database (Ctrl+R)** does the same for that one page or database.
+- Each change says **who made it** (the person who last edited it in Notion) when Notion shares that,
+  and the summary lists how many changes each person made. Notion does not say who removed something.
+- The first time, the app records a starting point; after that, a log is written only when something
+  changed.
+
+![The change logs window](images/change_logs.png)
+
+To read the logs, open **View → Change logs…** (or **Ctrl+L**, or the **Change logs…** toolbar button).
+Logs are listed newest first; pick a workspace at the top to see only its logs. **Open** opens a log in
+your usual app for Markdown or text files, **Open folder** shows the folder, and **Delete** removes a log.
+
+The logs are Markdown files whose names show the workspace and the time, for example
+`Change log - Acme Corp (guest) - 2026-10-08 14-32-05.md`, or
+`Change log - Acme Corp (guest) · Release Notes - 2026-10-08 14-35-10.md` for a single database.
+They are saved in **Documents\Notion Notes Reader\Change logs** unless you choose another folder in
+**Settings → Change log**, where you can also:
+
+- turn logs off for workspace refreshes, or for page and database loads;
+- compare only the list of pages and databases (quicker for large workspaces);
+- tick **Write a log even when nothing changed** to have a record of every refresh.
 
 ## Signing out and switching account
 
@@ -180,6 +210,7 @@ Click **Apply** or **OK** to save. **Restore defaults** resets the form only.
 | Ctrl+A | Select all text in a text box or the preview |
 | Ctrl+E | Export |
 | Ctrl+R | Reload the current page or database |
+| Ctrl+L | Change logs |
 | F5 | Refresh workspaces |
 | Ctrl+, | Settings |
 | Ctrl+Q | Exit |
