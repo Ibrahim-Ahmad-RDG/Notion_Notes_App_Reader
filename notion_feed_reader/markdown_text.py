@@ -167,8 +167,14 @@ def _cells(line: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in _CELL_SPLIT.split(inner)]
 
 
-def parse_markdown(text: str) -> list[Block]:
-    """Parse a Markdown document into blocks (the CommonMark subset people use in notes)."""
+def parse_markdown(text: str, soft_breaks: bool = False) -> list[Block]:
+    """Parse a Markdown document into blocks (the CommonMark subset people use in notes).
+
+    Line breaks inside a paragraph or list item are kept, because text typed into Notion
+    means them. For Markdown files wrapped at a fixed width (the guide, change logs), pass
+    ``soft_breaks=True`` so they become spaces and the text flows to the window's width.
+    """
+    joiner = " " if soft_breaks else "\n"
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     blocks: list[Block] = []
     para: list[str] = []
@@ -176,7 +182,7 @@ def parse_markdown(text: str) -> list[Block]:
 
     def flush() -> None:
         if para:
-            blocks.append(Block(type="paragraph", rich_text=parse_inline("\n".join(l.strip() for l in para))))
+            blocks.append(Block(type="paragraph", rich_text=parse_inline(joiner.join(l.strip() for l in para))))
             para.clear()
 
     i = 0
@@ -202,7 +208,7 @@ def parse_markdown(text: str) -> list[Block]:
             i += 1  # closing fence (or end of text)
             code = "\n".join(body)
             if lang.lower() in MARKDOWN_LANGUAGES:
-                blocks.extend(parse_markdown(code))
+                blocks.extend(parse_markdown(code, soft_breaks))
             else:
                 blocks.append(Block(type="code", rich_text=[RichText(code)], language=lang))
             continue
@@ -250,7 +256,7 @@ def parse_markdown(text: str) -> list[Block]:
                     break
                 quoted.append(mq.group(1))
                 i += 1
-            inner = parse_markdown("\n".join(quoted))
+            inner = parse_markdown("\n".join(quoted), soft_breaks)
             if inner and inner[0].type == "paragraph":
                 blocks.append(Block(type="quote", rich_text=inner[0].rich_text, children=inner[1:]))
             else:
@@ -259,7 +265,7 @@ def parse_markdown(text: str) -> list[Block]:
 
         if _LIST.match(line):
             flush()
-            items, i = _parse_list(lines, i)
+            items, i = _parse_list(lines, i, joiner)
             blocks.extend(items)
             continue
 
@@ -269,7 +275,7 @@ def parse_markdown(text: str) -> list[Block]:
     return blocks
 
 
-def _parse_list(lines: list[str], i: int) -> tuple[list[Block], int]:
+def _parse_list(lines: list[str], i: int, joiner: str = "\n") -> tuple[list[Block], int]:
     root: list[Block] = []
     stack: list[tuple[int, Optional[Block]]] = [(-1, None)]
     n = len(lines)
@@ -303,7 +309,7 @@ def _parse_list(lines: list[str], i: int) -> tuple[list[Block], int]:
             continue
         last = stack[-1][1]
         if last is not None and line[:1] in (" ", "\t"):
-            last.rich_text = last.rich_text + [RichText("\n")] + parse_inline(line.strip())
+            last.rich_text = last.rich_text + [RichText(joiner)] + parse_inline(line.strip())
             i += 1
             continue
         break

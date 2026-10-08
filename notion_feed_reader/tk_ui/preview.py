@@ -6,12 +6,13 @@ and clickable tags for links.
 """
 from __future__ import annotations
 
+import textwrap
 import tkinter as tk
 import webbrowser
 from dataclasses import replace
 from pathlib import Path
 from tkinter import font as tkfont
-from typing import Optional
+from typing import Callable, Optional
 
 from notion_feed_reader.markdown_text import is_text_property, property_blocks, strip_markdown
 from notion_feed_reader.models import Block, Entry, RichText, plain_text
@@ -22,6 +23,8 @@ INDENT = 22
 BULLETS = ("•", "◦", "▪")
 # Heading sizes relative to the body text size (title, h1, h2, h3).
 HEADING_STEPS = {0: 8, 1: 5, 2: 3, 3: 2}
+TABLE_SEP = " │ "
+MIN_COLUMN = 6  # characters
 
 
 def _smaller_headings(b: Block) -> Block:
@@ -44,6 +47,12 @@ class PreviewRenderer:
         self._links: dict[str, str] = {}
         self._bullet_offset = 0
         self._images: list[tk.PhotoImage] = []  # images shown in the text must stay referenced
+        # Tables are laid out for the current width, so a document with tables is redrawn on resize.
+        self._redraw: Optional[Callable[[], None]] = None
+        self._has_tables = False
+        self._drawn_width = 0
+        self._resize_job: Optional[str] = None
+        text.bind("<Configure>", self._on_resize, add="+")
 
         t = text
         t.configure(wrap="word", padx=14, pady=10, spacing1=2, spacing3=2, cursor="arrow")
@@ -54,6 +63,7 @@ class PreviewRenderer:
         t.tag_configure("quote", lmargin1=INDENT, lmargin2=INDENT)
         t.tag_configure("callout", lmargin1=INDENT // 2, lmargin2=INDENT // 2)
         t.tag_configure("heading", spacing1=10, spacing3=4)
+        t.tag_configure("table", spacing1=0, spacing3=0)  # rows are laid out to fit the width
         t.tag_bind("link", "<Enter>", lambda _e: t.configure(cursor="hand2"))
         t.tag_bind("link", "<Leave>", lambda _e: t.configure(cursor="arrow"))
         self.apply_theme(theming.current())
@@ -132,6 +142,8 @@ class PreviewRenderer:
             self.text.tag_delete(name)
         self._links.clear()
         self._images = []
+        self._redraw = None
+        self._has_tables = False
         if message:
             self._insert(message, "muted", self._font_tag(self.size, italic=True))
         self.text.configure(state="disabled")
@@ -178,6 +190,7 @@ class PreviewRenderer:
         else:
             self._blocks(entry.blocks, 0)
         self.text.configure(state="disabled")
+        self._redraw = lambda: self.render(entry, property_order, interpret_markdown)
 
     def _blocks(self, blocks: list[Block], level: int) -> None:
         number = 0
@@ -287,6 +300,7 @@ class PreviewRenderer:
         self.text.configure(state="normal")
         self._blocks(blocks, 0)
         self.text.configure(state="disabled")
+        self._redraw = lambda: self.render_blocks(blocks)
 
     def render_sections(self, title: str, sections) -> list[str]:
         """Render a document made of sections (e.g. the guide); returns a text mark per section."""
@@ -302,26 +316,73 @@ class PreviewRenderer:
             self._blocks(section.blocks, 0)
             self._insert("\n")
         self.text.configure(state="disabled")
+        self._redraw = lambda: self.render_sections(title, sections)
         return marks
 
+    # ----------------------------------------------------------------- resize
+    def _on_resize(self, event) -> None:
+        if not (self._has_tables and self._redraw) or abs(event.width - self._drawn_width) < 8:
+            return
+        if self._resize_job:
+            self.text.after_cancel(self._resize_job)
+        self._resize_job = self.text.after(150, self._relayout)
+
+    def _relayout(self) -> None:
+        self._resize_job = None
+        if self._redraw and self.text.winfo_exists():
+            top = self.text.yview()[0]
+            self._redraw()
+            self.text.yview_moveto(top)
+
+    def _columns_available(self, level: int) -> int:
+        """How many monospace characters fit on one line at this indent."""
+        char = tkfont.Font(family=self.mono, size=self.size - 1).measure("0") or 8
+        width = self.text.winfo_width()
+        if width <= 50:  # not shown yet: use the widget's requested width
+            width = int(self.text.cget("width")) * self._measure_font.measure("0")
+        padx = int(self.text.cget("padx"))
+        self._drawn_width = self.text.winfo_width()
+        return max(30, (width - 2 * padx - self._indent_left(level) - 12) // char)
+
     def _table(self, b: Block, level: int) -> None:
+        """A table as aligned monospace text; long cells wrap inside their column (nothing is cut off)."""
         rows = [[plain_text(c).replace("\n", " ") for c in r] for r in b.rows]
         if not rows:
             return
-        width = max(len(r) for r in rows)
-        rows = [r + [""] * (width - len(r)) for r in rows]
-        widths = [min(30, max(len(r[i]) for r in rows)) for i in range(width)]
-
-        def fmt(row: list[str]) -> str:
-            cells = [(c if len(c) <= w else c[: w - 1] + "…").ljust(w) for c, w in zip(row, widths)]
-            return " │ ".join(cells)
+        self._has_tables = True
+        count = max(len(r) for r in rows)
+        rows = [r + [""] * (count - len(r)) for r in rows]
+        widths = fit_columns([max(len(r[i]) for r in rows) for i in range(count)],
+                             self._columns_available(level) - len(TABLE_SEP) * (count - 1))
 
         mono = self._font_tag(self.size, mono=True)
         bold_mono = self._font_tag(self.size, bold=True, mono=True)
         tag = self._indent_tag(level)
-        start = 0
-        if b.has_header_row:
-            self._insert(fmt(rows[0]) + "\n", bold_mono, tag)
-            start = 1
-        for r in rows[start:]:
-            self._insert(fmt(r) + "\n", mono, tag)
+        line_tags = ("table", tag)
+        for n, row in enumerate(rows):
+            for line in table_row_lines(row, widths):
+                self._insert(line + "\n", bold_mono if n == 0 and b.has_header_row else mono, *line_tags)
+            if n == 0 and b.has_header_row:
+                self._insert("┼".join("─" * (w + (2 if 0 < i < count - 1 else 1))
+                                      for i, w in enumerate(widths)) + "\n", mono, "divider", *line_tags)
+
+
+def fit_columns(natural: list[int], available: int) -> list[int]:
+    """Column widths (characters) that fit ``available``: the widest columns give way first."""
+    widths = [max(1, w) for w in natural]
+    floor = [min(w, MIN_COLUMN) for w in widths]
+    while sum(widths) > available:
+        i = max(range(len(widths)), key=lambda k: widths[k])
+        if widths[i] <= floor[i]:
+            break  # cannot shrink further: the line will wrap
+        widths[i] -= 1
+    return widths
+
+
+def table_row_lines(row: list[str], widths: list[int]) -> list[str]:
+    """One table row as one or more text lines, each cell wrapped to its column width."""
+    cells = [textwrap.wrap(c, w, break_long_words=True, break_on_hyphens=False) or [""]
+             for c, w in zip(row, widths)]
+    height = max(len(c) for c in cells)
+    return [TABLE_SEP.join((c[i] if i < len(c) else "").ljust(w) for c, w in zip(cells, widths)).rstrip()
+            for i in range(height)]

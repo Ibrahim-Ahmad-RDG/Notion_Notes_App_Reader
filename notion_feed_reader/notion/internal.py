@@ -467,16 +467,55 @@ class InternalNotionClient:
         return block.get("collection_id") or pointer.get("id") or ""
 
     def _collection_for(self, block: dict) -> Optional[dict]:
+        """The collection (database) behind a database block, fetched if needed.
+
+        Linked databases, and some databases shared with guests, name their collection only on
+        their view. Without this the title stayed "Untitled" until loading some other page
+        happened to bring the records in.
+        """
+        space_id = block.get("space_id", "")
         cid = self._collection_id(block)
         if not cid:
-            return None
-        if self.store.get("collection", cid) is None:
+            cid, space_id = self._collection_from_view(block, space_id)
+        if cid and self.store.get("collection", cid) is None:
             pointer = (block.get("format") or {}).get("collection_pointer") or {}
             try:
-                self.sync_records("collection", [cid], pointer.get("spaceId") or block.get("space_id", ""))
+                self.sync_records("collection", [cid], pointer.get("spaceId") or space_id)
+            except AuthError:
+                raise
             except NotionError:
-                return None
-        return self.store.get("collection", cid)
+                pass
+        if not cid or self.store.get("collection", cid) is None:
+            # Last resort, as the Notion web app does: the database's own page chunk carries its
+            # collection and views.
+            self._load_first_chunk(block)
+            cid = cid or self._collection_from_view(block, space_id)[0]
+        return self.store.get("collection", cid) if cid else None
+
+    def _collection_from_view(self, block: dict, space_id: str) -> tuple[str, str]:
+        view_ids = block.get("view_ids") or []
+        if not view_ids:
+            return "", space_id
+        try:
+            self.sync_records("collection_view", view_ids[:1], space_id)
+        except AuthError:
+            raise
+        except NotionError:
+            pass
+        view = self.store.get("collection_view", view_ids[0]) or {}
+        pointer = (view.get("format") or {}).get("collection_pointer") or {}
+        return pointer.get("id") or view.get("collection_id") or "", pointer.get("spaceId") or space_id
+
+    def _load_first_chunk(self, block: dict) -> None:
+        for page_id in dict.fromkeys(filter(None, (block.get("id"), block.get("parent_id")))):
+            try:
+                self._post("loadPageChunk", {"pageId": page_id, "limit": 50, "cursor": {"stack": []},
+                                             "chunkNumber": 0, "verticalColumns": False})
+            except AuthError:
+                raise
+            except NotionError:
+                continue
+            return
 
     def load_feed(self, target_id: str) -> Feed:
         feed = self._load_feed(to_uuid(target_id))
