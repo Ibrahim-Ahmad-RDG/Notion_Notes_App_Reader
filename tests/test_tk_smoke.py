@@ -232,7 +232,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     # Getting started guide: contents list, screenshots shown as images, jump to a section, first run.
     guide = app.open_guide()
     assert guide.toc.size() == len(guide.guide.sections) >= 10
-    assert len(guide.renderer._images) == 5 and guide.text.image_names()
+    assert len(guide.renderer._images) == 6 and guide.text.image_names()
     guide.select_section("Export")
     assert guide.toc.get(guide.toc.curselection()[0]).strip() == "Step 6: Export to Markdown, HTML or Word"
     guide.destroy()

@@ -237,7 +237,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     guide = GuideDialog(w, first_run=True)
     assert guide.toc.count() == len(guide.guide.sections) >= 10
     html = guide.browser.toHtml()
-    assert html.count("<img") == 5 and "file:///" in html
+    assert html.count("<img") == 6 and "file:///" in html
     assert guide.select_section("Sign in") == 2
     assert guide.findChildren(mw.QPushButton)[0].text() == "Continue to sign in"
     guide.deleteLater()

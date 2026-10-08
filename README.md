@@ -1,13 +1,14 @@
 # Notion Notes Reader
 
 > **New here?** Read the step-by-step **[Getting started guide](notion_feed_reader/assets/guide/GETTING_STARTED.md)**,
-> which covers signing in, finding your notes, filtering and exporting. The same guide is
+> which covers signing in, finding your notes, filtering, exporting and change logs. The same guide is
 > built into the app: **Help → Getting started guide** (F1). It opens automatically the first time you
 > start the app.
 
 A desktop tool for browsing, reading, filtering and exporting notes kept in **Notion**, such as
 release notes, meeting notes, project updates or any other database or page, to **Markdown**, **HTML**
-or **Word** (.docx).
+or **Word** (.docx). It also keeps **change logs**: what changed in your workspaces between refreshes, and
+who changed it.
 
 It signs in to Notion as *you*, so it can see everything your account can see, including pages
 other organisations have shared with you as a **guest** in their workspace.
@@ -109,6 +110,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      - *Appearance*: theme, preview text size (8–20 pt, also used on hover), Markdown formatting, preview
        on hover and its delay.
      - *Export*: default format, layout, what to include, and the default export folder.
+     - *Change log*: turn change logs on or off (for workspace refreshes and for page/database loads),
+       compare database notes or only the page list, write a log even when nothing changed, and the log
+       folder.
 
      *Restore defaults* resets the form, and nothing is saved until you press *Apply* or *OK*.
 4. **Export** (`Ctrl+E`):
@@ -116,6 +120,22 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      (Word's own heading, list and table styles, so the Navigation Pane lists every note)
    - ticked rows, or every row currently shown
    - one combined document, or one file per note plus an index
+5. **Change logs** (*View → Change logs…*, `Ctrl+L`):
+   - **Refresh workspaces** (`F5`) compares every workspace, your own and guest ones, with the previous
+     refresh in the background. **Loading or reloading** a page or database (`Ctrl+R`) does the same for
+     that one feed.
+   - When something changed, a Markdown log is written listing pages and databases added, renamed or
+     removed, and database notes added, edited (old → new value for each field) or removed. Each change
+     names who made it (Notion's *last edited by*) when Notion shares that, and the summary counts changes
+     per person. The first time records a starting point.
+   - File names show the workspace and the time, e.g. `Change log - Acme Corp (guest) - 2026-10-08
+     14-32-05.md` or `Change log - Acme Corp (guest) · Release Notes - 2026-10-08 14-35-10.md`. They are
+     saved in `Documents\Notion Notes Reader\Change logs` unless you choose another folder in Settings.
+   - The window lists logs newest first, filtered by workspace, with a formatted preview, and can open
+     a log, open the folder or delete a log.
+   - Snapshots used for the comparison are kept per account in the app data folder (`snapshots\`), so
+     switching accounts never reports the other account's workspaces as removed. Up to 25 databases per
+     workspace are compared note by note.
 
 ### What counts as a "feed"
 
@@ -133,7 +153,8 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
 | Sign in with Notion / Session token | `notion/internal.py`: Notion's web API (`/api/v3`) using the `token_v2` session cookie | Works for guests. The API is undocumented, so parsers are defensive. |
 | Integration token  | `notion/official.py`: the official API (`api.notion.com/v1`) | Needs a workspace owner to create an integration and share the pages with it. |
 
-Both back ends produce the same model (`models.py`), which the exporters (`export/`) render.
+Both back ends produce the same model (`models.py`), which the exporters (`export/`) render and the
+change log (`changelog.py`) snapshots and compares.
 Each GUI is a thin layer over this shared code: `ui/` for PyQt6, `tk_ui/` for Tkinter, plus the
 toolkit-neutral table logic in `feed_view.py`.
 

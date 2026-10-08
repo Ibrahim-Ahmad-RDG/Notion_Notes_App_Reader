@@ -215,6 +215,13 @@ def _when(iso: str) -> str:
     return iso.replace("T", " ")[:16] if iso else ""
 
 
+def _count(n: int, label: str) -> str:
+    """e.g. (1, "notes added") -> "1 note added"; (3, "items removed") -> "3 pages and databases removed"."""
+    noun, verb = label.split(" ", 1)
+    one, many = {"items": ("page or database", "pages and databases"), "notes": ("note", "notes")}[noun]
+    return f"{n} {one if n == 1 else many} {verb}"
+
+
 def _by(name: str) -> str:
     return f" by {name}" if name else ""
 
@@ -231,7 +238,7 @@ def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
     if ch.empty:
         lines += [f"No changes since the last {event}.", ""]
         return "\n".join(lines)
-    summary = [f"{n} {label}" for label, n in ch.counts().items() if n]
+    summary = [_count(n, label) for label, n in ch.counts().items() if n]
     lines += ["## Summary", "", "- " + "\n- ".join(summary), ""]
     people = ch.people()
     if people:

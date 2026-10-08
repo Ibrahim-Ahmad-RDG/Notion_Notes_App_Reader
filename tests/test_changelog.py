@@ -56,6 +56,8 @@ def test_changes_between_refreshes(tmp_path):
     assert len(paths) == 1
     text = paths[0].read_text(encoding="utf-8")
     assert "**Changed by:** Ana Diaz (3), Sam Lee (1)" in text  # Sam Lee created the new note
+    assert ("- 1 page or database added\n- 1 page or database renamed\n- 1 note added\n- 1 note removed\n"
+            "- 1 note edited") in text
     assert "➕ Added page **Known Issues** by Ana Diaz" in text
     assert "✏️ Renamed page **Overview** → **Project Overview** by Ana Diaz" in text
     assert "## Release Notes" in text
