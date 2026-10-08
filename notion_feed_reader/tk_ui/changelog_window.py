@@ -25,7 +25,7 @@ class ChangeLogWindow(tk.Toplevel):
                  open_settings: Optional[Callable[[], None]] = None) -> None:
         super().__init__(master)
         self.title("Change logs")
-        self.geometry("1040x660")
+        self.geometry("1180x700")
         self.minsize(640, 400)
         self.transient(master.winfo_toplevel())
         self.folder = folder
@@ -51,9 +51,11 @@ class ChangeLogWindow(tk.Toplevel):
         self.list = tk.Listbox(left, activestyle="none", exportselection=False, relief="flat", borderwidth=0,
                                highlightthickness=1, background=t.surface, foreground=t.text,
                                selectbackground=t.accent, selectforeground=t.accent_text,
-                               highlightbackground=t.border, width=46)
+                               highlightbackground=t.border, width=58)
         lsb = ttk.Scrollbar(left, orient="vertical", command=self.list.yview)
-        self.list.configure(yscrollcommand=lsb.set)
+        hsb = ttk.Scrollbar(left, orient="horizontal", command=self.list.xview)  # long workspace/page names
+        self.list.configure(yscrollcommand=lsb.set, xscrollcommand=hsb.set)
+        hsb.pack(side="bottom", fill="x")
         self.list.pack(side="left", fill="both", expand=True)
         lsb.pack(side="right", fill="y")
         self.list.bind("<<ListboxSelect>>", lambda _e: self._show())
@@ -121,10 +123,10 @@ class ChangeLogWindow(tk.Toplevel):
     def _show(self) -> None:
         log = self.current()
         if log is None:
-            self.renderer.render_blocks(parse_markdown(EMPTY))
+            self.renderer.render_blocks(parse_markdown(EMPTY, soft_breaks=True))
         else:
             try:
-                self.renderer.render_blocks(parse_markdown(log.path.read_text(encoding="utf-8")))
+                self.renderer.render_blocks(parse_markdown(log.path.read_text(encoding="utf-8"), soft_breaks=True))
             except OSError as exc:
                 self.renderer.clear(f"Could not read {log.path.name}: {exc}")
         state = ["!disabled"] if log else ["disabled"]

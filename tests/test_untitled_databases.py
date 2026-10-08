@@ -1,0 +1,78 @@
+"""Database titles must resolve on first sight, not only after some other page has been loaded."""
+from notion_feed_reader.notion.internal import InternalNotionClient
+
+SPACE = "22222222-2222-2222-2222-222222222222"
+DB = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+PARENT = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+
+
+def _rec(value):
+    return {"spaceId": SPACE, "value": {"value": value, "role": "reader"}}
+
+
+def _client(records_by_sync: dict, chunk: dict = None, need_space: bool = True):
+    """A client whose API returns ``records_by_sync`` from syncRecordValues (only with a spaceId when
+    ``need_space``, as for guests) and ``chunk`` from loadPageChunk."""
+    c = InternalNotionClient("tok", "u1")
+    calls = []
+
+    def post(endpoint, payload):
+        calls.append((endpoint, payload))
+        if endpoint == "syncRecordValues":
+            out = {}
+            for r in payload["requests"]:
+                pointer = r.get("pointer") or r
+                if need_space and pointer.get("spaceId") != SPACE:
+                    continue  # a guest gets nothing back without the workspace id
+                rec = records_by_sync.get((pointer["table"], pointer["id"]))
+                if rec:
+                    out.setdefault(pointer["table"], {})[pointer["id"]] = _rec(rec)
+            c.store.merge(out)
+            return {"recordMap": out}
+        if endpoint == "loadPageChunk" and chunk and payload["pageId"] in (DB, PARENT):
+            record_map = {table: {rid: _rec(v) for rid, v in recs.items()} for table, recs in chunk.items()}
+            c.store.merge(record_map)
+            return {"recordMap": record_map, "cursor": {"stack": []}}
+        return {}
+
+    c._post = post
+    return c, calls
+
+
+def _db_block(**extra):
+    return {"id": DB, "type": "collection_view_page", "space_id": SPACE, "parent_id": PARENT, **extra}
+
+
+def test_linked_database_title_comes_from_its_view():
+    c, _ = _client({("collection_view", "v1"): {"id": "v1", "format": {"collection_pointer":
+                                                                         {"id": "c1", "spaceId": SPACE}}},
+                    ("collection", "c1"): {"id": "c1", "name": [["Release Notes"]], "space_id": SPACE}})
+    c.store.merge({"block": {DB: _rec(_db_block(view_ids=["v1"]))}})
+    assert c.block_title(c.store.block(DB)) == "Release Notes"
+    nodes = c._nodes_for([DB], SPACE)
+    assert [n.title for n in nodes] == ["Release Notes"]
+
+
+def test_guest_collection_is_fetched_with_the_workspace_id():
+    c, calls = _client({("collection", "c1"): {"id": "c1", "name": [["Known Issues"]], "space_id": SPACE}})
+    c.store.merge({"block": {DB: _rec(_db_block(collection_id="c1"))}})
+    assert c.block_title(c.store.block(DB)) == "Known Issues"
+    pointers = [r["pointer"] for e, p in calls if e == "syncRecordValues" for r in p["requests"]]
+    assert {"table": "collection", "id": "c1", "spaceId": SPACE} in pointers
+
+
+def test_title_falls_back_to_the_database_page_chunk():
+    # Records only reachable through the database's own page chunk (what loading another page did).
+    c, calls = _client({}, chunk={"collection_view": {"v1": {"id": "v1", "format": {
+        "collection_pointer": {"id": "c1", "spaceId": SPACE}}}},
+        "collection": {"c1": {"id": "c1", "name": [["Meeting Notes"]], "space_id": SPACE}}})
+    c.store.merge({"block": {DB: _rec(_db_block(view_ids=["v1"]))}})
+    assert c.block_title(c.store.block(DB)) == "Meeting Notes"
+    assert ("loadPageChunk", DB) in [(e, p.get("pageId")) for e, p in calls]
+
+
+def test_unreadable_database_is_still_listed():
+    c, _ = _client({})
+    c.store.merge({"block": {DB: _rec(_db_block(view_ids=["v1"]))}})
+    assert c.block_title(c.store.block(DB)) == ""
+    assert [n.title for n in c._nodes_for([DB], SPACE)] == ["Untitled database"]

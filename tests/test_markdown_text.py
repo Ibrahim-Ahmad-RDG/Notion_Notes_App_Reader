@@ -156,3 +156,13 @@ def test_image_lines():
 def test_expanded_blocks_export_as_real_markdown():
     md = blocks_to_md(expand_markdown([para("- **Fixed** sync"), para("- Added `retry`")]))
     assert md == "- **Fixed** sync\n- Added `retry`"
+
+
+def test_soft_breaks_for_wrapped_documents():
+    from notion_feed_reader.markdown_text import parse_markdown
+    text = "First line\nwraps here.\n\n- item that\n  continues"
+    kept = parse_markdown(text)  # Notion text: line breaks are meant
+    assert kept[0].rich_text[0].text == "First line\nwraps here."
+    flowing = parse_markdown(text, soft_breaks=True)  # the guide, change logs
+    assert flowing[0].rich_text[0].text == "First line wraps here."
+    assert "".join(r.text for r in flowing[1].rich_text) == "item that continues"

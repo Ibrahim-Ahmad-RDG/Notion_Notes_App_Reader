@@ -40,7 +40,7 @@ def _resolve_images(blocks: list[Block]) -> list[Block]:
 
 
 def load_guide(path: Path = GUIDE_FILE) -> Guide:
-    blocks = _resolve_images(parse_markdown(path.read_text(encoding="utf-8")))
+    blocks = _resolve_images(parse_markdown(path.read_text(encoding="utf-8"), soft_breaks=True))
     title = "Getting started"
     if blocks and blocks[0].type == "heading_1":
         title = plain_text(blocks[0].rich_text)
