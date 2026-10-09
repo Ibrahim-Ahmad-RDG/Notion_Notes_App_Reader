@@ -134,6 +134,10 @@ def take_snapshot(source, workspace: TreeNode, include_rows: bool = True,
     return snap
 
 
+# Before v1.16.1 a field linking to a page that had not been opened yet read "Untitled page". Snapshots
+# taken then must not turn the real titles, now shown, into a flood of "edits".
+LEGACY_LINK_PLACEHOLDER = "Untitled page"
+
 FEED_SEPARATOR = " · "  # "Workspace · Database" in feed log names
 
 
@@ -210,7 +214,8 @@ def compare(old: Snapshot, new: Snapshot) -> Changes:
             if prev["title"] != row["title"]:
                 result["renamed"].append((prev["title"], row["title"], row.get("by", "")))
             diffs = [(name, prev["fields"].get(name, ""), value) for name, value in row["fields"].items()
-                     if prev["fields"].get(name, "") != value]
+                     if prev["fields"].get(name, "") != value
+                     and LEGACY_LINK_PLACEHOLDER not in prev["fields"].get(name, "")]
             if diffs or (row["edited"] and prev["edited"] != row["edited"]):
                 result["edited"].append({"title": row["title"], "edited": row["edited"], "fields": diffs,
                                          "by": row.get("by", "")})

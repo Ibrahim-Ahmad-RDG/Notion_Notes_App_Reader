@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.16.1] - 2026-10-09
+
+### Fixed
+- **"Untitled page" in fields that link to other pages** (relations, and page mentions inside text such as
+  Description), in the table, previews, exports, offline copies and change logs. Notion stores such a
+  link as the other page's id only, and its title was shown only once that page had been opened. The
+  linked pages are now fetched together when a database loads (with the workspace id, which guests
+  need), and on demand elsewhere. A linked page that is not shared with your account reads
+  "Linked page".
+- Change logs: the first refresh after updating does not report every such field as edited
+  ("Untitled page → real title"); real changes are still listed.
+
 ## [1.16.0] - 2026-10-09
 
 ### Added
