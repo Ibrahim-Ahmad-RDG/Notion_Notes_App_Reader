@@ -993,6 +993,7 @@ class MainWindow(QMainWindow):
 
         task = Task(changelog.record, source, workspaces, self._snapshots(), self.prefs.changelog_folder,
                     include_rows=self.prefs.changelog_rows, always=self.prefs.changelog_always,
+                    checked_by=self.account_name,
                     report_progress=True, lock=None)
         self.changelog_task = self.runner.start(task, ok, fail, progress)
 
@@ -1004,7 +1005,7 @@ class MainWindow(QMainWindow):
         label = changelog.workspace_label(ws) if ws else feed.workspace
         try:
             path = changelog.record_feed(feed, label, self._snapshots(), self.prefs.changelog_folder,
-                                         always=self.prefs.changelog_always)
+                                         always=self.prefs.changelog_always, checked_by=self.account_name)
         except Exception as exc:  # e.g. the log folder is not writable
             log_exception(type(exc), exc, exc.__traceback__)
             self.statusBar().showMessage(f"Could not write the change log: {exc}", 10000)

@@ -1079,6 +1079,7 @@ class App:
 
         task = self.runner.run(changelog.record, source, workspaces, self._snapshots(), self.prefs.changelog_folder,
                                include_rows=self.prefs.changelog_rows, always=self.prefs.changelog_always,
+                               checked_by=self.account_name,
                                on_done=ok, on_failed=fail, on_progress=progress, report_progress=True, lock=None)
         task_box.append(task)
         self.changelog_task = task
@@ -1091,7 +1092,7 @@ class App:
         label = changelog.workspace_label(ws) if ws else feed.workspace
         try:
             path = changelog.record_feed(feed, label, self._snapshots(), self.prefs.changelog_folder,
-                                         always=self.prefs.changelog_always)
+                                         always=self.prefs.changelog_always, checked_by=self.account_name)
         except Exception as exc:  # e.g. the log folder is not writable
             log_exception(type(exc), exc, exc.__traceback__)
             self.show_status(f"Could not write the change log: {exc}", 10000)
