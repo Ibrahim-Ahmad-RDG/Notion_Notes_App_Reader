@@ -90,6 +90,7 @@ class Feed:
     kind: str = ""            # "database" or "page"
     workspace: str = ""       # workspace name, when known
     workspace_id: str = ""
+    saved_at: str = ""        # set when this is the offline copy (ISO time it was saved)
 
 
 @dataclass
