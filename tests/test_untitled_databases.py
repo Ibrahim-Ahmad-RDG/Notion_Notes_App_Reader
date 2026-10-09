@@ -86,3 +86,36 @@ def test_guest_editor_names_are_fetched_with_the_workspace_id():
                                          "last_edited_by_id": "u9", "created_by_id": "u9"})}})
     nodes = c._nodes_for([page], SPACE)
     assert nodes[0].last_edited_by == "Sam Lee"
+
+
+LINKED = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+SECRET = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+
+
+def test_fields_linking_to_other_pages_show_their_titles():
+    """Relations and page mentions hold only the other page's id: its title is fetched, not "Untitled"."""
+    c, calls = _client({("block", LINKED): {"id": LINKED, "type": "page", "space_id": SPACE,
+                                            "properties": {"title": [["Login service"]]}}})
+    row = {"id": "r1", "type": "page", "space_id": SPACE, "properties": {
+        "rel": [["‣", [["p", LINKED, SPACE]]]],
+        "txt": [["Fixed in "], ["‣", [["p", LINKED, SPACE]]], [" and "], ["‣", [["p", SECRET, SPACE]]]],
+    }}
+    c._load_linked_pages([row], SPACE)
+    syncs = [e for e, p in calls if e == "syncRecordValues"]
+    assert len(syncs) == 1  # one batch for the whole database
+    assert c.property_value({"type": "relation"}, row["properties"]["rel"], row) == "Login service"
+    text = c.property_value({"type": "text"}, row["properties"]["txt"], row)
+    assert text == "Fixed in Login service and Linked page"  # SECRET is not shared with this account
+    assert "Untitled" not in text
+    runs = c.rich_text(row["properties"]["txt"])
+    assert runs[1].href and runs[1].href.endswith(LINKED.replace("-", ""))
+    before = len(calls)
+    c.rich_text(row["properties"]["txt"])
+    assert len(calls) == before  # an unshared page is not asked for again and again
+
+
+def test_mention_in_page_content_is_fetched_on_demand():
+    c, _ = _client({("block", LINKED): {"id": LINKED, "type": "page", "space_id": SPACE,
+                                        "properties": {"title": [["Runbook"]]}}})
+    runs = c.rich_text([["See "], ["‣", [["p", LINKED, SPACE]]]])
+    assert [r.text for r in runs] == ["See ", "Runbook"]

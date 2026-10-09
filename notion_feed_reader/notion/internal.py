@@ -123,6 +123,7 @@ class InternalNotionClient:
         self.user_id = user_id
         self.host = host.rstrip("/") or HOSTS[0]
         self._public_spaces: dict[str, dict] = {}  # workspace id -> public info (name, icon)
+        self._unreadable: set[str] = set()  # linked pages Notion would not return (not shared with you)
         self.timeout = timeout
         self.store = RecordStore()
         self.session = requests.Session()
@@ -589,7 +590,9 @@ class InternalNotionClient:
 
         row_ids = self._query_collection(cid, view_ids[0] if view_ids else "", space_id, limit)
         self.sync_records("block", row_ids, space_id)
-        self._load_users([b for b in map(self.store.block, row_ids) if b])
+        rows = [b for b in map(self.store.block, row_ids) if b]
+        self._load_users(rows)
+        self._load_linked_pages(rows, space_id)
 
         schema: dict = collection.get("schema") or {}
         ordered = self._ordered_property_ids(schema, view)
@@ -687,6 +690,50 @@ class InternalNotionClient:
         return plain_text(self.rich_text(value)).strip()
 
     # ------------------------------------------------------------ rich text
+    @staticmethod
+    def _page_links(value: Any) -> list[tuple[str, str]]:
+        """(page id, workspace id) of every page a text value links to: page mentions, relations."""
+        links = []
+        for seg in value if isinstance(value, list) else []:
+            if isinstance(seg, list) and len(seg) > 1 and isinstance(seg[1], list):
+                for deco in seg[1]:
+                    if isinstance(deco, list) and len(deco) > 1 and deco[0] == "p" and isinstance(deco[1], str):
+                        links.append((deco[1], deco[2] if len(deco) > 2 and isinstance(deco[2], str) else ""))
+        return links
+
+    def _load_linked_pages(self, rows: list[dict], space_id: str = "") -> None:
+        """Fetch, in one go, the pages that the rows' fields link to, so their titles show.
+
+        Relations and page mentions only hold the other page's id; without its record the title
+        would read "Untitled page" until that page happened to be opened.
+        """
+        by_space: dict[str, list[str]] = {}
+        for row in rows:
+            for value in (row.get("properties") or {}).values():
+                for pid, sid in self._page_links(value):
+                    if self.store.block(pid) is None and pid not in self._unreadable:
+                        by_space.setdefault(sid or row.get("space_id") or space_id, []).append(pid)
+        for sid, ids in by_space.items():
+            self._fetch_pages(ids, sid)
+
+    def _fetch_pages(self, ids: list[str], space_id: str) -> None:
+        try:
+            self.sync_records("block", ids, space_id)
+        except AuthError:
+            raise
+        except NotionError:
+            return  # e.g. offline: try again next time
+        self._unreadable.update(i for i in ids if self.store.block(i) is None)
+
+    def _linked_title(self, page_id: str, space_id: str = "") -> str:
+        target = self.store.block(page_id)
+        if target is None and page_id not in self._unreadable:
+            self._fetch_pages([page_id], space_id or self._space_of(page_id))
+            target = self.store.block(page_id)
+        if target is None:
+            return "Linked page"  # not shared with this account
+        return self.block_title(target) or "Untitled"
+
     def rich_text(self, value: Any) -> list[RichText]:
         """Convert Notion's decorated-text arrays to RichText runs."""
         out: list[RichText] = []
@@ -716,8 +763,8 @@ class InternalNotionClient:
                 elif code == "a" and isinstance(arg, str):
                     run.href = arg if arg.startswith(("http", "mailto:")) else "https://www.notion.so" + arg
                 elif code == "p" and isinstance(arg, str):
-                    target = self.store.block(arg)
-                    run.text = (self.block_title(target) if target else "") or "Untitled page"
+                    space = deco[2] if len(deco) > 2 and isinstance(deco[2], str) else ""
+                    run.text = self._linked_title(arg, space)
                     run.href = page_url(arg)
                 elif code == "u" and isinstance(arg, str):
                     run.text = "@" + self.user_name(arg)

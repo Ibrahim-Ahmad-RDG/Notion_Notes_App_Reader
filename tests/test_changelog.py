@@ -153,3 +153,16 @@ def test_logs_name_who_checked_and_who_changed(tmp_path):
     assert "Checked by Alex Example." in feed_log.read_text(encoding="utf-8")
     gone = record(src, [], store, logs, checked_by="Alex Example")[0].read_text(encoding="utf-8")
     assert "no longer available" in gone and "Checked by Alex Example." in gone
+
+
+def test_old_untitled_page_placeholders_are_not_reported_as_edits(tmp_path):
+    """Snapshots from before v1.16.1 have "Untitled page" where a linked page's title now shows."""
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    src.rows = {"r1": ("Version 1.0", "Untitled page", "Done", 1, "Sam Lee")}
+    record(src, [GUEST], store, logs)
+    src.rows = {"r1": ("Version 1.0", "Login service", "Done", 1, "Sam Lee")}
+    assert record(src, [GUEST], store, logs) == []  # the title appearing is not a change
+    src.rows = {"r1": ("Version 1.0", "Payments service", "Done", 2, "Ana Diaz")}
+    text = record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
+    assert "Version: Login service → Payments service" in text  # real changes still show
