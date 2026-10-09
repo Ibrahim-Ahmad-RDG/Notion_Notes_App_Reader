@@ -26,3 +26,7 @@ class NotionError(RuntimeError):
 
 class AuthError(NotionError):
     pass
+
+
+class NetworkError(NotionError):
+    """Notion could not be reached (no connection, DNS, proxy, timeout): saved copies can stand in."""

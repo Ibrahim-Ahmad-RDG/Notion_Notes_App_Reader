@@ -24,7 +24,8 @@ SAVE_TYPES = {"markdown": ("Markdown", "*.md"), "html": ("HTML", "*.html *.htm")
               "docx": ("Word document", "*.docx")}
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, START_HINT, START_TITLE, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
-from notion_feed_reader.notion import AuthError
+from notion_feed_reader.notion import AuthError, NetworkError
+from notion_feed_reader.offline import CachedSource, open_store
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
@@ -34,6 +35,7 @@ from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import edit_menu, theming
 from notion_feed_reader.tk_ui.guide_window import GuideWindow
+from notion_feed_reader.tk_ui.offline_window import OfflineWindow, size_text
 from notion_feed_reader.tk_ui.hover import HoverController
 from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
 from notion_feed_reader.tk_ui.login import LoginDialog, clear_browser_session
@@ -58,6 +60,8 @@ class App:
         self.feed: Optional[Feed] = None
         self.changelog_task: Optional[Task] = None      # change-log check running after a refresh
         self.changelog_window: Optional[ChangeLogWindow] = None
+        self.offline_store = open_store(log_dir())       # offline library (SQLite)
+        self.offline_task: Optional[Task] = None         # "Save for offline use" download
         self.checked: set[str] = set()
         self.shown: list[Entry] = []
         self.sort_column = 0
@@ -142,6 +146,8 @@ class App:
         self.file_menu.add_command(label="Account & login options…", command=lambda: self.open_settings("Account"))
         self.file_menu.add_separator()
         self.file_menu.add_command(label="Export…", accelerator="Ctrl+E", command=self.export)
+        self.file_menu.add_command(label="Save for offline use", accelerator="Ctrl+Shift+S",
+                                   command=lambda: self.save_for_offline())
         self.file_menu.add_separator()
         self.file_menu.add_command(label="Settings…", accelerator="Ctrl+,", command=self.open_settings)
         self.file_menu.add_separator()
@@ -151,6 +157,8 @@ class App:
         view_menu.add_command(label="Reload feed", accelerator="Ctrl+R", command=self.reload_feed)
         view_menu.add_separator()
         view_menu.add_command(label="Change logs…", accelerator="Ctrl+L", command=self.open_change_logs)
+        view_menu.add_command(label="Offline library…", accelerator="Ctrl+Shift+O",
+                              command=self.open_offline_library)
         view_menu.add_separator()
         view_menu.add_checkbutton(label="Format Markdown typed in Notion text", variable=self.markdown_var,
                                   command=self._on_markdown_toggled)
@@ -183,6 +191,8 @@ class App:
         self.root.bind_all("<Control-q>", lambda _e: self.close())
         self.root.bind_all("<Control-r>", lambda _e: self.reload_feed())
         self.root.bind_all("<Control-l>", lambda _e: self.open_change_logs())
+        self.root.bind_all("<Control-S>", lambda _e: self.save_for_offline())  # Ctrl+Shift+S
+        self.root.bind_all("<Control-O>", lambda _e: self.open_offline_library())  # Ctrl+Shift+O
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
         self.root.bind_all("<F1>", lambda _e: self.open_guide())
 
@@ -409,6 +419,8 @@ class App:
 
         def fail(exc: Exception) -> None:
             self.show_status("")
+            if isinstance(exc, NetworkError) and self._start_offline(creds):
+                return
             if isinstance(exc, AuthError):
                 auth.clear()
                 messagebox.showinfo("Sign in again", str(exc), parent=self.root)
@@ -418,12 +430,14 @@ class App:
 
         self.runner.run(source.whoami, on_done=ok, on_failed=fail, lock=None)
 
-    def _activate(self, creds: auth.Credentials, name: str, source=None, reopen: bool = True) -> None:
+    def _activate(self, creds: auth.Credentials, name: str, source=None, reopen: bool = True,
+                  offline: bool = False) -> None:
         self.creds = creds
         self.account_name = name
-        self.source = source or auth.make_source(creds)
-        mode = "session" if creds.mode == auth.MODE_SESSION else "integration"
-        self.user_label.configure(text=f"Signed in as {name} ({mode})")
+        # Every call goes through the offline library: saved as it loads, answered from it when offline.
+        self.source = CachedSource(source or auth.make_source(creds), self.offline_store, name,
+                                   save=self.prefs.offline_enabled, offline=offline)
+        self._show_connection()
         self._set_signed_in(True)
         self.show_status("Signed in.", 4000)
         self.refresh_workspaces()
@@ -431,6 +445,27 @@ class App:
         if reopen and self.prefs.reopen_last_feed and last and not self.feed:
             self.url_var.set(last)
             self.load_from_url()
+
+    def _start_offline(self, creds: auth.Credentials) -> bool:
+        """No connection at start-up: open the saved copies of the last account, if there are any."""
+        name = self.offline_store.get_meta("last_account")
+        if not name or self.offline_store.workspaces(name) is None:
+            return False
+        self._activate(creds, name, offline=True)
+        self.show_status("No connection to Notion: showing the copies saved on this computer. "
+                         "Press F5 to try again.", 15000)
+        return True
+
+    @property
+    def offline(self) -> bool:
+        return bool(getattr(self.source, "offline", False))
+
+    def _show_connection(self) -> None:
+        if not self.creds:
+            return
+        mode = "session" if self.creds.mode == auth.MODE_SESSION else "integration"
+        text = f"Signed in as {self.account_name} ({mode})"
+        self.user_label.configure(text=text + ("  ·  ⚠ Offline: saved copies" if self.offline else ""))
 
     def sign_out(self) -> None:
         also = (" and clear the Notion login in the sign-in window"
@@ -457,6 +492,9 @@ class App:
         if self.changelog_task:
             self.changelog_task.cancel()
             self.changelog_task = None
+        if self.offline_task:
+            self.offline_task.cancel()
+            self.offline_task = None
 
     def _clear_feed(self) -> None:
         """Back to the empty start page: no feed, no table, no preview, no filters."""
@@ -511,6 +549,8 @@ class App:
     def refresh_workspaces(self) -> None:
         if not self.source:
             return
+        if self.offline:
+            self.source.go_online()  # Refresh is also "try to reconnect"
         self.hover.hide()
         self.page_previews.clear()
         self.tree_nodes.clear()
@@ -544,6 +584,10 @@ class App:
             if not members:
                 self.ws_tree.insert("", "end", text="None of your own — see Guest workspaces." if guests
                                     else "No workspaces — paste a page link above.")
+            self._show_connection()
+            if self.offline:
+                self.show_status("Offline: showing the workspaces saved on this computer. Press F5 to try again.",
+                                 10000)
             self._record_changes(list(self.workspace_nodes.values()))
 
         def fail(exc: Exception) -> None:
@@ -696,12 +740,21 @@ class App:
             self.filter_panel.set_feed(feed, filters_from_json(feed, saved))  # also refreshes the table
             if self.filter_panel.rows and not self.filters_visible:
                 self._toggle_filters()
-            self.feed_title.configure(text=feed.title)
+            self.feed_title.configure(text=feed.title + (f"  (saved copy, {_saved_when(feed.saved_at)})"
+                                                         if feed.saved_at else ""))
             self.feed_link.configure(text="open in Notion")
             self.renderer.clear("Select a note to preview it.")
             logged = self._record_feed(feed)
-            self.show_status(f"Loaded {len(feed.entries)} note(s)." + (
-                " Change log written — View → Change logs (Ctrl+L)." if logged else ""), 8000 if logged else 5000)
+            self._show_connection()
+            if feed.saved_at:
+                self.show_status(f"Offline: showing the copy of {len(feed.entries)} note(s) saved on "
+                                 f"{_saved_when(feed.saved_at)}.", 10000)
+            else:
+                self.show_status(f"Loaded {len(feed.entries)} note(s)." + (
+                    " Change log written — View → Change logs (Ctrl+L)." if logged else ""),
+                    8000 if logged else 5000)
+                if self.prefs.offline_enabled and self.prefs.offline_contents:
+                    self.save_for_offline(quiet=True)
             self._remember_recent(feed)
             rows = self.table.get_children()
             if rows:
@@ -1005,7 +1058,8 @@ class App:
                               open_data_folder=lambda: _open_path(log_dir()),
                               account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
                               sign_in=self.sign_in, sign_out=self.sign_out,
-                              view_change_logs=self.open_change_logs, tab=tab)
+                              view_change_logs=self.open_change_logs,
+                              offline_info=self._offline_info, clear_offline=self.offline_store.clear, tab=tab)
 
     def _account_status(self) -> list[str]:
         saved = (auth.load() is not None) if self.creds else None
@@ -1021,6 +1075,8 @@ class App:
         elif self.creds and auth.load() is None:
             auth.save(self.creds)
         self.export_options = prefs.export_options
+        if isinstance(self.source, CachedSource):
+            self.source.save = prefs.offline_enabled
         self.hover.delay_ms = prefs.hover_delay_ms
         self.recent.set_limit(prefs.recent_limit)
         self._save_recent()
@@ -1047,7 +1103,8 @@ class App:
 
     def _record_changes(self, workspaces: list[TreeNode]) -> None:
         """After a refresh: compare every workspace with the last refresh and write change logs."""
-        if not (self.prefs.changelog_enabled and self.source and workspaces) or self.changelog_task:
+        if not (self.prefs.changelog_enabled and self.source and workspaces) or self.changelog_task \
+                or self.offline:  # saved copies cannot tell what changed in Notion
             return
         source = changelog.LockedSource(self.source, SOURCE_LOCK)
         task_box: list[Task] = []
@@ -1079,19 +1136,20 @@ class App:
 
         task = self.runner.run(changelog.record, source, workspaces, self._snapshots(), self.prefs.changelog_folder,
                                include_rows=self.prefs.changelog_rows, always=self.prefs.changelog_always,
+                               checked_by=self.account_name,
                                on_done=ok, on_failed=fail, on_progress=progress, report_progress=True, lock=None)
         task_box.append(task)
         self.changelog_task = task
 
     def _record_feed(self, feed: Feed) -> Optional[Path]:
         """After a load or reload: log what changed in this page or database. Never stops the load."""
-        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds):
+        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds) or feed.saved_at:
             return None
         ws = self.workspace_nodes.get(feed.workspace_id)
         label = changelog.workspace_label(ws) if ws else feed.workspace
         try:
             path = changelog.record_feed(feed, label, self._snapshots(), self.prefs.changelog_folder,
-                                         always=self.prefs.changelog_always)
+                                         always=self.prefs.changelog_always, checked_by=self.account_name)
         except Exception as exc:  # e.g. the log folder is not writable
             log_exception(type(exc), exc, exc.__traceback__)
             self.show_status(f"Could not write the change log: {exc}", 10000)
@@ -1099,6 +1157,53 @@ class App:
         if path and self._change_logs_open():
             self.changelog_window.reload()
         return path
+
+    # ---------------------------------------------------------------- offline
+    def _offline_info(self) -> str:
+        feeds = self.offline_store.saved_feeds(self.account_name) if self.account_name else []
+        return (f"{len(feeds)} page(s) or database(s) saved for this account · "
+                f"{size_text(self.offline_store.size_bytes())} on disk\n{self.offline_store.path}")
+
+    def save_for_offline(self, quiet: bool = False) -> None:
+        """Download every note's page content of the current feed into the offline library."""
+        if not (self.feed and isinstance(self.source, CachedSource)) or self.offline_task:
+            return
+        if not self.prefs.offline_enabled:
+            messagebox.showinfo("Save for offline use", "Offline copies are switched off in Settings → Offline.",
+                                parent=self.root)
+            return
+        if self.offline or self.feed.saved_at:
+            if not quiet:
+                messagebox.showinfo("Save for offline use",
+                                    "You are offline. Press F5 to reconnect, then try again.", parent=self.root)
+            return
+        feed, source = self.feed, self.source
+
+        def run(progress, cancelled):
+            return source.save_for_offline(feed, progress, cancelled, lock=SOURCE_LOCK)
+
+        def on_progress(done: int, total: int, text: str) -> None:
+            if text:
+                self.show_status(f"Saving for offline use: {done + 1} of {total} — {text}")
+
+        def ok(count) -> None:
+            self.offline_task = None
+            self.show_status(f"Saved the page content of {count} of {len(feed.entries)} note(s) for offline use."
+                             + (" The connection was lost; the rest can be saved later." if source.offline else ""),
+                             10000)
+            self._show_connection()
+
+        def fail(exc: Exception) -> None:
+            self.offline_task = None
+            self._on_error("Could not save for offline use")(exc)
+
+        self.offline_task = self.runner.run(run, on_done=ok, on_failed=fail, on_progress=on_progress,
+                                            report_progress=True, lock=None)
+
+    def open_offline_library(self) -> OfflineWindow:
+        account = self.account_name or self.offline_store.get_meta("last_account")
+        return OfflineWindow(self.root, self.offline_store, account,
+                             open_feed=self.load_feed if self.source else None)
 
     def _change_logs_open(self) -> bool:
         return self.changelog_window is not None and bool(self.changelog_window.winfo_exists())
@@ -1219,6 +1324,10 @@ class App:
 
 
 # ---------------------------------------------------------------- helpers
+def _saved_when(iso: str) -> str:
+    return iso.replace("T", " ")[:16]
+
+
 def _note(text: str) -> Block:
     return Block(type="paragraph", rich_text=[RichText(text, italic=True)])
 

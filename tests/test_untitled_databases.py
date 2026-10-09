@@ -76,3 +76,13 @@ def test_unreadable_database_is_still_listed():
     c.store.merge({"block": {DB: _rec(_db_block(view_ids=["v1"]))}})
     assert c.block_title(c.store.block(DB)) == ""
     assert [n.title for n in c._nodes_for([DB], SPACE)] == ["Untitled database"]
+
+
+def test_guest_editor_names_are_fetched_with_the_workspace_id():
+    page = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+    c, _ = _client({("notion_user", "u9"): {"id": "u9", "name": "Sam Lee"}})
+    c.store.merge({"block": {page: _rec({"id": page, "type": "page", "space_id": SPACE,
+                                         "properties": {"title": [["Overview"]]},
+                                         "last_edited_by_id": "u9", "created_by_id": "u9"})}})
+    nodes = c._nodes_for([page], SPACE)
+    assert nodes[0].last_edited_by == "Sam Lee"

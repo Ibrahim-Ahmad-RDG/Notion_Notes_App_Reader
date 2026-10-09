@@ -78,15 +78,16 @@ class Snapshot:
     taken_at: str               # ISO timestamp
     items: dict[str, dict] = field(default_factory=dict)      # id -> {title, kind}
     databases: dict[str, dict] = field(default_factory=dict)  # id -> {title, rows: {id: {title, edited, fields}}}
+    checked_by: str = ""        # the signed-in account that took the snapshot (shown in the log)
 
     def to_json(self) -> dict:
         return {"workspace_id": self.workspace_id, "workspace": self.workspace, "taken_at": self.taken_at,
-                "items": self.items, "databases": self.databases}
+                "items": self.items, "databases": self.databases, "checked_by": self.checked_by}
 
     @classmethod
     def from_json(cls, data: dict) -> "Snapshot":
         return cls(data["workspace_id"], data.get("workspace", ""), data.get("taken_at", ""),
-                   data.get("items", {}), data.get("databases", {}))
+                   data.get("items", {}), data.get("databases", {}), data.get("checked_by", ""))
 
 
 def _short(value: str) -> str:
@@ -165,6 +166,14 @@ class Changes:
                 "items renamed": len(self.renamed), "notes added": rows["added"], "notes removed": rows["removed"],
                 "notes renamed": rows["renamed"], "notes edited": rows["edited"]}
 
+    def unattributed(self) -> int:
+        """Additions, renames and edits without a name (removals are never attributed)."""
+        missing = sum(1 for i in self.added if not i.get("by")) + sum(1 for r in self.renamed if not r[3])
+        for d in self.databases.values():
+            missing += sum(1 for r in d["added"] if not (r.get("created_by") or r.get("by")))
+            missing += sum(1 for r in d["renamed"] if not r[2]) + sum(1 for r in d["edited"] if not r.get("by"))
+        return missing
+
     def people(self) -> dict[str, int]:
         """Who made the changes (Notion's "last edited by"), with how many each; removals have no editor."""
         names: list[str] = [i.get("by", "") for i in self.added] + [r[3] for r in self.renamed]
@@ -222,6 +231,10 @@ def _count(n: int, label: str) -> str:
     return f"{n} {one if n == 1 else many} {verb}"
 
 
+def _checked(snap: "Snapshot") -> str:
+    return f" Checked by {snap.checked_by}." if snap.checked_by else ""
+
+
 def _by(name: str) -> str:
     return f" by {name}" if name else ""
 
@@ -233,7 +246,8 @@ def _kind(kind: str) -> str:
 def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
     event = "load" if new.workspace_id.startswith("feed-") else "refresh"
     lines = [f"# Change log: {new.workspace}", "",
-             f"_{event.capitalize()}ed {_when(new.taken_at)}, compared with the {event} of {_when(old.taken_at)}._",
+             f"_{event.capitalize()}ed {_when(new.taken_at)}, compared with the {event} of {_when(old.taken_at)}."
+             f"{_checked(new)}_",
              ""]
     if ch.empty:
         lines += [f"No changes since the last {event}.", ""]
@@ -243,6 +257,8 @@ def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
     people = ch.people()
     if people:
         lines += ["**Changed by:** " + ", ".join(f"{name} ({n})" for name, n in people.items()), ""]
+    if ch.unattributed():
+        lines += [f"_Notion did not share who made {ch.unattributed()} of these changes._", ""]
     if ch.added or ch.removed or ch.renamed:
         lines += ["## Pages and databases", ""]
         lines += [f"- ➕ Added {_kind(i['kind'])} **{i['title']}**{_by(i.get('by', ''))}" for i in ch.added]
@@ -275,14 +291,14 @@ def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
 def render_baseline(new: Snapshot) -> str:
     if not new.items and len(new.databases) == 1:  # a single page or database (feed)
         db = next(iter(new.databases.values()))
-        lines = [f"# Change log: {new.workspace}", "", f"_First snapshot, taken {_when(new.taken_at)}._", "",
+        lines = [f"# Change log: {new.workspace}", "", f"_First snapshot, taken {_when(new.taken_at)}.{_checked(new)}_", "",
                  f"**{db['title']}** has **{len(db['rows'])}** notes. Future loads and reloads will list what "
                  "changed compared with this snapshot.", "", "## Notes", ""]
         lines += [f"- **{r['title']}**{_by(r.get('by', ''))}" for r in sorted(db["rows"].values(), key=lambda r: r["title"].lower())]
         return "\n".join(lines) + "\n"
     rows = sum(len(d["rows"]) for d in new.databases.values())
     lines = [f"# Change log: {new.workspace}", "",
-             f"_First snapshot, taken {_when(new.taken_at)}._", "",
+             f"_First snapshot, taken {_when(new.taken_at)}.{_checked(new)}_", "",
              f"This workspace has **{len(new.items)}** pages and databases"
              + (f", and **{rows}** notes in **{len(new.databases)}** databases" if new.databases else "")
              + ". Future refreshes will list what changed compared with this snapshot.", "",
@@ -293,8 +309,9 @@ def render_baseline(new: Snapshot) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_removed_workspace(name: str, when: str) -> str:
-    return (f"# Change log: {name}\n\n_Refreshed {_when(when)}._\n\n"
+def render_removed_workspace(name: str, when: str, checked_by: str = "") -> str:
+    by = f" Checked by {checked_by}." if checked_by else ""
+    return (f"# Change log: {name}\n\n_Refreshed {_when(when)}.{by}_\n\n"
             "This workspace is **no longer available** to your account: access was removed, or the workspace "
             "was deleted or renamed out of reach.\n")
 
@@ -384,8 +401,11 @@ class SnapshotStore:
 # --------------------------------------------------------------- recording
 def record(source, workspaces: list[TreeNode], store: SnapshotStore, log_dir: Path, include_rows: bool = True,
            always: bool = False, progress: Callable[[int, int, str], None] = lambda *_: None,
-           cancelled: Callable[[], bool] = lambda: False) -> list[Path]:
-    """Snapshot every workspace, compare with the previous refresh and write logs. Returns the logs written."""
+           cancelled: Callable[[], bool] = lambda: False, checked_by: str = "") -> list[Path]:
+    """Snapshot every workspace, compare with the previous refresh and write logs. Returns the logs written.
+
+    ``checked_by`` (the signed-in account) is named in each log, next to the people who made the changes.
+    """
     written: list[Path] = []
     now = datetime.now()
     known = store.known()
@@ -398,6 +418,7 @@ def record(source, workspaces: list[TreeNode], store: SnapshotStore, log_dir: Pa
         progress(n, len(workspaces), f"Checking {label} for changes…")
         try:
             new = take_snapshot(source, ws, include_rows, cancelled)
+            new.checked_by = checked_by
         except Exception:
             continue  # unreachable right now: keep the old snapshot, try again next refresh
         old = store.load(ws.id)
@@ -411,16 +432,18 @@ def record(source, workspaces: list[TreeNode], store: SnapshotStore, log_dir: Pa
 
     for wid, name in known.items():
         if wid not in current and not cancelled():  # access removed (or workspace gone)
-            written.append(write_log(log_dir, name, render_removed_workspace(name, now.isoformat()), now))
+            written.append(write_log(log_dir, name, render_removed_workspace(name, now.isoformat(), checked_by), now))
             store.forget(wid)
     store.set_known(current)
     progress(len(workspaces), len(workspaces), "")
     return written
 
 
-def record_feed(feed, workspace: str, store: SnapshotStore, log_dir: Path, always: bool = False) -> Optional[Path]:
+def record_feed(feed, workspace: str, store: SnapshotStore, log_dir: Path, always: bool = False,
+                checked_by: str = "") -> Optional[Path]:
     """Compare a just-loaded page or database with the last time it was loaded; write a log if it changed."""
     new = feed_snapshot(feed, workspace)
+    new.checked_by = checked_by
     old = store.load(new.workspace_id)
     path = None
     if old is None:

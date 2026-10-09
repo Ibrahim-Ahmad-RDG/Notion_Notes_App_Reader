@@ -30,6 +30,8 @@ class SettingsDialog(_Modal):
                  sign_in: Optional[Callable[[], None]] = None,
                  sign_out: Optional[Callable[[], None]] = None,
                  view_change_logs: Optional[Callable[[], None]] = None,
+                 offline_info: Optional[Callable[[], str]] = None,
+                 clear_offline: Optional[Callable[[], None]] = None,
                  tab: str = "") -> None:
         super().__init__(master, "Settings")
         self._base = prefs
@@ -47,6 +49,7 @@ class SettingsDialog(_Modal):
             "clear_browser": tk.BooleanVar(),
             "cl_enabled": tk.BooleanVar(), "cl_feeds": tk.BooleanVar(), "cl_rows": tk.BooleanVar(),
             "cl_always": tk.BooleanVar(), "cl_dir": tk.StringVar(),
+            "off_enabled": tk.BooleanVar(), "off_contents": tk.BooleanVar(),
         }
         self.notebook = notebook = ttk.Notebook(self.body)
         notebook.pack(fill="both", expand=True)
@@ -55,6 +58,7 @@ class SettingsDialog(_Modal):
         notebook.add(self._appearance(notebook), text="Appearance")
         notebook.add(self._export(notebook), text="Export")
         notebook.add(self._changelog(notebook, view_change_logs), text="Change log")
+        notebook.add(self._offline(notebook, offline_info, clear_offline), text="Offline")
         for i in range(notebook.index("end")):
             if notebook.tab(i, "text") == tab:
                 notebook.select(i)
@@ -224,6 +228,34 @@ class SettingsDialog(_Modal):
         f.columnconfigure(1, weight=1)
         return f
 
+    def _offline(self, parent, offline_info, clear_offline) -> ttk.Frame:
+        f = ttk.Frame(parent, padding=12)
+        ttk.Checkbutton(f, text="Keep a copy of what I open, to read it without a connection",
+                        variable=self.v["off_enabled"], command=self._sync_offline).pack(anchor="w")
+        self.off_contents_box = ttk.Checkbutton(
+            f, text="Also save every note's page content when a page or database loads (slower, uses more space)",
+            variable=self.v["off_contents"])
+        self.off_contents_box.pack(anchor="w", pady=(4, 0))
+        ttk.Label(f, style="Muted.TLabel", wraplength=520, justify="left",
+                  text="Copies are kept in a local SQLite database, per account. When Notion cannot be reached, "
+                       "the app opens them instead (the title says “saved copy”). Press F5 to reconnect. Change "
+                       "logs are only written while online.").pack(anchor="w", pady=(12, 0))
+        self._offline_info = offline_info
+        self.off_info = ttk.Label(f, wraplength=520, justify="left")
+        self.off_info.pack(anchor="w", pady=(12, 0))
+        if clear_offline:
+            ttk.Button(f, text="Delete all offline copies…", command=lambda: self._confirm(
+                "Delete every saved copy (all accounts) from this computer?",
+                lambda: (clear_offline(), self._refresh_offline()))).pack(anchor="w", pady=(12, 0))
+        self._refresh_offline()
+        return f
+
+    def _refresh_offline(self) -> None:
+        self.off_info.configure(text=self._offline_info() if self._offline_info else "")
+
+    def _sync_offline(self) -> None:
+        self.off_contents_box.state(["!disabled"] if self.v["off_enabled"].get() else ["disabled"])
+
     # ------------------------------------------------------------- values
     def set_values(self, p: Preferences) -> None:
         v, e = self.v, p.export_options
@@ -250,6 +282,9 @@ class SettingsDialog(_Modal):
         v["cl_rows"].set(p.changelog_rows)
         v["cl_always"].set(p.changelog_always)
         v["cl_dir"].set(p.changelog_dir)
+        v["off_enabled"].set(p.offline_enabled)
+        v["off_contents"].set(p.offline_contents)
+        self._sync_offline()
         self._sync_hover()
         self._sync_remember()
 
@@ -269,7 +304,8 @@ class SettingsDialog(_Modal):
                        clear_browser_on_sign_out=v["clear_browser"].get(),
                        changelog_enabled=v["cl_enabled"].get(), changelog_feeds=v["cl_feeds"].get(),
                        changelog_rows=v["cl_rows"].get(), changelog_always=v["cl_always"].get(),
-                       changelog_dir=v["cl_dir"].get().strip()).normalized()
+                       changelog_dir=v["cl_dir"].get().strip(),
+                       offline_enabled=v["off_enabled"].get(), offline_contents=v["off_contents"].get()).normalized()
 
     # ------------------------------------------------------------ actions
     def _sync_hover(self) -> None:

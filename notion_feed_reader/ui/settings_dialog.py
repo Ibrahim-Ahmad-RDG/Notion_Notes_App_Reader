@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Callable, Optional
 
-from PyQt6.QtCore import QUrl, pyqtSignal
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
@@ -29,7 +29,9 @@ class SettingsDialog(QDialog):
                  is_signed_in: Optional[Callable[[], bool]] = None,
                  sign_in: Optional[Callable[[], None]] = None,
                  sign_out: Optional[Callable[[], None]] = None,
-                 view_change_logs: Optional[Callable[[], None]] = None) -> None:
+                 view_change_logs: Optional[Callable[[], None]] = None,
+                 offline_info: Optional[Callable[[], str]] = None,
+                 clear_offline: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(560)
@@ -44,6 +46,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._appearance_tab(), "Appearance")
         tabs.addTab(self._export_tab(), "Export")
         tabs.addTab(self._changelog_tab(view_change_logs), "Change log")
+        tabs.addTab(self._offline_tab(offline_info, clear_offline), "Offline")
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
                                    | QDialogButtonBox.StandardButton.Apply
@@ -243,6 +246,39 @@ class SettingsDialog(QDialog):
             form.addRow(row)
         return w
 
+    def _offline_tab(self, offline_info, clear_offline) -> QWidget:
+        w = QWidget()
+        self.off_enabled = QCheckBox("Keep a copy of what I open, to read it without a connection")
+        self.off_contents = QCheckBox("Also save every note's page content when a page or database loads "
+                                      "(slower, uses more space)")
+        self.off_enabled.toggled.connect(self.off_contents.setEnabled)
+        self._offline_info = offline_info
+        self.off_info = QLabel()
+        self.off_info.setWordWrap(True)
+        self.off_info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        form = QFormLayout(w)
+        form.addRow(self.off_enabled)
+        form.addRow(self.off_contents)
+        note = QLabel("<small>Copies are kept in a local SQLite database, per account. When Notion cannot be "
+                      "reached, the app opens them instead (the title says <i>saved copy</i>). Press F5 to "
+                      "reconnect. Change logs are only written while online.</small>")
+        note.setWordWrap(True)
+        form.addRow(note)
+        form.addRow(self.off_info)
+        if clear_offline:
+            b = QPushButton("Delete all offline copies…")
+            b.clicked.connect(lambda: self._confirm("Delete every saved copy (all accounts) from this computer?",
+                                                    lambda: (clear_offline(), self._refresh_offline())))
+            row = QHBoxLayout()
+            row.addWidget(b)
+            row.addStretch(1)
+            form.addRow(row)
+        self._refresh_offline()
+        return w
+
+    def _refresh_offline(self) -> None:
+        self.off_info.setText(self._offline_info() if self._offline_info else "")
+
     # ------------------------------------------------------------- values
     def set_values(self, p: Preferences) -> None:
         self.reopen.setChecked(p.reopen_last_feed)
@@ -271,6 +307,9 @@ class SettingsDialog(QDialog):
         self.cl_rows.setChecked(p.changelog_rows)
         self.cl_always.setChecked(p.changelog_always)
         self.cl_dir.setText(p.changelog_dir)
+        self.off_enabled.setChecked(p.offline_enabled)
+        self.off_contents.setChecked(p.offline_contents)
+        self.off_contents.setEnabled(p.offline_enabled)
 
     def values(self) -> Preferences:
         export = ExportOptions(
@@ -289,7 +328,9 @@ class SettingsDialog(QDialog):
                        clear_browser_on_sign_out=self.clear_browser.isChecked(),
                        changelog_enabled=self.cl_enabled.isChecked(), changelog_feeds=self.cl_feeds.isChecked(),
                        changelog_rows=self.cl_rows.isChecked(), changelog_always=self.cl_always.isChecked(),
-                       changelog_dir=self.cl_dir.text().strip()).normalized()
+                       changelog_dir=self.cl_dir.text().strip(),
+                       offline_enabled=self.off_enabled.isChecked(),
+                       offline_contents=self.off_contents.isChecked()).normalized()
 
     # ------------------------------------------------------------ actions
     def _browse(self) -> None:
