@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode, plain_text
-from notion_feed_reader.notion import AuthError, NotionError
+from notion_feed_reader.notion import AuthError, NetworkError, NotionError
 from notion_feed_reader.notion.ids import from_millis, page_url, to_uuid
 
 # Notion moved its web app to app.notion.com in 2026; www.notion.so still serves
@@ -144,8 +144,9 @@ class InternalNotionClient:
             try:
                 resp = self.session.post(f"{self.host}/api/v3/{endpoint}", json=payload, timeout=self.timeout)
             except requests.RequestException as exc:
-                if attempt == retries:
-                    raise NotionError(f"Network error calling {endpoint}: {exc}") from exc
+                # No connection at all: one retry is enough (offline, saved copies take over quickly).
+                if attempt == retries or (isinstance(exc, requests.ConnectionError) and attempt >= 1):
+                    raise NetworkError(f"Network error calling {endpoint}: {exc}") from exc
                 time.sleep(delay)
                 delay *= 2
                 continue
@@ -291,11 +292,18 @@ class InternalNotionClient:
 
     def _load_users(self, blocks: list[dict]) -> None:
         """Fetch the people who created or last edited ``blocks`` in one request."""
-        uids = {b.get(k) for b in blocks for k in ("created_by_id", "last_edited_by_id")}
-        missing = [u for u in uids if u and self.store.get("notion_user", u) is None]
-        if missing:
+        # Grouped by workspace: guests only get people's names back when the workspace id is sent.
+        by_space: dict[str, set[str]] = {}
+        for b in blocks:
+            for k in ("created_by_id", "last_edited_by_id"):
+                uid = b.get(k)
+                if uid and self.store.get("notion_user", uid) is None:
+                    by_space.setdefault(b.get("space_id", ""), set()).add(uid)
+        for space_id, uids in by_space.items():
             try:
-                self.sync_records("notion_user", missing)
+                self.sync_records("notion_user", sorted(uids), space_id)
+            except AuthError:
+                raise
             except NotionError:
                 pass
 

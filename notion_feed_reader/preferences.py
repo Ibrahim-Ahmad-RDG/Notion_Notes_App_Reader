@@ -47,6 +47,9 @@ class Preferences:
     auto_sign_in: bool = True               # use the saved sign-in at start-up
     login_method: str = "browser"           # tab the sign-in window opens on (see LOGIN_METHODS)
     clear_browser_on_sign_out: bool = True  # sign out also clears the Notion login cookies
+    # Offline library (see notion_feed_reader.offline)
+    offline_enabled: bool = True            # keep a copy of everything loaded, for use without a connection
+    offline_contents: bool = False          # also download every note's page content when a feed loads
     # Change log (see notion_feed_reader.changelog)
     changelog_enabled: bool = True          # write a log of what changed when workspaces are refreshed
     changelog_dir: str = ""                 # "" = changelog.default_log_dir()

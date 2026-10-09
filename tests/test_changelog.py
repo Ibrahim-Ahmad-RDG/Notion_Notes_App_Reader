@@ -136,3 +136,20 @@ def test_locked_source_and_feed_wording(tmp_path):
     record_feed(src.load_feed("db"), "", store, logs)
     text = record_feed(src.load_feed("db"), "", store, logs, always=True).read_text(encoding="utf-8")
     assert "_Loaded " in text and "compared with the load of" in text and "No changes since the last load." in text
+
+
+
+def test_logs_name_who_checked_and_who_changed(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    first = record(src, [GUEST], store, logs, checked_by="Alex Example <alex@example.com>")
+    assert "Checked by Alex Example <alex@example.com>." in first[0].read_text(encoding="utf-8")
+    src.rows["r1"] = ("Version 1.0", "1.0", "Archived", 9, "Ana Diaz")
+    src.rows["r2"] = ("Version 1.1", "1.1", "Archived", 9, "")  # Notion did not share this editor
+    text = record(src, [GUEST], store, logs, checked_by="Alex Example")[0].read_text(encoding="utf-8")
+    assert "Checked by Alex Example._" in text and "**Changed by:** Ana Diaz (1)" in text
+    assert "Notion did not share who made 1 of these changes." in text
+    feed_log = record_feed(src.load_feed("db"), "Acme Corp (guest)", store, logs, checked_by="Alex Example")
+    assert "Checked by Alex Example." in feed_log.read_text(encoding="utf-8")
+    gone = record(src, [], store, logs, checked_by="Alex Example")[0].read_text(encoding="utf-8")
+    assert "no longer available" in gone and "Checked by Alex Example." in gone

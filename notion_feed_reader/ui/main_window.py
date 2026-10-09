@@ -21,7 +21,8 @@ from notion_feed_reader import feed_view, themes
 from notion_feed_reader.export.html import entry_to_html_fragment
 from notion_feed_reader.feed_view import HOVER_MAX_BLOCKS, START_HINT, START_TITLE, display_entry, filters_from_json, filters_to_json
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
-from notion_feed_reader.notion import AuthError
+from notion_feed_reader.notion import AuthError, NetworkError
+from notion_feed_reader.offline import CachedSource, open_store
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.errors import log_dir, log_exception
 from notion_feed_reader.preferences import Preferences
@@ -32,6 +33,7 @@ from notion_feed_reader.ui.export_dialog import ExportDialog
 from notion_feed_reader.ui.filter_panel import FilterPanel
 from notion_feed_reader.ui.guide_dialog import GuideDialog
 from notion_feed_reader.ui.hover import HoverController
+from notion_feed_reader.ui.offline_dialog import OfflineDialog, size_text
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
 from notion_feed_reader.ui.theming import ThemeManager, preview_css
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
@@ -58,6 +60,8 @@ class MainWindow(QMainWindow):
         self.workspace_nodes: dict[str, TreeNode] = {}  # workspace id -> node (name, guest flag)
         self.changelog_task: Optional[Task] = None      # change-log check running after a refresh
         self.changelog_dialog: Optional[ChangeLogDialog] = None
+        self.offline_store = open_store(log_dir())       # offline library (SQLite)
+        self.offline_task: Optional[Task] = None         # "Save for offline use" download
         self.prefs = Preferences.load(self._qget)
         self.export_options = self.prefs.export_options
 
@@ -97,6 +101,10 @@ class MainWindow(QMainWindow):
         self.act_settings = QAction("Settings…", self, triggered=self.open_settings, shortcut=QKeySequence("Ctrl+,"))
         self.act_changelog = QAction("Change logs…", self, triggered=self.open_change_logs,
                                      shortcut=QKeySequence("Ctrl+L"))
+        self.act_save_offline = QAction("Save for offline use", self, triggered=lambda: self.save_for_offline(),
+                                        shortcut=QKeySequence("Ctrl+Shift+S"))
+        self.act_offline_library = QAction("Offline library…", self, triggered=self.open_offline_library,
+                                           shortcut=QKeySequence("Ctrl+Shift+O"))
         for a in (self.act_login, self.act_logout, None, self.act_refresh, self.act_reload, None, self.act_export,
                   self.act_changelog, None, self.act_settings):
             tb.addSeparator() if a is None else tb.addAction(a)
@@ -107,6 +115,7 @@ class MainWindow(QMainWindow):
                                     triggered=lambda: self.open_settings("Account")))
         file_menu.addSeparator()
         file_menu.addAction(self.act_export)
+        file_menu.addAction(self.act_save_offline)
         file_menu.addSeparator()
         file_menu.addAction(self.act_settings)
         file_menu.addSeparator()
@@ -121,6 +130,7 @@ class MainWindow(QMainWindow):
         view_menu.addActions([self.act_refresh, self.act_reload])
         view_menu.addSeparator()
         view_menu.addAction(self.act_changelog)
+        view_menu.addAction(self.act_offline_library)
         view_menu.addSeparator()
         view_menu.addActions([self.act_markdown, self.act_hover])
         view_menu.addSeparator()
@@ -345,6 +355,8 @@ class MainWindow(QMainWindow):
 
         def fail(exc: Exception) -> None:
             self.statusBar().clearMessage()
+            if isinstance(exc, NetworkError) and self._start_offline(creds):
+                return
             if isinstance(exc, AuthError):
                 auth.clear()
                 QMessageBox.information(self, "Sign in again", f"{exc}")
@@ -355,12 +367,14 @@ class MainWindow(QMainWindow):
 
         self.runner.run(source.whoami, on_done=ok, on_failed=fail, lock=None)
 
-    def _activate(self, creds: auth.Credentials, name: str, source=None, reopen: bool = True) -> None:
+    def _activate(self, creds: auth.Credentials, name: str, source=None, reopen: bool = True,
+                  offline: bool = False) -> None:
         self.creds = creds
         self.account_name = name
-        self.source = source or auth.make_source(creds)
-        mode = "session" if creds.mode == auth.MODE_SESSION else "integration"
-        self.user_label.setText(f"Signed in as {name} ({mode})")
+        # Every call goes through the offline library: saved as it loads, answered from it when offline.
+        self.source = CachedSource(source or auth.make_source(creds), self.offline_store, name,
+                                   save=self.prefs.offline_enabled, offline=offline)
+        self._show_connection()
         self._set_signed_in(True)
         self.statusBar().showMessage("Signed in.", 4000)
         self.refresh_workspaces()
@@ -368,6 +382,27 @@ class MainWindow(QMainWindow):
         if reopen and self.prefs.reopen_last_feed and last and not self.feed:
             self.url_edit.setText(last)
             self.load_from_url()
+
+    def _start_offline(self, creds: auth.Credentials) -> bool:
+        """No connection at start-up: open the saved copies of the last account, if there are any."""
+        name = self.offline_store.get_meta("last_account")
+        if not name or self.offline_store.workspaces(name) is None:
+            return False
+        self._activate(creds, name, offline=True)
+        self.statusBar().showMessage("No connection to Notion: showing the copies saved on this computer. "
+                                     "Press F5 to try again.", 15000)
+        return True
+
+    @property
+    def offline(self) -> bool:
+        return bool(getattr(self.source, "offline", False))
+
+    def _show_connection(self) -> None:
+        if not self.creds:
+            return
+        mode = "session" if self.creds.mode == auth.MODE_SESSION else "integration"
+        text = f"Signed in as {self.account_name} ({mode})"
+        self.user_label.setText(text + ("  ·  ⚠ Offline: saved copies" if self.offline else ""))
 
     def sign_out(self) -> None:
         also = (" and clear the Notion login in the sign-in window"
@@ -418,6 +453,9 @@ class MainWindow(QMainWindow):
         if self.changelog_task:
             self.changelog_task.cancel()
             self.changelog_task = None
+        if self.offline_task:
+            self.offline_task.cancel()
+            self.offline_task = None
 
     def _set_signed_in(self, on: bool) -> None:
         self.act_login.setEnabled(not on)
@@ -425,6 +463,7 @@ class MainWindow(QMainWindow):
         self.act_refresh.setEnabled(on)
         self.act_reload.setEnabled(on)
         self.act_export.setEnabled(on)
+        self.act_save_offline.setEnabled(on)
 
     def _on_error(self, what: str):
         def handler(exc: Exception) -> None:
@@ -446,6 +485,8 @@ class MainWindow(QMainWindow):
     def refresh_workspaces(self) -> None:
         if not self.source:
             return
+        if self.offline:
+            self.source.go_online()  # Refresh is also "try to reconnect"
         self.hover.hide()
         self.page_previews.clear()
         for tree in (self.guest_tree, self.tree):
@@ -476,6 +517,10 @@ class MainWindow(QMainWindow):
                 self.tree.addTopLevelItem(self._note_item(
                     "None of your own — see Guest workspaces." if guests
                     else "No workspaces — paste a page link above."))
+            self._show_connection()
+            if self.offline:
+                self.statusBar().showMessage("Offline: showing the workspaces saved on this computer. "
+                                             "Press F5 to try again.", 10000)
             self._record_changes(list(self.workspace_nodes.values()))
 
         def fail(exc: Exception) -> None:
@@ -630,8 +675,16 @@ class MainWindow(QMainWindow):
             self.preview.setHtml("<p style='color:#888'>Select a note to preview it.</p>")
             self._update_counts()
             logged = self._record_feed(feed)
-            self.statusBar().showMessage(f"Loaded {len(feed.entries)} note(s)." + (
-                " Change log written — View → Change logs (Ctrl+L)." if logged else ""), 8000 if logged else 5000)
+            self._show_connection()
+            if feed.saved_at:
+                self.statusBar().showMessage(f"Offline: showing the copy of {len(feed.entries)} note(s) saved on "
+                                             f"{_saved_when(feed.saved_at)}.", 10000)
+            else:
+                self.statusBar().showMessage(f"Loaded {len(feed.entries)} note(s)." + (
+                    " Change log written — View → Change logs (Ctrl+L)." if logged else ""),
+                    8000 if logged else 5000)
+                if self.prefs.offline_enabled and self.prefs.offline_contents:
+                    self.save_for_offline(quiet=True)
             self._remember_recent(feed)
             if self.proxy.rowCount():
                 self.table.selectRow(0)
@@ -793,7 +846,9 @@ class MainWindow(QMainWindow):
         if not self.feed:
             return
         link = self.theme_manager.theme.link
-        self.feed_title.setText(f'<h2>{_esc(self.feed.title)} <a href="{self.feed.url}" '
+        saved = (f' <span style="font-size:small; color:{self.theme_manager.theme.muted}">'
+                 f'(saved copy, {_saved_when(self.feed.saved_at)})</span>' if self.feed.saved_at else "")
+        self.feed_title.setText(f'<h2>{_esc(self.feed.title)}{saved} <a href="{self.feed.url}" '
                                 f'style="font-size:small; color:{link}">open in Notion</a></h2>')
 
     def _on_theme_changed(self, theme) -> None:
@@ -917,7 +972,8 @@ class MainWindow(QMainWindow):
                                     QUrl.fromLocalFile(str(log_dir()))),
                                 account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
                                 sign_in=self.sign_in, sign_out=self.sign_out,
-                                view_change_logs=self.open_change_logs)
+                                view_change_logs=self.open_change_logs,
+                                offline_info=self._offline_info, clear_offline=self.offline_store.clear)
         if tab:
             names = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
             if tab in names:
@@ -940,6 +996,8 @@ class MainWindow(QMainWindow):
         elif self.creds and auth.load() is None:
             auth.save(self.creds)
         self.export_options = prefs.export_options
+        if isinstance(self.source, CachedSource):
+            self.source.save = prefs.offline_enabled
         self.hover.set_delay(prefs.hover_delay_ms)
         self.recent.set_limit(prefs.recent_limit)
         self._save_recent()
@@ -961,7 +1019,8 @@ class MainWindow(QMainWindow):
 
     def _record_changes(self, workspaces: list[TreeNode]) -> None:
         """After a refresh: compare every workspace with the last refresh and write change logs."""
-        if not (self.prefs.changelog_enabled and self.source and workspaces) or self.changelog_task:
+        if not (self.prefs.changelog_enabled and self.source and workspaces) or self.changelog_task \
+                or self.offline:  # saved copies cannot tell what changed in Notion
             return
         source = changelog.LockedSource(self.source, SOURCE_LOCK)
 
@@ -993,18 +1052,19 @@ class MainWindow(QMainWindow):
 
         task = Task(changelog.record, source, workspaces, self._snapshots(), self.prefs.changelog_folder,
                     include_rows=self.prefs.changelog_rows, always=self.prefs.changelog_always,
+                    checked_by=self.account_name,
                     report_progress=True, lock=None)
         self.changelog_task = self.runner.start(task, ok, fail, progress)
 
     def _record_feed(self, feed: Feed) -> Optional[Path]:
         """After a load or reload: log what changed in this page or database. Never stops the load."""
-        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds):
+        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds) or feed.saved_at:
             return None
         ws = self.workspace_nodes.get(feed.workspace_id)
         label = changelog.workspace_label(ws) if ws else feed.workspace
         try:
             path = changelog.record_feed(feed, label, self._snapshots(), self.prefs.changelog_folder,
-                                         always=self.prefs.changelog_always)
+                                         always=self.prefs.changelog_always, checked_by=self.account_name)
         except Exception as exc:  # e.g. the log folder is not writable
             log_exception(type(exc), exc, exc.__traceback__)
             self.statusBar().showMessage(f"Could not write the change log: {exc}", 10000)
@@ -1030,6 +1090,54 @@ class MainWindow(QMainWindow):
         if self.changelog_dialog:
             self.changelog_dialog.deleteLater()
             self.changelog_dialog = None
+
+    # ---------------------------------------------------------------- offline
+    def _offline_info(self) -> str:
+        feeds = self.offline_store.saved_feeds(self.account_name) if self.account_name else []
+        return (f"{len(feeds)} page(s) or database(s) saved for this account · "
+                f"{size_text(self.offline_store.size_bytes())} on disk\n{self.offline_store.path}")
+
+    def save_for_offline(self, quiet: bool = False) -> None:
+        """Download every note's page content of the current feed into the offline library."""
+        if not (self.feed and isinstance(self.source, CachedSource)) or self.offline_task:
+            return
+        if not self.prefs.offline_enabled:
+            QMessageBox.information(self, "Save for offline use",
+                                    "Offline copies are switched off in Settings → Offline.")
+            return
+        if self.offline or self.feed.saved_at:
+            if not quiet:
+                QMessageBox.information(self, "Save for offline use",
+                                        "You are offline. Press F5 to reconnect, then try again.")
+            return
+        feed, source = self.feed, self.source
+
+        def run(progress, cancelled):
+            return source.save_for_offline(feed, progress, cancelled, lock=SOURCE_LOCK)
+
+        def on_progress(done: int, total: int, text: str) -> None:
+            if text:
+                self.statusBar().showMessage(f"Saving for offline use: {done + 1} of {total} — {text}")
+
+        def ok(count) -> None:
+            self.offline_task = None
+            self.statusBar().showMessage(
+                f"Saved the page content of {count} of {len(feed.entries)} note(s) for offline use."
+                + (" The connection was lost; the rest can be saved later." if source.offline else ""), 10000)
+            self._show_connection()
+
+        def fail(exc: Exception) -> None:
+            self.offline_task = None
+            self._on_error("Could not save for offline use")(exc)
+
+        self.offline_task = self.runner.start(Task(run, report_progress=True, lock=None), ok, fail, on_progress)
+
+    def open_offline_library(self) -> None:
+        account = self.account_name or self.offline_store.get_meta("last_account")
+        dialog = OfflineDialog(self.offline_store, account, self,
+                               open_feed=self.load_feed if self.source else None)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _clear_recent(self) -> None:
         self.recent.clear_unpinned()
@@ -1132,7 +1240,13 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802
         self.settings.setValue("geometry", self.saveGeometry())
         self.housekeeping()
+        if self.offline_task:
+            self.offline_task.cancel()
         super().closeEvent(event)
+
+
+def _saved_when(iso: str) -> str:
+    return iso.replace("T", " ")[:16]
 
 
 def _start_html() -> str:

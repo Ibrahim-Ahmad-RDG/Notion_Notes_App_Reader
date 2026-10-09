@@ -13,7 +13,7 @@ from typing import Any, Optional
 import requests
 
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode, plain_text
-from notion_feed_reader.notion import AuthError, NotionError
+from notion_feed_reader.notion import AuthError, NetworkError, NotionError
 from notion_feed_reader.notion.ids import from_iso, page_url, to_uuid
 
 API_URL = "https://api.notion.com/v1/"
@@ -50,8 +50,9 @@ class OfficialNotionClient:
                 resp = self.session.request(method, API_URL + path, json=json, params=params,
                                             timeout=self.timeout)
             except requests.RequestException as exc:
-                if attempt == retries:
-                    raise NotionError(f"Network error calling {path}: {exc}") from exc
+                # No connection at all: one retry is enough (offline, saved copies take over quickly).
+                if attempt == retries or (isinstance(exc, requests.ConnectionError) and attempt >= 1):
+                    raise NetworkError(f"Network error calling {path}: {exc}") from exc
                 time.sleep(delay)
                 delay *= 2
                 continue

@@ -153,6 +153,7 @@ Open **File → Settings…** (or **Ctrl+,**, or the **Settings…** toolbar but
   Markdown formatting and hover previews.
 - **Export:** the defaults for the export window and your default export folder.
 - **Change log:** turn change logs on or off and choose the folder they are saved in (Step 8).
+- **Offline:** keep copies for reading without a connection, and delete them (Step 9).
 
 Click **Apply** or **OK** to save. **Restore defaults** resets the form only.
 
@@ -164,8 +165,10 @@ The app keeps a log of what changed in your workspaces, including guest workspac
   writes a log listing the pages and databases that were added, renamed or removed, and the notes inside
   databases that were added, edited (with the old and new value of each field) or removed.
 - **Loading or reloading a page or database (Ctrl+R)** does the same for that one page or database.
-- Each change says **who made it** (the person who last edited it in Notion) when Notion shares that,
-  and the summary lists how many changes each person made. Notion does not say who removed something.
+- Each change says **who made it** (the person who last edited it in Notion), and the summary lists how
+  many changes each person made. Each log also says who checked: the account you are signed in with.
+  When Notion keeps an editor's name private, the summary says how many changes it could not attribute.
+  Notion does not say who removed something.
 - The first time, the app records a starting point; after that, a log is written only when something
   changed.
 
@@ -184,6 +187,25 @@ They are saved in **Documents\Notion Notes Reader\Change logs** unless you choos
 - turn logs off for workspace refreshes, or for page and database loads;
 - compare only the list of pages and databases (quicker for large workspaces);
 - tick **Write a log even when nothing changed** to have a record of every refresh.
+
+## Step 9: Read your notes offline
+
+Everything you open is also saved on this computer, in a small local database (SQLite). Without a
+connection, the app uses those saved copies instead:
+
+- If Notion cannot be reached when the app starts, it opens the copies saved for the account you last
+  used. The bottom-right corner says **Offline: saved copies**.
+- Pages and databases you opened before open as usual; their title says **(saved copy, date)**. You
+  can browse, filter, preview and export them.
+- A note's page content is there if you opened it while online. To save the content of every note in
+  a page or database at once, open it and choose **File → Save for offline use** (**Ctrl+Shift+S**).
+  To do this automatically, tick it in **Settings → Offline**.
+- Press **Refresh workspaces (F5)** to reconnect. Change logs are only written while online.
+
+**View → Offline library…** (**Ctrl+Shift+O**) lists what is saved, with how many notes have their page
+content saved, and lets you open or delete a saved copy. **Settings → Offline** switches saving off or
+deletes every saved copy. Saved copies are kept per account in the app data folder; anyone who can sign
+in to this Windows account can read them, so delete them on a shared computer.
 
 ## Signing out and switching account
 
@@ -213,6 +235,8 @@ They are saved in **Documents\Notion Notes Reader\Change logs** unless you choos
 | Ctrl+E | Export |
 | Ctrl+R | Reload the current page or database |
 | Ctrl+L | Change logs |
+| Ctrl+Shift+S | Save the current page or database for offline use |
+| Ctrl+Shift+O | Offline library |
 | F5 | Refresh workspaces |
 | Ctrl+, | Settings |
 | Ctrl+Q | Exit |

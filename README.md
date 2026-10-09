@@ -8,7 +8,7 @@
 A desktop tool for browsing, reading, filtering and exporting notes kept in **Notion**, such as
 release notes, meeting notes, project updates or any other database or page, to **Markdown**, **HTML**
 or **Word** (.docx). It also keeps **change logs**: what changed in your workspaces between refreshes, and
-who changed it.
+who changed it. Everything you open is saved in a local **SQLite** database, so it can be read **offline**.
 
 It signs in to Notion as *you*, so it can see everything your account can see, including pages
 other organisations have shared with you as a **guest** in their workspace.
@@ -128,8 +128,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      that one feed.
    - When something changed, a Markdown log is written listing pages and databases added, renamed or
      removed, and database notes added, edited (old → new value for each field) or removed. Each change
-     names who made it (Notion's *last edited by*) when Notion shares that, and the summary counts changes
-     per person. The first time records a starting point.
+     names who made it (Notion's *last edited by*), the summary counts changes per person, and each log
+     says which signed-in account checked (*Checked by …*). When Notion keeps an editor private, the
+     summary says how many changes it could not attribute. The first time records a starting point.
    - File names show the workspace and the time, e.g. `Change log - Acme Corp (guest) - 2026-10-08
      14-32-05.md` or `Change log - Acme Corp (guest) · Release Notes - 2026-10-08 14-35-10.md`. They are
      saved in `Documents\Notion Notes Reader\Change logs` unless you choose another folder in Settings.
@@ -138,6 +139,16 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    - Snapshots used for the comparison are kept per account in the app data folder (`snapshots\`), so
      switching accounts never reports the other account's workspaces as removed. Up to 25 databases per
      workspace are compared note by note.
+6. **Offline library** (*View → Offline library…*, `Ctrl+Shift+O`):
+   - Everything loaded is saved in `offline.sqlite3` in the app data folder (SQLite, per account): the
+     workspace tree, each page or database with its notes, and each note's page content that was opened.
+     *File → Save for offline use* (`Ctrl+Shift+S`) saves the page content of every note at once.
+   - When Notion cannot be reached (also at start-up, using the last account), the app answers from the
+     saved copies; titles say *saved copy* and the status bar says *Offline*. `F5` reconnects. Change logs
+     are only written online.
+   - *Settings → Offline*: switch saving off, save every note's content automatically when a feed loads,
+     see the space used, or delete every saved copy. Copies are not encrypted; delete them on a shared
+     computer.
 
 ### What counts as a "feed"
 

@@ -24,6 +24,21 @@ def app():
     QSettings().clear()
     yield application
     QSettings().clear()
+    # Tear Qt down in order (windows, then background tasks) instead of leaving it to interpreter exit,
+    # where QtWebEngine sometimes crashes and takes pytest's summary with it.
+    for window in QApplication.topLevelWidgets():
+        window.close()
+        window.deleteLater()
+    for _ in range(3):
+        QThreadPool.globalInstance().waitForDone(5000)
+        application.processEvents()
+
+
+@pytest.fixture(autouse=True)
+def fresh_settings():
+    """Each test starts from default settings (one test's choices, e.g. reopen last feed, must not leak)."""
+    QSettings().clear()
+    yield
 
 
 def _wait(app, condition, timeout_ms=5000):
@@ -299,7 +314,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     assert "Change log: My workspace" in viewer.view.toPlainText()
     # A custom log folder from Settings → Change log is used straight away.
     dlg = SettingsDialog(Preferences.load(w._qget), w, view_change_logs=w.open_change_logs)
-    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][-1] == "Change log"
+    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][-2:] == ["Change log", "Offline"]
     assert dlg.cl_enabled.isChecked() and dlg.cl_feeds.isChecked()
     dlg.cl_dir.setText(str(tmp_path / "my logs"))
     dlg.applied.connect(w.apply_preferences)
@@ -341,3 +356,57 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     again.prefs.reopen_last_feed = False
     again.close()
     assert QSettings().value("last_source") is None
+    for _ in range(3):  # let background work (change-log checks, loads) finish before the windows go
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+
+
+def test_offline_start_uses_saved_copies(app, monkeypatch):
+    """Signed in before, now no connection: the saved workspaces and feeds open, marked as saved copies."""
+    from notion_feed_reader import auth
+    from notion_feed_reader.ui.main_window import MainWindow
+    from tests.test_offline import Switchable
+
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
+    creds = auth.Credentials(auth.MODE_SESSION, "x")
+
+    QSettings().setValue("reopen_last_feed", True)  # also covers reopening the last feed offline
+    src = Switchable()
+    w = MainWindow()
+    w._activate(creds, "Alex Example", source=src)
+    _wait(app, lambda: w.guest_tree.topLevelItemCount() == 1 and w.changelog_task is None)
+    w.load_feed("db")
+    _wait(app, lambda: w.feed is not None)
+    _wait(app, lambda: w.changelog_task is None)
+    w.save_for_offline()
+    assert w.offline_task is not None
+    _wait(app, lambda: w.offline_task is None)
+    [saved] = w.offline_store.saved_feeds("Alex Example")
+    assert (saved.notes, saved.contents) == (3, 3)
+    w.close()
+
+    src.online = False
+    monkeypatch.setattr(auth, "make_source", lambda c: src)
+    w2 = MainWindow()
+    w2._connect(creds, remember=False)  # whoami fails offline...
+    _wait(app, lambda: w2.creds is not None and w2.guest_tree.topLevelItemCount() == 1)  # ...saved copies open
+    assert w2.offline and "Offline:" in w2.user_label.text()
+    _wait(app, lambda: w2.feed is not None)  # the last feed reopens from its saved copy (found by its link)
+    assert w2.feed.saved_at and w2.proxy.rowCount() == 3
+    w2.feed = None
+    w2.load_feed("db")
+    _wait(app, lambda: w2.feed is not None)
+    assert w2.feed.saved_at and "saved copy" in w2.feed_title.text() and w2.proxy.rowCount() == 3
+    assert all(e.blocks for e in w2.feed.entries)  # page content saved with "Save for offline use"
+    assert w2.changelog_task is None  # no change logs from saved copies
+    from notion_feed_reader.ui.offline_dialog import OfflineDialog
+    lib = OfflineDialog(w2.offline_store, "Alex Example", w2)
+    assert lib.tree.topLevelItemCount() == 1 and lib.tree.topLevelItem(0).text(3) == "3 of 3"
+    lib.deleteLater()
+    src.online = True
+    w2.refresh_workspaces()  # F5 reconnects
+    _wait(app, lambda: not w2.offline and "Offline:" not in w2.user_label.text())
+    w2.close()
