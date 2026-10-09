@@ -336,7 +336,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
     dlg = SettingsDialog(root, Preferences.load(app.settings.get), app.apply_preferences,
                          view_change_logs=app.open_change_logs)
-    assert dlg.notebook.tab(dlg.notebook.index("end") - 1, "text") == "Change log"
+    assert [dlg.notebook.tab(i, "text") for i in range(dlg.notebook.index("end"))][-2:] == ["Change log", "Offline"]
     assert dlg.v["cl_enabled"].get() and dlg.v["cl_feeds"].get()
     dlg.v["cl_dir"].set(str(tmp_path / "my logs"))
     dlg._ok()
@@ -367,6 +367,57 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert app.feed is None and app.settings.get("last_source") == url
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
     _wait(root, lambda: app.feed is not None and len(app.shown) == 3)
+    app.close()
+
+
+def test_tk_offline_start_uses_saved_copies(root, tmp_path, monkeypatch):
+    from notion_feed_reader.tk_ui import app as app_module
+    from notion_feed_reader.tk_ui.app import App
+    from notion_feed_reader.tk_ui.offline_window import OfflineWindow
+    from notion_feed_reader.tk_ui.settings import Settings
+    from tests.test_offline import Switchable
+
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
+    boxes = []
+    monkeypatch.setattr(app_module.messagebox, "showinfo", lambda *a, **k: boxes.append(a))
+    monkeypatch.setattr(app_module.messagebox, "showwarning", lambda *a, **k: boxes.append(a))
+    creds = auth.Credentials(auth.MODE_SESSION, "x")
+
+    src = Switchable()
+    app = App(root, Settings(tmp_path / "settings.json"))
+    app._activate(creds, "Alex Example", source=src)
+    _wait(root, lambda: app.guest_tree.get_children() and app.changelog_task is None)
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None)
+    app.save_for_offline()
+    _wait(root, lambda: app.offline_task is None)
+    [saved] = app.offline_store.saved_feeds("Alex Example")
+    assert (saved.notes, saved.contents) == (3, 3)
+
+    # Next start without a connection: the saved copies open.
+    app._reset_view()
+    app.creds = None
+    src.online = False
+    monkeypatch.setattr(auth, "make_source", lambda c: src)
+    app._connect(creds)
+    _wait(root, lambda: app.creds is not None and app.guest_tree.get_children()
+          and "Altodata" in app.guest_tree.item(app.guest_tree.get_children()[0], "text"))
+    assert app.offline and "Offline:" in app.user_label.cget("text")
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None)
+    assert app.feed.saved_at and "saved copy" in app.feed_title.cget("text") and len(app.shown) == 3
+    assert all(e.blocks for e in app.feed.entries) and app.changelog_task is None
+    lib = app.open_offline_library()
+    assert isinstance(lib, OfflineWindow) and len(lib.tree.get_children()) == 1
+    assert lib.tree.item(lib.tree.get_children()[0], "values")[3] == "3 of 3"
+    lib.destroy()
+    src.online = True
+    app.refresh_workspaces()  # F5 reconnects
+    _wait(root, lambda: not app.offline and "Offline:" not in app.user_label.cget("text"))
+    assert boxes == []
     app.close()
 
 

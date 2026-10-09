@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.16.0] - 2026-10-09
+
+### Added
+- **Offline library (SQLite)**, in both editions. Everything loaded from Notion is saved in a local SQLite
+  database (`offline.sqlite3` in the app data folder, kept per account): the workspace tree, each page or
+  database with its notes, and each note's page content that was opened.
+  - When Notion cannot be reached, the app answers from the saved copies: start-up opens the last
+    account's copies, saved feeds are marked *saved copy* with their date, and the status bar says
+    *Offline*. **Refresh workspaces (F5)** reconnects.
+  - **File → Save for offline use** (`Ctrl+Shift+S`) saves the page content of every note in the current
+    page or database.
+  - **View → Offline library…** (`Ctrl+Shift+O`) lists the saved copies (notes, page content saved, date)
+    and opens or deletes them.
+  - **Settings → Offline**: switch saving on or off, save every note's content automatically when a feed
+    loads, see the space used, delete every saved copy.
+- **Change logs name people more reliably**: editors' names are fetched with the workspace id (guests
+  need it for Notion to return names), each log says which signed-in account checked it, and the
+  summary says how many changes Notion did not attribute.
+
+### Changed
+- A lost connection fails after one retry instead of four, so the app switches to saved copies quickly.
+- Change logs are only written online (saved copies cannot show what changed in Notion).
+
 ## [1.15.0] - 2026-10-08
 
 ### Changed
