@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.16.2] - 2026-10-13
+
+### Fixed
+- **Change logs showed field values only partly, ending in "…"**: values were cut to 120 characters when
+  a snapshot was taken. Logs now carry every field's full text. Short values stay on one line
+  ("Status: In progress → Done"); long ones are written in full on their own lines ("Before:" /
+  "After:"), and a new note with long fields lists one field per line.
+- The first refresh after updating does not report a field as edited just because its full text now
+  appears where an older snapshot had cut it off; real changes are still listed.
+
 ## [1.16.1] - 2026-10-09
 
 ### Fixed

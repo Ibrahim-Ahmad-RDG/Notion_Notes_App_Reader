@@ -166,3 +166,34 @@ def test_old_untitled_page_placeholders_are_not_reported_as_edits(tmp_path):
     src.rows = {"r1": ("Version 1.0", "Payments service", "Done", 2, "Ana Diaz")}
     text = record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
     assert "Version: Login service → Payments service" in text  # real changes still show
+
+
+
+LONG = ("Fixes · Sync retries on timeout when the server is slow to answer · Login page accessibility "
+        "for screen readers · Export to Word keeps tables · Hover previews no longer flicker on scroll")
+
+
+def test_long_values_are_logged_in_full(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    record(src, [GUEST], store, logs)
+    src.rows["r3"] = ("Version 1.2", LONG, "In progress", 6, "Ana Diaz")
+    src.rows["r1"] = ("Version 1.0", LONG + " · Hotfix", "Done", 7, "Sam Lee")
+    text = record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
+    assert "…" not in text and len(LONG) > 120
+    assert f"- ➕ New: **Version 1.2** by Sam Lee\n  - Version: {LONG}\n  - Status: In progress" in text
+    assert (f"  - Version changed:\n    - Before: 1.0\n    - After: {LONG} · Hotfix") in text
+    assert "  - Status: In progress → Done" not in text  # r1's status did not change
+
+
+def test_snapshots_cut_off_by_older_versions_are_not_reported_as_edits(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    src.rows = {"r1": ("Version 1.0", LONG, "Done", 1, "Sam Lee")}
+    record(src, [GUEST], store, logs)
+    old = store.load("s1")  # make it look like a pre-v1.16.2 snapshot: value cut to 120 characters
+    old.databases["db"]["rows"]["r1"]["fields"]["Version"] = LONG[:119] + "…"
+    store.save(old)
+    assert record(src, [GUEST], store, logs) == []  # the full text appearing is not a change
+    src.rows = {"r1": ("Version 1.0", LONG + " · More", "Done", 2, "Ana Diaz")}
+    assert "After: " + LONG + " · More" in record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
