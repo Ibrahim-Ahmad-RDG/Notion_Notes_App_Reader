@@ -32,7 +32,8 @@ from notion_feed_reader.models import TreeNode
 
 MAX_ITEMS = 300           # pages/databases per workspace
 MAX_DATABASES = 25        # databases whose rows are tracked, per workspace
-MAX_VALUE_CHARS = 120
+LEGACY_MAX_VALUE_CHARS = 120  # before v1.16.2 snapshots cut values to this length, ending in "…"
+INLINE_VALUE_CHARS = 80       # longer values get their own lines in the log
 TIMESTAMP = "%Y-%m-%d %H-%M-%S"
 LOG_NAME = re.compile(r"^Change log - (?P<workspace>.+) - (?P<stamp>\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2})(?: \(\d+\))?\.md$")
 
@@ -90,9 +91,18 @@ class Snapshot:
                    data.get("items", {}), data.get("databases", {}), data.get("checked_by", ""))
 
 
-def _short(value: str) -> str:
-    value = " ".join(strip_markdown(value or "").split())
-    return value if len(value) <= MAX_VALUE_CHARS else value[:MAX_VALUE_CHARS - 1] + "…"
+def _value(value: str) -> str:
+    """A field's full text, as one line without Markdown syntax (nothing is cut off)."""
+    return " ".join(strip_markdown(value or "").split())
+
+
+def _same(old: str, new: str) -> bool:
+    """Equal values; also a pre-v1.16.2 snapshot value that was cut off where the full text continues."""
+    if old == new:
+        return True
+    if len(old) == LEGACY_MAX_VALUE_CHARS and old.endswith("…") and len(new) > len(old):
+        return new.startswith(old[:-1])
+    return False
 
 
 def _rows(feed) -> dict[str, dict]:
@@ -104,7 +114,7 @@ def _rows(feed) -> dict[str, dict]:
             "edited": e.last_edited_time.isoformat(timespec="minutes") if e.last_edited_time else "",
             "by": e.last_edited_by,
             "created_by": e.created_by,
-            "fields": {n: _short(cell_display(feed, e, i + 1)) for i, n in enumerate(names)},
+            "fields": {n: _value(cell_display(feed, e, i + 1)) for i, n in enumerate(names)},
         }
         for e in feed.entries
     }
@@ -214,7 +224,7 @@ def compare(old: Snapshot, new: Snapshot) -> Changes:
             if prev["title"] != row["title"]:
                 result["renamed"].append((prev["title"], row["title"], row.get("by", "")))
             diffs = [(name, prev["fields"].get(name, ""), value) for name, value in row["fields"].items()
-                     if prev["fields"].get(name, "") != value
+                     if not _same(prev["fields"].get(name, ""), value)
                      and LEGACY_LINK_PLACEHOLDER not in prev["fields"].get(name, "")]
             if diffs or (row["edited"] and prev["edited"] != row["edited"]):
                 result["edited"].append({"title": row["title"], "edited": row["edited"], "fields": diffs,
@@ -275,14 +285,23 @@ def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
             continue
         lines += [f"## {title}", ""]
         for row in d["added"]:
-            facts = "; ".join(f"{k}: {v}" for k, v in row["fields"].items() if v)
-            lines.append(f"- ➕ New: **{row['title']}**{_by(row.get('created_by') or row.get('by', ''))}"
-                         + (f" ({facts})" if facts else ""))
+            facts = [(k, v) for k, v in row["fields"].items() if v]
+            head = f"- ➕ New: **{row['title']}**{_by(row.get('created_by') or row.get('by', ''))}"
+            if any(len(v) > INLINE_VALUE_CHARS for _, v in facts):
+                lines.append(head)  # long values: one field per line, in full
+                lines += [f"  - {k}: {v}" for k, v in facts]
+            else:
+                lines.append(head + (" (" + "; ".join(f"{k}: {v}" for k, v in facts) + ")" if facts else ""))
         for row in d["edited"]:
             when = _by(row.get("by", "")) + (f" (last edited {_when(row['edited'])})" if row["edited"] else "")
             if row["fields"]:
                 lines.append(f"- ✏️ Edited: **{row['title']}**{when}")
-                lines += [f"  - {name}: {old or '(empty)'} → {new or '(empty)'}" for name, old, new in row["fields"]]
+                for name, old, new in row["fields"]:
+                    if len(old) > INLINE_VALUE_CHARS or len(new) > INLINE_VALUE_CHARS:
+                        lines += [f"  - {name} changed:", f"    - Before: {old or '(empty)'}",
+                                  f"    - After: {new or '(empty)'}"]
+                    else:
+                        lines.append(f"  - {name}: {old or '(empty)'} → {new or '(empty)'}")
             else:
                 lines.append(f"- ✏️ Edited: **{row['title']}**{when}: page content changed")
         lines += [f"- ✏️ Renamed: **{a}** → **{b}**{_by(by)}" for a, b, by in d["renamed"]]
