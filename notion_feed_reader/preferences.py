@@ -54,6 +54,7 @@ class Preferences:
     changelog_enabled: bool = True          # write a log of what changed when workspaces are refreshed
     changelog_dir: str = ""                 # "" = changelog.default_log_dir()
     changelog_rows: bool = True             # also compare the notes inside databases
+    changelog_contents: bool = True         # and each note's page content, logged in full when it changes
     changelog_feeds: bool = True            # log changes when a page or database is loaded or reloaded
     changelog_always: bool = False          # write a log even when nothing changed
 

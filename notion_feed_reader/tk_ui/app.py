@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import itertools
+import threading
 import os
 import sys
 import tkinter as tk
@@ -60,6 +61,7 @@ class App:
         self.feed: Optional[Feed] = None
         self.changelog_task: Optional[Task] = None      # change-log check running after a refresh
         self.changelog_window: Optional[ChangeLogWindow] = None
+        self.feedlog_lock = threading.Lock()  # one feed change-log check at a time (same snapshot files)
         self.offline_store = open_store(log_dir())       # offline library (SQLite)
         self.offline_task: Optional[Task] = None         # "Save for offline use" download
         self.checked: set[str] = set()
@@ -744,15 +746,13 @@ class App:
                                                          if feed.saved_at else ""))
             self.feed_link.configure(text="open in Notion")
             self.renderer.clear("Select a note to preview it.")
-            logged = self._record_feed(feed)
+            self._record_feed(feed)
             self._show_connection()
             if feed.saved_at:
                 self.show_status(f"Offline: showing the copy of {len(feed.entries)} note(s) saved on "
                                  f"{_saved_when(feed.saved_at)}.", 10000)
             else:
-                self.show_status(f"Loaded {len(feed.entries)} note(s)." + (
-                    " Change log written — View → Change logs (Ctrl+L)." if logged else ""),
-                    8000 if logged else 5000)
+                self.show_status(f"Loaded {len(feed.entries)} note(s).", 5000)
                 if self.prefs.offline_enabled and self.prefs.offline_contents:
                     self.save_for_offline(quiet=True)
             self._remember_recent(feed)
@@ -1137,26 +1137,34 @@ class App:
         task = self.runner.run(changelog.record, source, workspaces, self._snapshots(), self.prefs.changelog_folder,
                                include_rows=self.prefs.changelog_rows, always=self.prefs.changelog_always,
                                checked_by=self.account_name,
+                               include_content=self.prefs.changelog_rows and self.prefs.changelog_contents,
                                on_done=ok, on_failed=fail, on_progress=progress, report_progress=True, lock=None)
         task_box.append(task)
         self.changelog_task = task
 
-    def _record_feed(self, feed: Feed) -> Optional[Path]:
-        """After a load or reload: log what changed in this page or database. Never stops the load."""
-        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds) or feed.saved_at:
-            return None
+    def _record_feed(self, feed: Feed) -> None:
+        """After a load or reload: log what changed in this page or database, in the background (page
+        content of new and edited notes is downloaded to compare it). Never stops the load."""
+        if not (self.prefs.changelog_enabled and self.prefs.changelog_feeds) or feed.saved_at or not self.source:
+            return
         ws = self.workspace_nodes.get(feed.workspace_id)
         label = changelog.workspace_label(ws) if ws else feed.workspace
-        try:
-            path = changelog.record_feed(feed, label, self._snapshots(), self.prefs.changelog_folder,
-                                         always=self.prefs.changelog_always, checked_by=self.account_name)
-        except Exception as exc:  # e.g. the log folder is not writable
+        source = (changelog.LockedSource(self.source, SOURCE_LOCK)
+                  if self.prefs.changelog_contents else None)
+
+        def ok(path) -> None:
+            if path:
+                self.show_status(f"Change log written for {feed.title} — View → Change logs (Ctrl+L).", 8000)
+                if self._change_logs_open():
+                    self.changelog_window.reload()
+
+        def fail(exc: Exception) -> None:  # e.g. the log folder is not writable
             log_exception(type(exc), exc, exc.__traceback__)
             self.show_status(f"Could not write the change log: {exc}", 10000)
-            return None
-        if path and self._change_logs_open():
-            self.changelog_window.reload()
-        return path
+
+        self.runner.run(changelog.record_feed, feed, label, self._snapshots(), self.prefs.changelog_folder,
+                        always=self.prefs.changelog_always, checked_by=self.account_name, source=source,
+                        on_done=ok, on_failed=fail, lock=self.feedlog_lock)
 
     # ---------------------------------------------------------------- offline
     def _offline_info(self) -> str:
