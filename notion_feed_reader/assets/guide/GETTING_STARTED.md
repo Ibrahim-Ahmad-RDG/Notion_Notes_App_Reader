@@ -163,7 +163,9 @@ The app keeps a log of what changed in your workspaces, including guest workspac
 
 - **Refresh workspaces (F5)** checks every workspace in the background. For each one that changed, it
   writes a log listing the pages and databases that were added, renamed or removed, and the notes inside
-  databases that were added, edited (with the old and new value of each field) or removed.
+  databases that were added, edited (with the old and new value of each field, in full) or removed.
+- When a note's **page content** changes, the log shows its full text as it is now and as it was before,
+  and lists the lines that were added and removed. A new note's page content is included in full too.
 - **Loading or reloading a page or database (Ctrl+R)** does the same for that one page or database.
 - Each change says **who made it** (the person who last edited it in Notion), and the summary lists how
   many changes each person made. Each log also says who checked: the account you are signed in with.
@@ -186,6 +188,8 @@ They are saved in **Documents\Notion Notes Reader\Change logs** unless you choos
 
 - turn logs off for workspace refreshes, or for page and database loads;
 - compare only the list of pages and databases (quicker for large workspaces);
+- turn off comparing each note's page content (the app downloads the page content of new and edited
+  notes to compare it);
 - tick **Write a log even when nothing changed** to have a record of every refresh.
 
 ## Step 9: Read your notes offline
