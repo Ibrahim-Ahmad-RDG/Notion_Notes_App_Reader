@@ -48,7 +48,7 @@ class SettingsDialog(_Modal):
             "remember_sign_in": tk.BooleanVar(), "auto_sign_in": tk.BooleanVar(), "login_method": tk.StringVar(),
             "clear_browser": tk.BooleanVar(),
             "cl_enabled": tk.BooleanVar(), "cl_feeds": tk.BooleanVar(), "cl_rows": tk.BooleanVar(),
-            "cl_always": tk.BooleanVar(), "cl_dir": tk.StringVar(),
+            "cl_always": tk.BooleanVar(), "cl_dir": tk.StringVar(), "cl_contents": tk.BooleanVar(),
             "off_enabled": tk.BooleanVar(), "off_contents": tk.BooleanVar(),
         }
         self.notebook = notebook = ttk.Notebook(self.body)
@@ -207,24 +207,25 @@ class SettingsDialog(_Modal):
                 ("Write a change log when workspaces are refreshed (F5)", "cl_enabled"),
                 ("Write a change log when a page or database is loaded or reloaded (Ctrl+R)", "cl_feeds"),
                 ("Compare the notes inside databases, not only the list of pages", "cl_rows"),
+                ("Compare each note's page content and log it in full when it changes", "cl_contents"),
                 ("Write a log even when nothing changed", "cl_always"))):
             ttk.Checkbutton(f, text=text, variable=self.v[var]).grid(row=r, column=0, columnspan=4, sticky="w",
                                                                      pady=(0 if r == 0 else 4, 0))
-        ttk.Label(f, text="Log folder").grid(row=4, column=0, sticky="w", pady=(12, 0))
-        ttk.Entry(f, textvariable=self.v["cl_dir"], width=40).grid(row=4, column=1, sticky="ew", pady=(12, 0))
-        ttk.Button(f, text="Browse…", command=self._browse_logs).grid(row=4, column=2, padx=(4, 0), pady=(12, 0))
-        ttk.Button(f, text="Open", command=self._open_logs).grid(row=4, column=3, padx=(4, 0), pady=(12, 0))
+        ttk.Label(f, text="Log folder").grid(row=5, column=0, sticky="w", pady=(12, 0))
+        ttk.Entry(f, textvariable=self.v["cl_dir"], width=40).grid(row=5, column=1, sticky="ew", pady=(12, 0))
+        ttk.Button(f, text="Browse…", command=self._browse_logs).grid(row=5, column=2, padx=(4, 0), pady=(12, 0))
+        ttk.Button(f, text="Open", command=self._open_logs).grid(row=5, column=3, padx=(4, 0), pady=(12, 0))
         ttk.Label(f, text=f"Leave empty to use {changelog.default_log_dir()}", style="Muted.TLabel",
-                  wraplength=420, justify="left").grid(row=5, column=1, columnspan=3, sticky="w")
+                  wraplength=420, justify="left").grid(row=6, column=1, columnspan=3, sticky="w")
         ttk.Label(f, style="Muted.TLabel", wraplength=520, justify="left",
                   text="Logs cover your own and guest workspaces and list pages, databases and notes that were "
                        "added, renamed, edited or removed, and who made each change when Notion shares it. File "
                        "names show the workspace and the time, e.g. “Change log - Acme Corp (guest) - 2026-10-08 "
                        "14-32-05.md”. The first refresh of a workspace records a starting point.").grid(
-            row=6, column=0, columnspan=4, sticky="w", pady=(12, 0))
+            row=7, column=0, columnspan=4, sticky="w", pady=(12, 0))
         if view_change_logs:
             ttk.Button(f, text="View change logs…", command=view_change_logs).grid(
-                row=7, column=0, columnspan=2, sticky="w", pady=(12, 0))
+                row=8, column=0, columnspan=2, sticky="w", pady=(12, 0))
         f.columnconfigure(1, weight=1)
         return f
 
@@ -280,6 +281,7 @@ class SettingsDialog(_Modal):
         v["cl_enabled"].set(p.changelog_enabled)
         v["cl_feeds"].set(p.changelog_feeds)
         v["cl_rows"].set(p.changelog_rows)
+        v["cl_contents"].set(p.changelog_contents)
         v["cl_always"].set(p.changelog_always)
         v["cl_dir"].set(p.changelog_dir)
         v["off_enabled"].set(p.offline_enabled)
@@ -304,6 +306,7 @@ class SettingsDialog(_Modal):
                        clear_browser_on_sign_out=v["clear_browser"].get(),
                        changelog_enabled=v["cl_enabled"].get(), changelog_feeds=v["cl_feeds"].get(),
                        changelog_rows=v["cl_rows"].get(), changelog_always=v["cl_always"].get(),
+                       changelog_contents=v["cl_contents"].get(),
                        changelog_dir=v["cl_dir"].get().strip(),
                        offline_enabled=v["off_enabled"].get(), offline_contents=v["off_contents"].get()).normalized()
 

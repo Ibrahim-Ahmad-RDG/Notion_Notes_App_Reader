@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from notion_feed_reader import changelog
 from notion_feed_reader.changelog import SnapshotStore, list_logs, log_filename, record, record_feed
-from notion_feed_reader.models import Entry, Feed, TreeNode
+from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 
 TYPES = {"Version": "text", "Status": "status"}
 
@@ -16,6 +16,13 @@ class Source:
         # id -> (title, Version, Status, day edited, last edited by)
         self.rows = {"r1": ("Version 1.0", "1.0", "Done", 1, "Sam Lee"),
                      "r2": ("Version 1.1", "1.1", "In progress", 2, "Sam Lee")}
+        self.bodies = {"r1": "Initial release.", "r2": "Sync improvements.\nLogin fixes."}  # page content
+        self.body_calls = 0
+
+    def load_body(self, entry):
+        self.body_calls += 1
+        return [Block(type="paragraph", rich_text=[RichText(line)])
+                for line in self.bodies.get(entry.id, "").split("\n") if line]
 
     def list_children(self, node):
         return list(self.items)
@@ -197,3 +204,65 @@ def test_snapshots_cut_off_by_older_versions_are_not_reported_as_edits(tmp_path)
     assert record(src, [GUEST], store, logs) == []  # the full text appearing is not a change
     src.rows = {"r1": ("Version 1.0", LONG + " · More", "Done", 2, "Ana Diaz")}
     assert "After: " + LONG + " · More" in record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
+
+
+
+def test_page_content_is_logged_in_full(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    record(src, [GUEST], store, logs)
+    assert src.body_calls == 2  # the first refresh records every note's page content
+    src.bodies["r2"] = "Sync improvements.\nLogin fixes for single sign-on.\nNew export to Word."
+    src.rows["r2"] = ("Version 1.1", "1.1", "In progress", 5, "Ana Diaz")  # Notion's last-edited time moves
+    src.rows["r3"] = ("Version 1.2", "1.2", "Planned", 6, "Ana Diaz")
+    src.bodies["r3"] = "Bulk upload."
+    text = record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
+    assert src.body_calls == 4  # only the edited and the new note were downloaded again
+    assert "- ✏️ Edited: **Version 1.1** by Ana Diaz (last edited 2026-10-05" in text
+    assert "  - Page content changed: the full text is below" in text
+    assert "**: page content changed" not in text  # no longer just a note that something changed
+    section = text[text.index("### Version 1.1: page content changed"):]
+    assert "**Lines changed:**\n\n- ➕ Login fixes for single sign-on.\n- ➕ New export to Word.\n- ➖ Login fixes." \
+        in section
+    # Paragraphs are kept apart by an empty quoted line, as in Markdown.
+    assert "**Now:**\n\n> Sync improvements.\n>\n> Login fixes for single sign-on.\n>\n> New export to Word." \
+        in section
+    assert "**Before:**\n\n> Sync improvements.\n>\n> Login fixes." in section
+    assert "### Version 1.2: new note\n\n> Bulk upload." in text
+    assert "**Changed by:** Ana Diaz (1), Sam Lee (1)" in text  # Sam Lee created Version 1.2
+
+
+def test_edit_without_visible_change_says_so(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    record(src, [GUEST], store, logs)
+    src.rows["r1"] = ("Version 1.0", "1.0", "Done", 9, "Ana Diaz")  # e.g. a comment was added
+    text = record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
+    assert "**Version 1.0** by Ana Diaz (last edited 2026-10-09 00:00): no change to its fields or page content" \
+        in text
+
+
+def test_snapshots_without_page_content_start_recording_it(tmp_path):
+    """Snapshots from before v1.17.0 have no page content: the next refresh records it, without false edits."""
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    record(src, [GUEST], store, logs, include_content=False)
+    assert src.body_calls == 0 and "content" not in store.load("s1").databases["db"]["rows"]["r1"]
+    assert record(src, [GUEST], store, logs) == []
+    assert src.body_calls == 2 and store.load("s1").databases["db"]["rows"]["r1"]["content"] == "Initial release."
+    src.bodies["r1"] = "Initial release.\nKnown issue: slow search."
+    src.rows["r1"] = ("Version 1.0", "1.0", "Done", 3, "Sam Lee")
+    assert "- ➕ Known issue: slow search." in record(src, [GUEST], store, logs)[0].read_text(encoding="utf-8")
+
+
+def test_feed_loads_compare_page_content_too(tmp_path):
+    store, logs = SnapshotStore(tmp_path / "snap"), tmp_path / "logs"
+    src = Source()
+    record_feed(src.load_feed("db"), "Acme Corp (guest)", store, logs, source=src)
+    src.bodies["r1"] = "Initial release, now with notes."
+    src.rows["r1"] = ("Version 1.0", "1.0", "Done", 4, "Ana Diaz")
+    text = record_feed(src.load_feed("db"), "Acme Corp (guest)", store, logs, source=src).read_text(encoding="utf-8")
+    assert "**Now:**\n\n> Initial release, now with notes." in text and "**Before:**\n\n> Initial release." in text
+    calls = src.body_calls
+    assert record_feed(src.load_feed("db"), "Acme Corp (guest)", store, logs, source=src) is None
+    assert src.body_calls == calls  # nothing edited: nothing downloaded

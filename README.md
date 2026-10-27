@@ -127,7 +127,10 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      refresh in the background. **Loading or reloading** a page or database (`Ctrl+R`) does the same for
      that one feed.
    - When something changed, a Markdown log is written listing pages and databases added, renamed or
-     removed, and database notes added, edited (old → new value for each field) or removed. Each change
+     removed, and database notes added, edited (old → new value for each field, in full) or removed. When a
+     note's page content changes, its full text now and before is included, with the lines added and
+     removed; a new note's page content is included too (only new and edited notes are downloaded to
+     compare, at most 150 per database per check). Each change
      names who made it (Notion's *last edited by*), the summary counts changes per person, and each log
      says which signed-in account checked (*Checked by …*). When Notion keeps an editor private, the
      summary says how many changes it could not attribute. The first time records a starting point.

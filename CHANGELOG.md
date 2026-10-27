@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.17.0] - 2026-10-27
+
+### Added
+- **Change logs include notes' page content in full.** When a note's page content changes, the log shows
+  the full text as it is now and as it was before, and lists the lines that were added and removed,
+  instead of only "page content changed". A new note's page content is included in full.
+  - Only new notes and notes whose last-edited time moved are downloaded; unchanged notes reuse the text
+    saved last time (at most 150 downloads per database per check; the rest follow on the next one).
+  - An edit that changed neither the fields nor the page content (for example a comment) says so.
+  - Works for workspace refreshes and for loading or reloading a page or database (now checked in the
+    background).
+  - **Settings → Change log → Compare each note's page content…** (on by default) turns it off.
+  - The first refresh after updating records each note's page content; it is not reported as changed.
+
 ## [1.16.2] - 2026-10-13
 
 ### Fixed

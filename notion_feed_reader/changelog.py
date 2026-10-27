@@ -16,6 +16,7 @@ the user picks. Logs say who made each change when Notion shares it.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import re
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from notion_feed_reader.export import safe_filename
+from notion_feed_reader.export.markdown import blocks_to_md
 from notion_feed_reader.feed_view import cell_display, columns
 from notion_feed_reader.markdown_text import strip_markdown
 from notion_feed_reader.models import TreeNode
@@ -34,6 +36,7 @@ MAX_ITEMS = 300           # pages/databases per workspace
 MAX_DATABASES = 25        # databases whose rows are tracked, per workspace
 LEGACY_MAX_VALUE_CHARS = 120  # before v1.16.2 snapshots cut values to this length, ending in "…"
 INLINE_VALUE_CHARS = 80       # longer values get their own lines in the log
+MAX_CONTENT_FETCHES = 150     # notes whose page content is downloaded per database per check (the rest next time)
 TIMESTAMP = "%Y-%m-%d %H-%M-%S"
 LOG_NAME = re.compile(r"^Change log - (?P<workspace>.+) - (?P<stamp>\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2})(?: \(\d+\))?\.md$")
 
@@ -69,6 +72,10 @@ class LockedSource:
     def load_feed(self, target_id: str):
         with self._lock:
             return self._source.load_feed(target_id)
+
+    def load_body(self, entry):
+        with self._lock:
+            return self._source.load_body(entry)
 
 
 # ----------------------------------------------------------------- snapshot
@@ -120,8 +127,41 @@ def _rows(feed) -> dict[str, dict]:
     }
 
 
+def page_text(blocks) -> str:
+    """A note's page content as Markdown text (what the log shows in full)."""
+    return blocks_to_md(blocks or []).strip()
+
+
+def fill_contents(source, feed, rows: dict[str, dict], previous: Optional[dict] = None,
+                  cancelled: Callable[[], bool] = lambda: False) -> None:
+    """Add each note's page content ("content") to ``rows``.
+
+    Only new notes and notes edited since ``previous`` (the last snapshot's rows) are downloaded;
+    the others keep the text saved last time. A note that cannot be read is left without content
+    (it is then not compared), and at most MAX_CONTENT_FETCHES are downloaded per check.
+    """
+    previous = previous or {}
+    fetched = 0
+    for entry in feed.entries:
+        row, prev = rows.get(entry.id), previous.get(entry.id)
+        if row is None:
+            continue
+        if prev and "content" in prev and prev.get("edited") == row.get("edited"):
+            row["content"] = prev["content"]
+            continue
+        if entry.blocks is None and (fetched >= MAX_CONTENT_FETCHES or cancelled()):
+            continue
+        try:
+            blocks = entry.blocks if entry.blocks is not None else source.load_body(entry)
+        except Exception:  # one unreadable note must not stop the check
+            continue
+        fetched += entry.blocks is None
+        row["content"] = page_text(blocks)
+
+
 def take_snapshot(source, workspace: TreeNode, include_rows: bool = True,
-                  cancelled: Callable[[], bool] = lambda: False) -> Snapshot:
+                  cancelled: Callable[[], bool] = lambda: False, previous: Optional["Snapshot"] = None,
+                  include_content: bool = True) -> Snapshot:
     """What a workspace contains now: its pages/databases (and teamspace contents) and database rows."""
     snap = Snapshot(workspace.id, workspace_label(workspace), datetime.now().isoformat(timespec="seconds"))
     nodes: list[TreeNode] = []
@@ -140,7 +180,11 @@ def take_snapshot(source, workspace: TreeNode, include_rows: bool = True,
                 feed = source.load_feed(node.id)
             except Exception:  # one unreadable database must not stop the rest
                 continue
-            snap.databases[node.id] = {"title": node.title, "rows": _rows(feed)}
+            rows = _rows(feed)
+            if include_content:
+                before = (previous.databases.get(node.id) or {}).get("rows") if previous else None
+                fill_contents(source, feed, rows, before, cancelled)
+            snap.databases[node.id] = {"title": node.title, "rows": rows}
     return snap
 
 
@@ -226,9 +270,13 @@ def compare(old: Snapshot, new: Snapshot) -> Changes:
             diffs = [(name, prev["fields"].get(name, ""), value) for name, value in row["fields"].items()
                      if not _same(prev["fields"].get(name, ""), value)
                      and LEGACY_LINK_PLACEHOLDER not in prev["fields"].get(name, "")]
-            if diffs or (row["edited"] and prev["edited"] != row["edited"]):
+            content = None
+            if "content" in prev and "content" in row and prev["content"] != row["content"]:
+                content = (prev["content"], row["content"])
+            if diffs or content or (row["edited"] and prev["edited"] != row["edited"]):
                 result["edited"].append({"title": row["title"], "edited": row["edited"], "fields": diffs,
-                                         "by": row.get("by", "")})
+                                         "by": row.get("by", ""), "content": content,
+                                         "content_known": "content" in prev and "content" in row})
         result["removed"] = [row for rid, row in old_rows.items() if rid not in new_rows]
         ch.databases[db["title"]] = result
     return ch
@@ -284,7 +332,10 @@ def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
         if not (d["added"] or d["removed"] or d["renamed"] or d["edited"]):
             continue
         lines += [f"## {title}", ""]
+        contents: list[tuple[str, str, Optional[str], str]] = []  # (title, label, before, after)
         for row in d["added"]:
+            if row.get("content"):
+                contents.append((row["title"], "new note", None, row["content"]))
             facts = [(k, v) for k, v in row["fields"].items() if v]
             head = f"- ➕ New: **{row['title']}**{_by(row.get('created_by') or row.get('by', ''))}"
             if any(len(v) > INLINE_VALUE_CHARS for _, v in facts):
@@ -294,7 +345,10 @@ def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
                 lines.append(head + (" (" + "; ".join(f"{k}: {v}" for k, v in facts) + ")" if facts else ""))
         for row in d["edited"]:
             when = _by(row.get("by", "")) + (f" (last edited {_when(row['edited'])})" if row["edited"] else "")
-            if row["fields"]:
+            content = row.get("content")
+            if content:
+                contents.append((row["title"], "page content changed", content[0], content[1]))
+            if row["fields"] or content:
                 lines.append(f"- ✏️ Edited: **{row['title']}**{when}")
                 for name, old, new in row["fields"]:
                     if len(old) > INLINE_VALUE_CHARS or len(new) > INLINE_VALUE_CHARS:
@@ -302,14 +356,42 @@ def render_changes(old: Snapshot, new: Snapshot, ch: Changes) -> str:
                                   f"    - After: {new or '(empty)'}"]
                     else:
                         lines.append(f"  - {name}: {old or '(empty)'} → {new or '(empty)'}")
+                if content:
+                    lines.append("  - Page content changed: the full text is below")
+            elif row.get("content_known"):
+                lines.append(f"- ✏️ Edited: **{row['title']}**{when}: no change to its fields or page content "
+                             "(e.g. a comment)")
             else:
                 lines.append(f"- ✏️ Edited: **{row['title']}**{when}: page content changed")
         lines += [f"- ✏️ Renamed: **{a}** → **{b}**{_by(by)}" for a, b, by in d["renamed"]]
         lines += [f"- ➖ Removed: **{row['title']}**" for row in d["removed"]]
         lines.append("")
+        for note, label, before, after in contents:
+            lines += _content_section(note, label, before, after)
     if ch.removed or any(d["removed"] for d in ch.databases.values()):
         lines += ["_Notion does not say who removed a page or note, so removals are not attributed._", ""]
     return "\n".join(lines)
+
+
+def _quote(text: str) -> list[str]:
+    """Text as a Markdown block quote (kept apart from the log's own headings and lists)."""
+    return [f"> {line}".rstrip() for line in (text or "(empty)").splitlines()] or [">"]
+
+
+def _content_section(note: str, label: str, before: Optional[str], after: str) -> list[str]:
+    """The full page content of one note: after, before (for a change) and the lines that changed."""
+    lines = [f"### {note}: {label}", ""]
+    if before is None:
+        return lines + _quote(after) + [""]
+    old_lines, new_lines = before.splitlines(), after.splitlines()
+    added = [l for l in difflib.ndiff(old_lines, new_lines) if l.startswith("+ ") and l[2:].strip()]
+    removed = [l for l in difflib.ndiff(old_lines, new_lines) if l.startswith("- ") and l[2:].strip()]
+    if added or removed:
+        lines += ["**Lines changed:**", ""]
+        lines += [f"- ➕ {l[2:].strip()}" for l in added] + [f"- ➖ {l[2:].strip()}" for l in removed]
+        lines.append("")
+    lines += ["**Now:**", ""] + _quote(after) + ["", "**Before:**", ""] + _quote(before) + [""]
+    return lines
 
 
 def render_baseline(new: Snapshot) -> str:
@@ -425,7 +507,8 @@ class SnapshotStore:
 # --------------------------------------------------------------- recording
 def record(source, workspaces: list[TreeNode], store: SnapshotStore, log_dir: Path, include_rows: bool = True,
            always: bool = False, progress: Callable[[int, int, str], None] = lambda *_: None,
-           cancelled: Callable[[], bool] = lambda: False, checked_by: str = "") -> list[Path]:
+           cancelled: Callable[[], bool] = lambda: False, checked_by: str = "",
+           include_content: bool = True) -> list[Path]:
     """Snapshot every workspace, compare with the previous refresh and write logs. Returns the logs written.
 
     ``checked_by`` (the signed-in account) is named in each log, next to the people who made the changes.
@@ -440,12 +523,13 @@ def record(source, workspaces: list[TreeNode], store: SnapshotStore, log_dir: Pa
             return written
         label = workspace_label(ws)
         progress(n, len(workspaces), f"Checking {label} for changes…")
+        old = store.load(ws.id)
         try:
-            new = take_snapshot(source, ws, include_rows, cancelled)
+            new = take_snapshot(source, ws, include_rows, cancelled, previous=old,
+                                include_content=include_content)
             new.checked_by = checked_by
         except Exception:
             continue  # unreachable right now: keep the old snapshot, try again next refresh
-        old = store.load(ws.id)
         if old is None:
             written.append(write_log(log_dir, label, render_baseline(new), now))
         else:
@@ -464,11 +548,18 @@ def record(source, workspaces: list[TreeNode], store: SnapshotStore, log_dir: Pa
 
 
 def record_feed(feed, workspace: str, store: SnapshotStore, log_dir: Path, always: bool = False,
-                checked_by: str = "") -> Optional[Path]:
-    """Compare a just-loaded page or database with the last time it was loaded; write a log if it changed."""
+                checked_by: str = "", source=None, cancelled: Callable[[], bool] = lambda: False) -> Optional[Path]:
+    """Compare a just-loaded page or database with the last time it was loaded; write a log if it changed.
+
+    With ``source``, notes' page content is compared too (downloaded for new and edited notes).
+    """
     new = feed_snapshot(feed, workspace)
     new.checked_by = checked_by
     old = store.load(new.workspace_id)
+    if source is not None:
+        rows = new.databases[feed.id]["rows"]
+        before = (old.databases.get(feed.id) or {}).get("rows") if old else None
+        fill_contents(source, feed, rows, before, cancelled)
     path = None
     if old is None:
         path = write_log(log_dir, new.workspace, render_baseline(new))

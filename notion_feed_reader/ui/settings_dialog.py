@@ -213,6 +213,9 @@ class SettingsDialog(QDialog):
         self.cl_enabled = QCheckBox("Write a change log when workspaces are refreshed (F5)")
         self.cl_feeds = QCheckBox("Write a change log when a page or database is loaded or reloaded (Ctrl+R)")
         self.cl_rows = QCheckBox("Compare the notes inside databases, not only the list of pages")
+        self.cl_contents = QCheckBox("Compare each note's page content and log it in full when it changes "
+                                     "(downloads new and edited notes)")
+        self.cl_rows.toggled.connect(self.cl_contents.setEnabled)
         self.cl_always = QCheckBox("Write a log even when nothing changed")
         self.cl_dir = QLineEdit()
         self.cl_dir.setPlaceholderText(str(changelog.default_log_dir()))
@@ -228,6 +231,7 @@ class SettingsDialog(QDialog):
         form.addRow(self.cl_enabled)
         form.addRow(self.cl_feeds)
         form.addRow(self.cl_rows)
+        form.addRow(self.cl_contents)
         form.addRow(self.cl_always)
         form.addRow("Log folder", folder)
         note = QLabel(
@@ -305,6 +309,8 @@ class SettingsDialog(QDialog):
         self.cl_enabled.setChecked(p.changelog_enabled)
         self.cl_feeds.setChecked(p.changelog_feeds)
         self.cl_rows.setChecked(p.changelog_rows)
+        self.cl_contents.setChecked(p.changelog_contents)
+        self.cl_contents.setEnabled(p.changelog_rows)
         self.cl_always.setChecked(p.changelog_always)
         self.cl_dir.setText(p.changelog_dir)
         self.off_enabled.setChecked(p.offline_enabled)
@@ -328,6 +334,7 @@ class SettingsDialog(QDialog):
                        clear_browser_on_sign_out=self.clear_browser.isChecked(),
                        changelog_enabled=self.cl_enabled.isChecked(), changelog_feeds=self.cl_feeds.isChecked(),
                        changelog_rows=self.cl_rows.isChecked(), changelog_always=self.cl_always.isChecked(),
+                       changelog_contents=self.cl_contents.isChecked(),
                        changelog_dir=self.cl_dir.text().strip(),
                        offline_enabled=self.off_enabled.isChecked(),
                        offline_contents=self.off_contents.isChecked()).normalized()
