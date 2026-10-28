@@ -21,6 +21,7 @@ import requests
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode, plain_text
 from notion_feed_reader.notion import AuthError, NetworkError, NotionError
 from notion_feed_reader.notion.ids import from_millis, page_url, to_uuid
+from notion_feed_reader.notion.internal_write import InternalWriter
 
 # Notion moved its web app to app.notion.com in 2026; www.notion.so still serves
 # the same API. A session cookie is tried against its own host first.
@@ -116,7 +117,7 @@ class RecordStore:
         return self.tables.get(table, {})
 
 
-class InternalNotionClient:
+class InternalNotionClient(InternalWriter):
     def __init__(self, token_v2: str, user_id: str = "", host: str = "", timeout: float = 30.0) -> None:
         if not token_v2:
             raise AuthError("No token_v2 session cookie supplied.")
@@ -598,6 +599,9 @@ class InternalNotionClient:
         ordered = self._ordered_property_ids(schema, view)
         names = [schema[pid].get("name", pid) for pid in ordered]
         types = {schema[pid].get("name", pid): schema[pid].get("type", "") for pid in ordered}
+        options = {schema[pid].get("name", pid): [o.get("value", "") for o in schema[pid].get("options") or []
+                                                   if isinstance(o, dict) and o.get("value")]
+                   for pid in ordered if schema[pid].get("options")}
 
         feed = Feed(
             id=block["id"],
@@ -605,6 +609,7 @@ class InternalNotionClient:
             url=page_url(block["id"]),
             property_names=names,
             property_types=types,
+            property_options=options,
             kind="database",
         )
         for rid in row_ids:
