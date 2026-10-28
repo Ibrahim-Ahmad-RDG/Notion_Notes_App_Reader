@@ -179,7 +179,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     dlg.applied.connect(w.apply_preferences)
     dlg._apply()
     assert w.theme_manager.key == "dark" and w.theme_actions["dark"].isChecked()
-    assert "body { font-size: 14pt; }" in w.preview.document().defaultStyleSheet()
+    assert "body { font-size: 14pt;" in w.preview.document().defaultStyleSheet()
     assert w.hover._show_timer.interval() == 1500 and w.recent.limit == 5
     assert not w.act_markdown.isChecked() and w.export_options.fmt == "html"
     reloaded = Preferences.load(w._qget)
@@ -416,6 +416,7 @@ def test_notes_can_be_added_and_edited_where_access_allows(app, monkeypatch):
     from PyQt6.QtWidgets import QMessageBox
     from notion_feed_reader import auth
     from notion_feed_reader.ui.main_window import MainWindow
+    from notion_feed_reader.ui.entries_model import ENTRY_ROLE
     from tests.fakes import WritableSource
 
     vault = {}
@@ -431,6 +432,12 @@ def test_notes_can_be_added_and_edited_where_access_allows(app, monkeypatch):
     _wait(app, lambda: w.feed is not None and w.feed_permission is not None)
     assert w.list_stack.currentWidget() is w.cards  # Evernote-style cards by default
     assert w.cards.selectionModel() is w.table.selectionModel()
+    w.show()
+    from PyQt6.QtTest import QTest
+    second = w.proxy.index(1, 0)
+    QTest.mouseClick(w.cards.viewport(), Qt.MouseButton.LeftButton, pos=w.cards.visualRect(second).center())
+    assert w._current_entry() is w.proxy.data(second, ENTRY_ROLE)  # clicking a card opens that note
+    assert w.side_name.text() == "Alex Example" and w.avatar.text() == "AE"
     assert not w.new_note_btn.isEnabled() and not w.edit_btn.isEnabled()
     assert "Read only" in w.access_label.text() and "can view" in w.access_label.toolTip()
     w.new_note()

@@ -198,3 +198,5 @@ def test_cards_show_the_descriptive_text_and_the_date():
     bare = Entry(id="e2", title="", properties={}, blocks=[Block(type="paragraph", rich_text=[RichText("Body " * 40)])])
     title, snippet, details = card_text(feed, bare)
     assert title == "Untitled" and snippet.endswith("…") and len(snippet) <= 140 and details == ""
+    from notion_feed_reader.notes import card_parts
+    assert card_parts(feed, entry)[2:] == ("2026-10-21", "In progress")  # date and status apart, for the label

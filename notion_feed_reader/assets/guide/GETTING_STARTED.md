@@ -120,22 +120,23 @@ were given **Can edit** access.
 
 ![Editing a note](images/note_editor.png)
 
-- **＋ New note** (or **Ctrl+N**, or **File → New note**) opens an empty note in the right-hand pane.
+- The green **New note** button at the top of the sidebar (or **Ctrl+N**, or **File → New note**) opens an
+  empty note in the right-hand pane.
   In a database it is added as a new item; in a page, as a sub-page.
-- **✏ Edit** (or **F2**, or double-click a card) opens the selected note for editing.
+- **Edit** (or **F2**, or double-click a card) opens the selected note for editing.
 - Type the **title**, fill in the **Fields** (lists such as **Status** offer the database's own options;
   dates are written as YYYY-MM-DD), then write the note.
 - The text is formatted as you type. Markdown you type is converted straight away:
   `# `, `## ` or `### ` for headings, `- ` for a bulleted list, `1. ` for a numbered list, `[] ` for a
   to-do, `> ` for a quote, `**bold**`, `*italic*`, `~~strikethrough~~` and `` `code` ``; type three
   backticks and Enter for a code block, or `---` and Enter for a divider.
-- The **toolbar** and **right-click → Format / Insert** add headings, lists, to-dos, quotes, callouts,
+- The **formatting bar** above the note and **right-click → Format / Insert** add headings, lists, to-dos, quotes, callouts,
   code blocks, tables, dividers, links and images (by link). **Enter** on an empty list item ends the
   list; **Tab** and **Shift+Tab** indent and outdent list items (Tkinter version).
 - **Save to Notion** (**Ctrl+S**) saves the note; the list reloads with the note selected. **Cancel**
   (**Esc**) leaves without saving, and asks first if you changed something.
 
-If **＋ New note** and **✏ Edit** are greyed out and the note says **🔒 Read only**, your access to that
+If **New note** and **Edit** are greyed out and the note says **🔒 Read only**, your access to that
 page or database is **Can view** or **Can comment**: ask its owner for **Can edit** access. Saved copies
 (offline) cannot be changed. A note whose page holds sub-pages, embedded databases or files can only have
 its title and fields edited here, so nothing is lost; edit its page content in Notion.
@@ -159,7 +160,7 @@ its title and fields edited here, so nothing is lost; edit its page content in N
 
 1. Optional: tick the notes you want using the box in the first column (**Tick shown** ticks every row
    currently shown).
-2. Click **Export…** in the toolbar, or press **Ctrl+E**.
+2. Click **Export…** above the open note, or press **Ctrl+E**.
 3. Choose:
    - **Format:** Markdown (`.md`), HTML (a stand-alone web page) or a **Word document** (`.docx`), with
      real headings, lists, tables and links. In Word, open **View → Navigation Pane** to jump between
@@ -172,7 +173,7 @@ its title and fields edited here, so nothing is lost; edit its page content in N
 
 ## Step 8: Settings and themes
 
-Open **File → Settings…** (or **Ctrl+,**, or the **Settings…** toolbar button).
+Open **File → Settings…** (or **Ctrl+,**, or **Settings** at the foot of the sidebar).
 
 ![Settings: Account tab](images/settings.png)
 
@@ -208,7 +209,7 @@ The app keeps a log of what changed in your workspaces, including guest workspac
 
 ![The change logs window](images/change_logs.png)
 
-To read the logs, open **View → Change logs…** (or **Ctrl+L**, or the **Change logs…** toolbar button).
+To read the logs, open **View → Change logs…** (or **Ctrl+L**, or **Change logs** at the foot of the sidebar).
 Logs are listed newest first; pick a workspace at the top to see only its logs. **Open** opens a log in
 your usual app for Markdown or text files, **Open folder** shows the folder, and **Delete** removes a log.
 
@@ -245,7 +246,7 @@ in to this Windows account can read them, so delete them on a shared computer.
 
 ## Signing out and switching account
 
-- **Sign out:** the toolbar's **Sign out** button, or **Settings → Account → Sign out**. The saved
+- **Sign out:** **File → Sign out**, or **Settings → Account → Sign out**. The saved
   sign-in is removed from this computer.
 - **Switch account:** **Settings → Account → Switch account…**, then sign in with the other account.
 

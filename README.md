@@ -100,13 +100,13 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      *Date is on or after 2026-09-01*, or *Tags contains Security*. The operators depend on the
      field type, the value pickers offer the values that exist in the database, and every condition must
      match. Filters are remembered for each database.
-   - **Themes:** *View → Theme* offers *System* (follows Windows light or dark mode, and switches when
-     Windows does), *Light*, *Dark*, *Sepia*, *Ocean*, *High contrast* and *Evernote style* (white note
-     area, grey panes, green accent). Every theme meets WCAG AA
+   - **Themes:** *View → Theme* offers *System* (the default: *Evernote style* in Windows light mode,
+     *Dark* in dark mode, switching when Windows does), *Light*, *Dark*, *Sepia*, *Ocean*, *High contrast*
+     and *Evernote style* (dark sidebar, grey note list, white notes, green accent). Every theme meets WCAG AA
      contrast for text, secondary text, links and selected rows. On Windows 11 the title bar takes the
-     theme's colours so it blends into the menu bar and toolbar (Windows 10 gets a light or dark title
+     theme's colours so it blends into the menu bar (Windows 10 gets a light or dark title
      bar). The choice is remembered.
-   - **Settings** (*File → Settings…*, `Ctrl+,` or the toolbar button) brings the options together:
+   - **Settings** (*File → Settings…*, `Ctrl+,` or *Settings* at the foot of the sidebar) brings the options together:
      - *General*: reopen what you were viewing last time (off by default), how many recent items to keep (5–50), clear
        the recent list or saved filters, and open the app data folder (settings and error log).
      - *Account* (also *File → Account & login options…*): who you are signed in as, the method, and
@@ -123,12 +123,12 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
 
      *Restore defaults* resets the form, and nothing is saved until you press *Apply* or *OK*.
 4. **Write and edit notes** (where your access allows it):
-   - **＋ New note** (`Ctrl+N`) adds a note to the open database (or a sub-page to a page); **✏ Edit** (`F2`,
+   - **New note** (`Ctrl+N`, the green button in the sidebar) adds a note to the open database (or a sub-page to a page); **Edit** (`F2`,
      or double-click a card) edits the selected one, in place in the right-hand pane.
    - Title, the database's fields (select and status fields offer their options), and the note text,
      **formatted as you type**: Markdown typed by hand (`## `, `- `, `1. `, `[] `, `> `, `**bold**`,
      `` `code` ``, three backticks + Enter, `---` + Enter) turns into headings, lists, to-dos, quotes, bold,
-     code and dividers. The toolbar and *right-click → Format / Insert* add headings, lists, to-dos, quotes,
+     code and dividers. The formatting bar and *right-click → Format / Insert* add headings, lists, to-dos, quotes,
      callouts, code blocks, tables, dividers, links and images (by link).
    - **Save to Notion** (`Ctrl+S`) writes the note; the list reloads with it selected. Leaving with unsaved
      changes asks first.
