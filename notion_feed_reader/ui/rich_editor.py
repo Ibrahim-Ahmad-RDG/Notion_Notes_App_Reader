@@ -10,15 +10,18 @@ directly (Qt's Markdown export drops formatting and re-wraps lines, so it is not
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import (QAction, QFont, QKeySequence, QTextBlockFormat, QTextCharFormat, QTextCursor,
-                         QTextDocument, QTextFormat, QTextListFormat, QTextTableFormat)
-from PyQt6.QtWidgets import QInputDialog, QMenu, QTextEdit
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import (QAction, QFont, QImage, QKeySequence, QTextBlockFormat, QTextCharFormat, QTextCursor,
+                         QTextDocument, QTextFormat, QTextImageFormat, QTextListFormat, QTextTableFormat)
+from PyQt6.QtWidgets import QFileDialog, QInputDialog, QMenu, QTextEdit
 
+from notion_feed_reader import images
 from notion_feed_reader.export.markdown import blocks_to_md
 from notion_feed_reader.models import Block, RichText
+from notion_feed_reader.ui.remote_images import RemoteImagesMixin
 
 MD = QTextDocument.MarkdownFeature.MarkdownDialectGitHub
 P = QTextFormat.Property
@@ -33,7 +36,8 @@ BLOCK_ACTIONS = [("h1", "Heading 1", "Ctrl+1"), ("h2", "Heading 2", "Ctrl+2"), (
                  ("bullet", "Bulleted list", "Ctrl+Shift+8"), ("number", "Numbered list", "Ctrl+Shift+7"),
                  ("todo", "To-do list", "Ctrl+Shift+9"), ("", "", ""),
                  ("quote", "Quote", ""), ("callout", "Callout", ""), ("codeblock", "Code block", ""),
-                 ("table", "Table", ""), ("divider", "Divider", ""), ("image", "Image (link)…", "")]
+                 ("table", "Table", ""), ("divider", "Divider", ""), ("image", "Image from computer…", ""),
+                 ("image_link", "Image from a link…", "")]
 TOOLBAR = [("bold", "B"), ("italic", "I"), ("strike", "S"), ("code", "</>"), ("link", "🔗"), ("", ""),
            ("h1", "H1"), ("h2", "H2"), ("h3", "H3"), ("", ""),
            ("bullet", "•"), ("number", "1."), ("todo", "☐"), ("", ""),
@@ -67,7 +71,7 @@ def editor_markdown(blocks: list[Block]) -> str:
     return blocks_to_md(out)
 
 
-class RichNoteEdit(QTextEdit):
+class RichNoteEdit(RemoteImagesMixin, QTextEdit):
     """The note text area. ``set_blocks`` loads a note, ``blocks`` reads it back."""
 
     modified = pyqtSignal()
@@ -126,14 +130,49 @@ class RichNoteEdit(QTextEdit):
             cur.insertTable(3, 2, fmt)
         elif key == "divider":
             self._insert_divider(cur)
-        elif key == "image":
-            if not url:
+        elif key in ("image", "image_link"):
+            if not url and key == "image":
+                path, _ = QFileDialog.getOpenFileName(self, "Add a picture", "", images.FILE_FILTER)
+                if not path:
+                    return
+                url = QUrl.fromLocalFile(path).toString()
+            elif not url:
                 url, ok = QInputDialog.getText(self, "Image", "Link to the image (https://…):")
                 if not ok or not url.strip():
                     return
-            cur.insertMarkdown(f"![image]({url.strip()})\n", MD)
+            self._insert_image(cur, url.strip())
         self.setTextCursor(cur)
         self.setFocus()
+
+    def _insert_image(self, cur: QTextCursor, url: str) -> None:
+        """A picture on its own line (uploaded to Notion when the note is saved, if it is a file)."""
+        if cur.block().text().strip():
+            cur.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            cur.insertBlock()
+        fmt = QTextImageFormat()
+        fmt.setName(url)
+        cur.insertImage(fmt)
+        cur.insertBlock()
+        self.setTextCursor(cur)
+
+    # Paste and drag-and-drop: pictures (from the clipboard, or image files) become image blocks.
+    def canInsertFromMimeData(self, source) -> bool:  # noqa: N802
+        return source.hasImage() or bool(_image_files(source)) or super().canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source) -> None:  # noqa: N802
+        files = _image_files(source)
+        if files:
+            for path in files:
+                self._insert_image(self.textCursor(), QUrl.fromLocalFile(path).toString())
+            return
+        if source.hasImage() and not source.hasText():
+            image = source.imageData()
+            if isinstance(image, QImage) and not image.isNull():
+                path = _pasted_picture_path()
+                image.save(str(path), "PNG")
+                self._insert_image(self.textCursor(), QUrl.fromLocalFile(str(path)).toString())
+                return
+        super().insertFromMimeData(source)
 
     def _toggle_inline(self, cur: QTextCursor, key: str) -> None:
         current = cur.charFormat()
@@ -376,6 +415,23 @@ def _cell_runs(cell) -> list[RichText]:
             runs += part
         block = block.next()
     return runs
+
+
+def _image_files(mime) -> list[str]:
+    """Image files among dropped or pasted files."""
+    if not mime.hasUrls():
+        return []
+    return [u.toLocalFile() for u in mime.urls()
+            if u.isLocalFile() and Path(u.toLocalFile()).suffix.lower() in images.UPLOAD_TYPES]
+
+
+def _pasted_picture_path() -> Path:
+    """Where a picture pasted from the clipboard is kept until the note is saved."""
+    import tempfile
+    import time
+    folder = Path(tempfile.gettempdir()) / "NotionNotesReader" / "pasted"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"Pasted picture {time.strftime('%Y-%m-%d %H-%M-%S')}.png"
 
 
 def _images(block) -> list[Block]:

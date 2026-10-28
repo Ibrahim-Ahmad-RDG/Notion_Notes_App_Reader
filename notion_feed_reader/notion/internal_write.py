@@ -12,9 +12,15 @@ updates must use high-level property operations"), so fields and block propertie
 """
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Optional
+from urllib.parse import parse_qs, unquote, urlparse
+
+import requests
+
+from notion_feed_reader import images
 
 from notion_feed_reader.models import Block, Entry, Feed, RichText
 from notion_feed_reader.notes import NoteDraft, NoteError, Permission, field_kind, unsupported_blocks, validate
@@ -48,6 +54,12 @@ def decorated(parts: list[RichText]) -> list:
             decos.append(["a", p.href])
         out.append([p.text, decos] if decos else [p.text])
     return out
+
+
+def _file_ids(source: str) -> list[str]:
+    """The Notion file id in a stored file's address (attachment:<id>:name, or .../<space>/<id>/name)."""
+    m = re.match(r"attachment:([0-9a-f-]{36})", source) or re.search(r"/[0-9a-f-]{36}/([0-9a-f-]{36})/", source)
+    return [m.group(1)] if m else []
 
 
 def _now_ms() -> int:
@@ -194,6 +206,48 @@ class InternalWriter:
                 out[pid] = [[value]]
         return out
 
+    def _image_source(self: "InternalNotionClient", block_id: str, space: str, url: str) -> tuple[str, list]:
+        """What an image block should point at, and the Notion files it uses.
+
+        A picture from this computer is uploaded first. A picture already stored in Notion (shown through
+        Notion's /image/ address) keeps its original file. A web link stays a web link."""
+        if images.is_local(url):
+            return self.upload_image(block_id, space, url)
+        parts = urlparse(url)
+        if images.is_notion_host(url) and parts.path.startswith("/image/"):
+            source = unquote(parts.path[len("/image/"):])
+            old_id = (parse_qs(parts.query).get("id") or [""])[0]
+            old = self.store.block(old_id) if old_id else None
+            return source, list((old or {}).get("file_ids") or _file_ids(source))
+        return url, []
+
+    def upload_image(self: "InternalNotionClient", block_id: str, space: str, url: str) -> tuple[str, list]:
+        """Upload a picture from this computer to Notion (as its web app does) -> (source, file ids)."""
+        name, data = images.read_local(url)
+        ctype = images.content_type(name, data)
+        try:
+            resp = self._post("getUploadFileUrl", {"bucket": "secure", "name": name, "contentType": ctype,
+                                                   "record": {"table": "block", "id": block_id, "spaceId": space}},
+                              retries=1)
+        except NotionError as exc:
+            raise images.ImageError(f"Notion did not accept the picture {name}. {exc}") from exc
+        try:  # the upload address is a storage link: no Notion sign-in is sent to it
+            if resp.get("signedPutUrl"):
+                put = requests.put(resp["signedPutUrl"], data=data, headers={"Content-Type": ctype}, timeout=120)
+            elif resp.get("signedUploadPostUrl"):
+                put = requests.post(resp["signedUploadPostUrl"], data=resp.get("fields") or {},
+                                    files={"file": (name, data, ctype)}, timeout=120)
+            else:
+                raise images.ImageError(f"Notion did not give an address to upload the picture {name} to.")
+        except requests.RequestException as exc:
+            raise images.ImageError(f"Uploading the picture {name} failed: {exc}") from exc
+        if put.status_code >= 300:
+            raise images.ImageError(f"Uploading the picture {name} failed ({put.status_code}).")
+        source = resp.get("url") or ""
+        if not source:
+            raise images.ImageError(f"Notion did not say where the picture {name} was stored.")
+        return source, _file_ids(source)
+
     def _content_ops(self, parent_id: str, space: str, blocks: list[Block]) -> list[dict]:
         ops: list[dict] = []
         after: Optional[str] = None
@@ -224,8 +278,11 @@ class InternalWriter:
         elif b.type == "callout":
             fmt["page_icon"] = b.icon or "💡"
         elif b.type == "image":
-            props["source"] = [[b.url]]
-            fmt["display_source"] = b.url
+            source, file_ids = self._image_source(bid, space, b.url)
+            props["source"] = [[source]]
+            fmt["display_source"] = source
+            if file_ids:
+                record["file_ids"] = file_ids
             if b.caption:
                 props["caption"] = decorated(b.caption)
         elif b.type == "bookmark":

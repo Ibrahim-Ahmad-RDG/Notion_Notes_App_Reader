@@ -8,7 +8,7 @@ from typing import Callable, Optional
 
 from notion_feed_reader.models import Entry, Feed
 from notion_feed_reader.notes import (BLOCK_NAMES, NoteDraft, choices_for, draft_from_entry, editable_fields,
-                                      field_kind, unsupported_blocks)
+                                      field_kind, keep_image_captions, unsupported_blocks)
 from notion_feed_reader.tk_ui.rich_editor import BLOCK_ACTIONS, FORMAT_ACTIONS, TOOLBAR, TkRichEditor
 
 
@@ -20,7 +20,7 @@ TOOLBAR_ICONS = {"code": "code", "link": "link", "bullet": "bullet", "number": "
 
 class NoteEditorPanel(ttk.Frame):
     def __init__(self, master, on_save: Callable[[NoteDraft], None], on_cancel: Callable[[], None],
-                 font_size: int = 11, icons=None) -> None:
+                 font_size: int = 11, icons=None, image_loader=None) -> None:
         super().__init__(master, style="Surface.TFrame")
         self.on_save, self.on_cancel = on_save, on_cancel
         self.feed: Optional[Feed] = None
@@ -88,6 +88,7 @@ class NoteEditorPanel(ttk.Frame):
 
         self.banner = ttk.Label(body, text="", style="Surface.TLabel", wraplength=600, justify="left")
         self.text = TkRichEditor(body, on_change=self._changed, font_size=font_size)
+        self.text.image_loader = image_loader
         self.text.pack(fill="both", expand=True, pady=(4, 0))
         self.bind_all_keys()
 
@@ -209,7 +210,8 @@ class NoteEditorPanel(ttk.Frame):
             value = var.get()
             fields[name] = ("Yes" if value else "No") if isinstance(var, tk.BooleanVar) else str(value)
         return NoteDraft(self.title_var.get(), fields, "", content_editable=self.content_editable,
-                         prepared_blocks=self.text.blocks() if self.content_editable else [])
+                         prepared_blocks=keep_image_captions(self.text.blocks(), self.entry and self.entry.blocks)
+                         if self.content_editable else [])
 
     def set_busy(self, busy: bool) -> None:
         self.save_btn.configure(text="Saving…" if busy else "Save to Notion")

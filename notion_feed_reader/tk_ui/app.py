@@ -39,6 +39,7 @@ from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import edit_menu, theming
 from notion_feed_reader.tk_ui.icons import Icons
+from notion_feed_reader.tk_ui.tk_images import TkImageLoader
 from notion_feed_reader.tk_ui.guide_window import GuideWindow
 from notion_feed_reader.tk_ui.offline_window import OfflineWindow, size_text
 from notion_feed_reader.tk_ui.hover import HoverController
@@ -421,10 +422,14 @@ class App:
         self.preview.configure(yscrollcommand=theming.autohide(psb))
         self.preview.pack(side="left", fill="both", expand=True)
         self.renderer = PreviewRenderer(self.preview)
+        self.image_loader = TkImageLoader(self.runner, lambda: self.source)
+        self.renderer.image_loader = self.image_loader
+        self.renderer.on_image_ready = self._image_arrived
         self.renderer.set_base_size(self.prefs.preview_font_size)
         self.renderer.clear(START_HINT)
         self.editor = NoteEditorPanel(self.note_area, on_save=self._save_note, on_cancel=self._leave_editor,
-                                      font_size=self.prefs.preview_font_size + 1, icons=self.icons)
+                                      font_size=self.prefs.preview_font_size + 1, icons=self.icons,
+                                      image_loader=self.image_loader)
 
         split.add(top, weight=2)
         split.add(self.note_area, weight=3)
@@ -1048,6 +1053,20 @@ class App:
                 self.renderer.clear(f"Could not load this page: {exc}")
 
         self.runner.run(self.source.load_body, entry, on_done=ok, on_failed=fail)
+
+    def _image_arrived(self) -> None:
+        """A picture in the open note has downloaded: redraw the note (once for several), keeping the place."""
+        if getattr(self, "_image_job", None):
+            return
+
+        def redraw() -> None:
+            self._image_job = None
+            entry = self._current_entry()
+            if entry is not None and not self.editing:
+                top = self.preview.yview()[0]
+                self._show_entry(entry)
+                self.preview.yview_moveto(top)
+        self._image_job = self.root.after(150, redraw)
 
     def _show_entry(self, entry: Entry) -> None:
         shown = display_entry(entry, self.markdown_var.get())

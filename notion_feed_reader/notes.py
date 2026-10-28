@@ -105,6 +105,26 @@ def validate(feed: Feed, draft: NoteDraft) -> NoteDraft:
                      draft.content_editable, draft.prepared_blocks)
 
 
+def keep_image_captions(blocks: list[Block], original: Optional[list[Block]]) -> list[Block]:
+    """Give pictures the caption they had in the note (the editors show pictures, not their captions)."""
+    captions: dict[str, list] = {}
+
+    def collect(items: list[Block]) -> None:
+        for b in items:
+            if b.type == "image" and b.url and b.caption:
+                captions.setdefault(b.url, b.caption)
+            collect(b.children)
+
+    def apply(items: list[Block]) -> None:
+        for b in items:
+            if b.type == "image" and not b.caption and b.url in captions:
+                b.caption = captions[b.url]
+            apply(b.children)
+    collect(original or [])
+    apply(blocks)
+    return blocks
+
+
 def unsupported_blocks(blocks: Optional[list[Block]]) -> list[str]:
     """Block types in a note's content that the editor could not write back (e.g. embedded databases)."""
     found: list[str] = []

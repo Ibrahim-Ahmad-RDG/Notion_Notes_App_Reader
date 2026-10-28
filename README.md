@@ -129,7 +129,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      **formatted as you type**: Markdown typed by hand (`## `, `- `, `1. `, `[] `, `> `, `**bold**`,
      `` `code` ``, three backticks + Enter, `---` + Enter) turns into headings, lists, to-dos, quotes, bold,
      code and dividers. The formatting bar and *right-click → Format / Insert* add headings, lists, to-dos, quotes,
-     callouts, code blocks, tables, dividers, links and images (by link).
+     callouts, code blocks, tables, dividers, links and pictures. Pictures come from your computer (the
+     picture button; in the PyQt6 edition also paste and drag-and-drop) or a web link, are shown in the
+     note and the editor, and are uploaded to Notion on save.
    - **Save to Notion** (`Ctrl+S`) writes the note; the list reloads with it selected. Leaving with unsaved
      changes asks first.
    - Access is checked per page or database: with *Can view* or *Can comment* access (common for guests),

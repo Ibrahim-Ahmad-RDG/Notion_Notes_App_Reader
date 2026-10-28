@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.3.0] - 2026-10-28
+
+### Added
+- **Pictures in notes**, in both editions:
+  - **Shown in the note**: pictures stored in Notion and pictures from the web are downloaded in the
+    background and shown in place, scaled to fit, with their captions (until now they were a link).
+  - **Shown while editing**: the editor shows each picture (the PyQt6 edition in full width, the Tkinter
+    edition as a thumbnail).
+  - **Added from your computer**: the picture button and *Insert → Image from computer…*;
+    *Image from a link…* still adds a web picture. In the PyQt6 edition you can also **paste** a picture
+    (e.g. a screenshot) or **drag** picture files into the note.
+  - **Uploaded on save**: with an integration token, through Notion's File Upload API; with
+    *Sign in with Notion*, the way Notion's web app uploads files. Pictures already stored in Notion keep
+    their file, and their captions are kept.
+  - New in this version and tested only against simulated Notion responses: try it on a page you own
+    first. If an upload fails, the message says why.
+- Privacy: the Notion sign-in is only sent to Notion's own picture address; pictures from other sites are
+  downloaded without it, and uploads go straight to the storage address Notion gives.
+
+### Changed
+- The Tkinter edition uses **Pillow** to show JPEG, WebP and other pictures (`requirements-tk.txt`);
+  without it, PNG and GIF pictures still show.
+
 ## [2.2.0] - 2026-10-28
 
 ### Changed

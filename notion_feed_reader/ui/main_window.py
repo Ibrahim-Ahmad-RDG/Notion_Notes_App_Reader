@@ -37,6 +37,7 @@ from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.offline_dialog import OfflineDialog, size_text
 from notion_feed_reader.ui.note_cards import NoteCardDelegate
 from notion_feed_reader.ui.note_editor import NoteEditorPanel
+from notion_feed_reader.ui.remote_images import ImageLoader, ImageTextBrowser
 from notion_feed_reader.notes import Permission
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
 from notion_feed_reader.ui.theming import ThemeManager, preview_css, sidebar_palette
@@ -393,7 +394,10 @@ class MainWindow(QMainWindow):
         self.middle = middle
 
         # The open note: read it, or edit it in place.
-        self.preview = QTextBrowser()
+        self.image_loader = ImageLoader(self)
+        self.image_loader.get_source = lambda: self.source
+        self.preview = ImageTextBrowser()
+        self.preview.set_image_loader(self.image_loader)
         self.preview.setOpenExternalLinks(True)
         self.preview.setHtml(_start_html())
         self.access_label = QLabel("")
@@ -427,6 +431,7 @@ class MainWindow(QMainWindow):
         self.preview.setStyleSheet("QTextBrowser { padding: 12px 28px; }")
         rl.addWidget(self.preview, 1)
         self.editor = NoteEditorPanel()
+        self.editor.text.set_image_loader(self.image_loader)
         self.editor.save_requested.connect(self._save_note)
         self.editor.cancelled.connect(self._leave_editor)
         self.note_stack = QStackedWidget()

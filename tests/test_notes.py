@@ -242,3 +242,12 @@ def test_notion_errors_say_what_was_wrong_and_old_endpoints_are_not_used(monkeyp
     with pytest.raises(NotionError, match="high-level property operations") as err:
         c.create_note(_feed(), NoteDraft("x"))
     assert calls == ["saveTransactionsFanout", "saveTransactions"] and "submitTransaction" not in str(err.value)
+
+
+def test_pictures_keep_their_captions_through_the_editor():
+    from notion_feed_reader.notes import keep_image_captions
+    original = [Block(type="image", url="https://x/a.png", caption=[RichText("Chart")])]
+    edited = [Block(type="paragraph", rich_text=[RichText("Intro")]), Block(type="image", url="https://x/a.png"),
+              Block(type="image", url="file:///C:/new.png")]
+    out = keep_image_captions(edited, original)
+    assert out[1].caption[0].text == "Chart" and out[2].caption == []
