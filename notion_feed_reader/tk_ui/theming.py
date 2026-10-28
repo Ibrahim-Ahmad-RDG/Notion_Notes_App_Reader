@@ -196,7 +196,7 @@ def _modern_styles(style: ttk.Style, t: Theme, native: bool) -> None:
     # Tool buttons (formatting bar, Filters, Fields) and the Cards / Table switch.
     for name, bg in (("Toolbutton", t.window), ("Surface.Toolbutton", t.surface)):
         style.configure(name, background=bg, foreground=t.text, bordercolor=bg, lightcolor=bg, darkcolor=bg,
-                        padding=(8, 3), relief="flat", focuscolor=bg, width=-3)
+                        padding=(5, 4), relief="flat", focuscolor=bg, width=-2)
         style.map(name, background=[("disabled", bg), ("selected", t.accent_tint), ("pressed", t.accent_tint),
                                     ("active", t.hover)],
                   bordercolor=[("selected", t.accent_tint), ("active", t.hover)],
