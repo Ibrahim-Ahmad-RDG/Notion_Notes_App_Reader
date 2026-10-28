@@ -51,6 +51,11 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
 
     app = App(root, Settings(tmp_path / "settings.json"))
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
+    assert not app.side_email.winfo_ismapped() and not app.side_email.winfo_manager()
+    app._show_account("Alex Example <alex@example.com>", "Signed in")
+    assert app.side_name.cget("text") == "Alex Example" and app.side_email.cget("text") == "alex@example.com"
+    assert app.side_email.winfo_manager() == "pack"
+    app._show_account("Test User", "Signed in")
 
     # Guest workspaces get their own section, opened to show what was shared; own workspaces stay below.
     gt = app.guest_tree

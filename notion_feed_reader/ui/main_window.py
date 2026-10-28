@@ -12,7 +12,7 @@ from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QKeySequence
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSplitter, QTableView,
+    QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSizePolicy, QSplitter, QTableView,
     QListView, QStackedWidget, QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -182,11 +182,16 @@ class MainWindow(QMainWindow):
         self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.side_name = QLabel("Not signed in")
         self.side_name.setStyleSheet("font-weight: 600;")
+        self.side_email = QLabel("")
+        self.side_email.setProperty("muted", True)
+        self.side_email.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # long: shortened
+        self.side_email.hide()
         self.side_detail = QLabel("")
         self.side_detail.setProperty("muted", True)
         who = QVBoxLayout()
         who.setSpacing(0)
         who.addWidget(self.side_name)
+        who.addWidget(self.side_email)
         who.addWidget(self.side_detail)
         account = QHBoxLayout()
         account.setSpacing(10)
@@ -568,12 +573,17 @@ class MainWindow(QMainWindow):
         self._show_account(self.account_name, "Offline: saved copies" if self.offline else
                            ("Signed in" if mode == "session" else "Integration"))
 
-    def _show_account(self, name: str, detail: str) -> None:
-        """The sidebar's account header: initials, name and how you are connected."""
+    def _show_account(self, account: str, detail: str) -> None:
+        """The sidebar's account header: initials, name, email address and how you are connected."""
+        name, email = auth.split_account(account)
         words = [w for w in name.replace("@", " ").replace(".", " ").split() if w[:1].isalnum()]
         self.avatar.setText("".join(w[0] for w in words[:2]).upper() if words else "")
         self.avatar.setVisible(bool(words))
         self.side_name.setText(name or "Not signed in")
+        fm = self.side_email.fontMetrics()
+        self.side_email.setText(fm.elidedText(email, Qt.TextElideMode.ElideMiddle, 220))
+        self.side_email.setToolTip(email)
+        self.side_email.setVisible(bool(email))
         self.side_detail.setText(detail)
 
     def sign_out(self) -> None:

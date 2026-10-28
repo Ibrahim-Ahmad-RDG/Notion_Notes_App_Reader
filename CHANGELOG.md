@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.3.1] - 2026-10-28
+
+### Changed
+- The sidebar's account header shows your **email address on its own line**, under your name (both
+  editions). A very long address is shortened in the middle; the PyQt6 edition shows it in full on hover.
+
 ## [2.3.0] - 2026-10-28
 
 ### Added
