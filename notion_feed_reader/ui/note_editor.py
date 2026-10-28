@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLa
 
 from notion_feed_reader.models import Entry, Feed
 from notion_feed_reader.notes import (BLOCK_NAMES, NoteDraft, choices_for, draft_from_entry, editable_fields,
-                                      field_kind, unsupported_blocks)
+                                      field_kind, keep_image_captions, unsupported_blocks)
 from notion_feed_reader.ui.rich_editor import FORMAT_ACTIONS, BLOCK_ACTIONS, TOOLBAR, RichNoteEdit
 
 
@@ -204,7 +204,8 @@ class NoteEditorPanel(QWidget):
             else:
                 fields[name] = w.text()
         return NoteDraft(self.title.text(), fields, "", content_editable=self.content_editable,
-                         prepared_blocks=self.text.blocks() if self.content_editable else [])
+                         prepared_blocks=keep_image_captions(self.text.blocks(), self.entry and self.entry.blocks)
+                         if self.content_editable else [])
 
     def set_busy(self, busy: bool) -> None:
         self.save_btn.setEnabled(not busy)

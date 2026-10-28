@@ -878,6 +878,17 @@ class InternalNotionClient(InternalWriter):
             table.rows.append([self.rich_text(cells.get(c)) for c in cols])
         return table
 
+    def fetch_image(self, url: str) -> bytes:
+        """Download a picture shown in a note. Notion's /image/ address is fetched with the sign-in (on
+        the host in use); anything else without it, so the session never goes to another site."""
+        from urllib.parse import urlparse
+        from notion_feed_reader import images
+        parts = urlparse(url)
+        if images.is_notion_host(url) and parts.path.startswith("/image/"):
+            local = f"{self.host}{parts.path}" + (f"?{parts.query}" if parts.query else "")
+            return images.download(local, session=self.session)
+        return images.download(url)
+
     def file_url(self, b: dict) -> str:
         src = (b.get("format") or {}).get("display_source") or plain_text(
             self.rich_text((b.get("properties") or {}).get("source"))

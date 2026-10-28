@@ -45,7 +45,8 @@ BLOCK_ACTIONS = [("h1", "Heading 1", "Ctrl+1"), ("h2", "Heading 2", "Ctrl+2"), (
                  ("text", "Normal text", "Ctrl+0"), ("", "", ""),
                  ("bullet", "Bulleted list", ""), ("number", "Numbered list", ""), ("todo", "To-do list", ""),
                  ("", "", ""), ("quote", "Quote", ""), ("callout", "Callout", ""), ("codeblock", "Code block", ""),
-                 ("table", "Table", ""), ("divider", "Divider", ""), ("image", "Image (link)…", "")]
+                 ("table", "Table", ""), ("divider", "Divider", ""), ("image", "Image from computer…", ""),
+                 ("image_link", "Image from a link…", "")]
 TOOLBAR = [("bold", "B"), ("italic", "I"), ("strike", "S"), ("code", "</>"), ("link", "🔗"), ("", ""),
            ("h1", "H1"), ("h2", "H2"), ("h3", "H3"), ("", ""), ("bullet", "•"), ("number", "1."), ("todo", "☐"),
            ("", ""), ("quote", "❝"), ("callout", "💡"), ("codeblock", "{ }"), ("table", "⊞"), ("divider", "―"),
@@ -65,6 +66,8 @@ class TkRichEditor(ttk.Frame):
         self.pending: dict[str, bool] = {}  # inline styles switched on/off for the next typed characters
         self._fonts: set[str] = set()
         self.read_only = False
+        self.image_loader = None                 # TkImageLoader, to show pictures in the text
+        self._thumbs: list[tk.PhotoImage] = []   # pictures shown must stay referenced
         t = self.text = tk.Text(self, wrap="word", undo=True, padx=2, pady=10, relief="flat", borderwidth=0,
                                 highlightthickness=0, spacing1=3, spacing3=3, width=40)
         sb = ttk.Scrollbar(self, orient="vertical", command=t.yview)
@@ -96,6 +99,7 @@ class TkRichEditor(ttk.Frame):
         t.tag_configure("blk_code", lmargin1=18, lmargin2=18, background=th.code_bg)
         t.tag_configure("blk_table", background=th.code_bg)
         t.tag_configure("blk_divider", foreground=th.border, justify="center")
+        t.tag_configure("img_url", elide=True)  # an image line's link, hidden while its picture shows
         t.tag_configure("blk_image", foreground=th.link)
         t.tag_configure("i_c", background=th.code_bg)
         t.tag_configure("i_s", overstrike=True)
@@ -288,9 +292,42 @@ class TkRichEditor(ttk.Frame):
         add(blocks, 0)
         self._renumber()
         self._restyle()
+        self._show_pictures()
         t.edit_reset()
         t.edit_modified(False)
         t.configure(state="disabled" if self.read_only else "normal")
+
+    # ------------------------------------------------------------- pictures
+    def _show_pictures(self) -> None:
+        """Show each image line's picture after its link (the link is hidden once the picture shows)."""
+        if self.image_loader is None:
+            return
+        t = self.text
+        last = int(t.index("end-1c").split(".")[0])
+        for line in range(1, last + 1):
+            if self._line_kind(line) == "image" and not t.dump(f"{line}.0", f"{line}.end", image=True):
+                self._show_picture(line)
+
+    def _show_picture(self, line: int) -> None:
+        from notion_feed_reader.tk_ui.tk_images import photo
+        t = self.text
+        url = self._plain(line).strip()
+        if not url:
+            return
+        data = self.image_loader.get(url)
+        if data is None:
+            if not self.image_loader.failed(url):
+                self.image_loader.request(url, self._show_pictures)
+            return
+        image = photo(t, data, max(160, min(480, t.winfo_width() - 60)))
+        if image is None:
+            return
+        self._thumbs.append(image)
+        state = str(t.cget("state"))
+        t.configure(state="normal")
+        t.tag_add("img_url", self._marker_end(line), f"{line}.end")
+        t.image_create(f"{line}.end", image=image, pady=4)
+        t.configure(state=state)
 
     def set_markdown(self, markdown: str) -> None:
         self.set_blocks(parse_markdown(markdown))
@@ -616,14 +653,19 @@ class TkRichEditor(ttk.Frame):
             t.mark_set("insert", f"{new + 1}.0")
             self._changed()
             return
-        elif key == "image":
-            if not url:
+        elif key in ("image", "image_link"):
+            if not url and key == "image":
+                from tkinter import filedialog
+                url = filedialog.askopenfilename(parent=self, title="Add a picture", filetypes=[
+                    ("Images", "*.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("All files", "*.*")])
+            elif not url:
                 url = simpledialog.askstring("Image", "Link to the image (https://…):", parent=self)
             if not url:
                 t.delete(f"{line}.end", f"{new}.0 lineend")
                 return
             self.set_line_kind(new, "image")
             t.insert(f"{new}.end", url.strip(), (f"blk_image",))
+            self._show_pictures()
         elif key == "table":
             rows = ["| Column 1 | Column 2 |", "| --- | --- |", "| Cell | Cell |"]
             for n, row in enumerate(rows):

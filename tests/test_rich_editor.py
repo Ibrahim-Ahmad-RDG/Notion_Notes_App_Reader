@@ -104,3 +104,28 @@ def test_toolbar_actions(app):
     kinds = [b.type for b in ed.blocks()]
     assert kinds[0] == "heading_1" and "divider" in kinds and "image" in kinds
     assert any(r.href == "https://notion.so" for b in ed.blocks() for r in b.rich_text)
+
+
+def test_pictures_from_the_computer_and_the_clipboard(app, tmp_path, monkeypatch):
+    """Pictures added from a file, or pasted, become image blocks pointing at a file (uploaded on save)."""
+    import tempfile
+    from PyQt6.QtCore import QMimeData, QUrl
+    from PyQt6.QtGui import QImage
+    from notion_feed_reader.ui.remote_images import ImageLoader
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    ed = _editor(app)
+    ed.set_image_loader(ImageLoader())
+    image = QImage(40, 20, QImage.Format.Format_RGB32)
+    image.fill(0x3366CC)
+    pic = tmp_path / "chart.png"
+    image.save(str(pic))
+    ed.apply("image", url=QUrl.fromLocalFile(str(pic)).toString())
+    mime = QMimeData()
+    mime.setImageData(image)
+    assert ed.canInsertFromMimeData(mime)
+    ed.insertFromMimeData(mime)
+    urls = [b.url for b in ed.blocks() if b.type == "image"]
+    assert len(urls) == 2 and urls[0] == pic.as_uri()
+    assert urls[1].startswith("file:") and "Pasted picture" in urls[1]
+    from notion_feed_reader import images
+    assert images.local_path(urls[1]).is_file()

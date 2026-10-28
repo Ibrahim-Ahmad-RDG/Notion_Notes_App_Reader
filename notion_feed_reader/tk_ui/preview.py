@@ -47,6 +47,8 @@ class PreviewRenderer:
         self._links: dict[str, str] = {}
         self._bullet_offset = 0
         self._images: list[tk.PhotoImage] = []  # images shown in the text must stay referenced
+        self.image_loader = None                    # TkImageLoader: pictures from the web and from Notion
+        self.on_image_ready: Optional[Callable[[], None]] = None  # redraw when a picture has arrived
         # Tables are laid out for the current width, so a document with tables is redrawn on resize.
         self._redraw: Optional[Callable[[], None]] = None
         self._has_tables = False
@@ -259,6 +261,8 @@ class PreviewRenderer:
         if b.type == "image" and b.url and "://" not in b.url and Path(b.url).is_file():
             self._local_image(b, level)
             return
+        if b.type == "image" and b.url and self.image_loader is not None and self._picture(b, level):
+            return
         if b.type in ("image", "file", "bookmark", "embed", "child_page", "child_database"):
             icon = {"image": "🖼", "file": "📎", "bookmark": "🔗", "embed": "🔗",
                     "child_page": "📄", "child_database": "🗃"}[b.type]
@@ -273,6 +277,30 @@ class PreviewRenderer:
         if b.rich_text:
             self._runs(b.rich_text, extra=(indent,))
             self._insert("\n", indent)
+
+    def _picture(self, b: Block, level: int) -> bool:
+        """A picture from the web or from Notion: shown when downloaded, else "Loading picture…" for now
+        (``on_image_ready`` redraws). Returns False to show it as a link instead (it could not be loaded)."""
+        from notion_feed_reader.tk_ui.tk_images import photo
+        loader = self.image_loader
+        data = loader.get(b.url)
+        if data is not None:
+            width = max(160, min(760, self.text.winfo_width() - 80))
+            image = photo(self.text, data, width)
+            if image is None:
+                return False
+            self._images.append(image)
+            self.text.image_create("end", image=image, padx=self._indent_left(level), pady=6)
+            self._insert("\n")
+            if b.caption:
+                self._insert(plain_text(b.caption) + "\n", "muted", self._font_tag(self.size - 1, italic=True),
+                             self._indent_tag(level))
+            return True
+        if loader.failed(b.url):
+            return False
+        self._insert("🖼  Loading picture…\n", "muted", self._indent_tag(level), self._font_tag(self.size))
+        loader.request(b.url, lambda: self.on_image_ready and self.on_image_ready())
+        return True
 
     def _local_image(self, b: Block, level: int, max_width: int = 760) -> None:
         """Show an image file (e.g. a screenshot in the guide) in the text, scaled down to fit."""
