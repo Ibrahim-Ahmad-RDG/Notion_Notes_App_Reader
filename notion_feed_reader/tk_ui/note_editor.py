@@ -12,9 +12,15 @@ from notion_feed_reader.notes import (BLOCK_NAMES, NoteDraft, choices_for, draft
 from notion_feed_reader.tk_ui.rich_editor import BLOCK_ACTIONS, FORMAT_ACTIONS, TOOLBAR, TkRichEditor
 
 
+# Formatting buttons drawn as line icons (B, I, S and H1-H3 stay as letters).
+TOOLBAR_ICONS = {"code": "code", "link": "link", "bullet": "bullet", "number": "number", "todo": "todo",
+                 "quote": "quote", "callout": "callout", "codeblock": "codeblock", "table": "table",
+                 "divider": "divider", "image": "image"}
+
+
 class NoteEditorPanel(ttk.Frame):
     def __init__(self, master, on_save: Callable[[NoteDraft], None], on_cancel: Callable[[], None],
-                 font_size: int = 11) -> None:
+                 font_size: int = 11, icons=None) -> None:
         super().__init__(master, style="Surface.TFrame")
         self.on_save, self.on_cancel = on_save, on_cancel
         self.feed: Optional[Feed] = None
@@ -68,6 +74,10 @@ class NoteEditorPanel(ttk.Frame):
                 continue
             b = ttk.Button(self.toolbar, text=symbol, style="Surface.Toolbutton",
                            command=lambda k=key: self.text.apply(k))
+            if icons is not None and key in TOOLBAR_ICONS:  # a drawn icon instead of a symbol character
+                b.configure(text="")
+                icons.bind(b, TOOLBAR_ICONS[key])
+                b.configure(compound="image")
             _tooltip(b, labels.get(key, key))
             self.toolbar_buttons[key] = b
             self._toolbar_items.append(b)

@@ -29,7 +29,7 @@ from notion_feed_reader.notion import AuthError, NetworkError
 from notion_feed_reader.offline import CachedSource, open_store
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.preferences import Preferences
-from notion_feed_reader.recent import RecentList, relative_time
+from notion_feed_reader.recent import UNKNOWN_WORKSPACE, RecentList, relative_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
@@ -38,6 +38,7 @@ from notion_feed_reader.notes import Permission, card_parts
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import edit_menu, theming
+from notion_feed_reader.tk_ui.icons import Icons
 from notion_feed_reader.tk_ui.guide_window import GuideWindow
 from notion_feed_reader.tk_ui.offline_window import OfflineWindow, size_text
 from notion_feed_reader.tk_ui.hover import HoverController
@@ -50,7 +51,8 @@ from notion_feed_reader.tk_ui.tasks import SOURCE_LOCK, Task, TaskRunner
 TICK_ON, TICK_OFF = "☑", "☐"
 URL_HINT = "Paste a Notion page or database link…"
 FILTER_HINT = "Filter by any column (version, date, title…)"
-NODE_ICONS = {"workspace": "🏢", "teamspace": "👥", "page": "📄", "database": "🗃"}
+NODE_ICONS = {"workspace": "workspace", "teamspace": "teamspace", "page": "page", "database": "database"}
+NODE_EMOJI = {"workspace": "🏢", "teamspace": "👥", "page": "📄", "database": "🗃"}  # hover titles
 
 
 class App:
@@ -86,6 +88,9 @@ class App:
         self.theme_var = tk.StringVar(value=self.prefs.theme)
         self._system_dark = themes.windows_prefers_dark()
         theming.apply(root, themes.resolve(self.theme_var.get(), self._system_dark))
+        self.icons = Icons(root)
+        self.icons.refresh(theming.current())
+        self.tree_icons: dict[tuple[str, str], str] = {}  # (tree name, item id) -> icon shown beside it
 
         root.title(f"{APP_NAME} {__version__} (Tkinter)")
         root.geometry(self.settings.get("geometry", "1400x860"))
@@ -124,6 +129,10 @@ class App:
     def apply_theme(self) -> None:
         theme = themes.resolve(self.theme_var.get(), self._system_dark)
         theming.apply(self.root, theme)
+        self.icons.refresh(theme)
+        self._refresh_tree_icons()
+        if hasattr(self, "access_label"):
+            self._update_note_buttons()
         self.table.tag_configure("odd", background=theme.alt_row)
         self.renderer.apply_theme(theme)
         self.hover.popup.apply_theme(theme)
@@ -237,7 +246,8 @@ class App:
         self.side_name.pack(anchor="w")
         self.side_detail = ttk.Label(who, text="", style="SidebarMuted.TLabel")
         self.side_detail.pack(anchor="w")
-        self.new_note_btn = ttk.Button(f, text="+   New note", style="NewNote.TButton", command=self.new_note)
+        self.new_note_btn = ttk.Button(f, text=" New note", style="NewNote.TButton", command=self.new_note)
+        self.icons.bind(self.new_note_btn, "plus", "accent_text", disabled="side_muted")
         self.new_note_btn.pack(fill="x", pady=(0, 10))
         self.new_note_btn.state(["disabled"])
 
@@ -254,9 +264,12 @@ class App:
         # Offline library, change logs and settings at the foot of the sidebar.
         nav = ttk.Frame(f, style="Sidebar.TFrame")
         nav.pack(side="bottom", fill="x", pady=(6, 0))
-        for label, command in (("Offline library", self.open_offline_library),
-                               ("Change logs", self.open_change_logs), ("Settings", self.open_settings)):
-            ttk.Button(nav, text=label, style="Nav.TButton", command=command).pack(fill="x")
+        for label, icon, command in (("Offline library", "offline", self.open_offline_library),
+                                     ("Change logs", "history", self.open_change_logs),
+                                     ("Settings", "settings", self.open_settings)):
+            b = ttk.Button(nav, text="  " + label, style="Nav.TButton", command=command)
+            self.icons.bind(b, icon, "side_muted", disabled=None)
+            b.pack(fill="x")
         ttk.Label(f, wraplength=270, style="SidebarMuted.TLabel", justify="left", text=(
             "Double-click a page or database to load it. Guest workspaces show only the "
             "pages and databases shared with you."
@@ -329,14 +342,17 @@ class App:
         filt.pack(side="left", fill="x", expand=True)
         _placeholder(filt, self.filter_var, FILTER_HINT)
         self.filter_var.trace_add("write", lambda *_: self._refresh_table())
-        self.filters_btn = ttk.Button(bar, text="Filters ▾", style="Toolbutton", command=self._toggle_filters)
+        self.filters_btn = ttk.Button(bar, text=" Filters ▾", style="Toolbutton", command=self._toggle_filters)
+        self.icons.bind(self.filters_btn, "filter", "muted")
         self.filters_btn.pack(side="left", padx=(4, 0))
         self.view_var = tk.StringVar(value=self.settings.get("note_view", "cards"))
         switch = ttk.Frame(bar, padding=3, style="Segment.TFrame")
         switch.pack(side="left", padx=(6, 0))
         for value, label in (("cards", "Cards"), ("table", "Table")):
-            ttk.Radiobutton(switch, text=label, value=value, variable=self.view_var, style="Segment.Toolbutton",
-                            command=lambda: self._set_view(self.view_var.get())).pack(side="left")
+            b = ttk.Radiobutton(switch, text=" " + label, value=value, variable=self.view_var,
+                                style="Segment.Toolbutton", command=lambda: self._set_view(self.view_var.get()))
+            self.icons.bind(b, value, "muted", disabled=None, selected="text")
+            b.pack(side="left")
 
         counts = ttk.Frame(top)
         counts.pack(fill="x")
@@ -383,12 +399,16 @@ class App:
         ttk.Separator(self.reader, orient="horizontal").pack(fill="x")
         self.access_label = ttk.Label(rbar, text="", style="Surface.TLabel")
         self.access_label.pack(side="left")
-        self.btn_export = ttk.Button(rbar, text="Export…", command=self.export)
+        self.btn_export = ttk.Button(rbar, text=" Export…", command=self.export)
+        self.icons.bind(self.btn_export, "export")
         self.btn_export.pack(side="right")
-        ttk.Button(rbar, text="Open in Notion",
-                   command=lambda: (self._current_entry() and self._current_entry().url
-                                    and webbrowser.open(self._current_entry().url))).pack(side="right", padx=6)
-        self.edit_btn = ttk.Button(rbar, text="Edit", style="Accent.TButton", command=self.edit_note)
+        open_btn = ttk.Button(rbar, text=" Open in Notion",
+                              command=lambda: (self._current_entry() and self._current_entry().url
+                                               and webbrowser.open(self._current_entry().url)))
+        self.icons.bind(open_btn, "external")
+        open_btn.pack(side="right", padx=6)
+        self.edit_btn = ttk.Button(rbar, text=" Edit", style="Accent.TButton", command=self.edit_note)
+        self.icons.bind(self.edit_btn, "edit", "accent_text")
         self.edit_btn.pack(side="right")
         self.edit_btn.state(["disabled"])
         body = ttk.Frame(self.reader, style="Surface.TFrame")
@@ -401,7 +421,7 @@ class App:
         self.renderer.set_base_size(self.prefs.preview_font_size)
         self.renderer.clear(START_HINT)
         self.editor = NoteEditorPanel(self.note_area, on_save=self._save_note, on_cancel=self._leave_editor,
-                                      font_size=self.prefs.preview_font_size + 1)
+                                      font_size=self.prefs.preview_font_size + 1, icons=self.icons)
 
         split.add(top, weight=2)
         split.add(self.note_area, weight=3)
@@ -701,10 +721,12 @@ class App:
 
     def _tree_insert(self, tree: ttk.Treeview, parent: str, node: TreeNode) -> str:
         iid = f"n{next(self._iid)}"
-        label = f"{node.icon or NODE_ICONS.get(node.kind, '')}  {node.title}".strip()
+        label = f"{node.icon}  {node.title}" if node.icon else f" {node.title}"
         if node.is_guest:
             label += "  (guest)"
         tree.insert(parent, "end", iid=iid, text=label)
+        if not node.icon:
+            self._set_tree_icon(tree, iid, NODE_ICONS.get(node.kind, "page"))
         self.tree_nodes[iid] = node
         self.node_tree[iid] = tree
         if node.has_children:
@@ -937,7 +959,7 @@ class App:
     def _update_filters_button(self) -> None:
         active = self.filter_panel.active_count()
         arrow = "▴" if self.filters_visible else "▾"
-        self.filters_btn.configure(text=f"Filters ({active}) {arrow}" if active else f"Filters {arrow}")
+        self.filters_btn.configure(text=f" Filters ({active}) {arrow}" if active else f" Filters {arrow}")
 
     def _on_filters_changed(self) -> None:
         if not hasattr(self, "table"):
@@ -1052,7 +1074,7 @@ class App:
         node = self.tree_nodes.get(ident)
         if not node:
             return None
-        icon = node.icon or NODE_ICONS.get(node.kind, "")
+        icon = node.icon or NODE_EMOJI.get(node.kind, "")
         if node.kind in ("workspace", "teamspace"):
             what = ("Guest workspace: you can see the pages shared with you."
                     if node.is_guest else node.kind.capitalize())
@@ -1319,7 +1341,10 @@ class App:
         self.new_note_btn.state(["!disabled"] if can else ["disabled"])
         self.edit_btn.state(["!disabled"] if can and entry is not None else ["disabled"])
         reason = perm.reason if perm and not perm.can_write else ""
-        self.access_label.configure(text="🔒 Read only" if reason else "")
+        if reason:
+            self.access_label.configure(text=" Read only", image=self.icons.spec("lock", "muted"), compound="left")
+        else:
+            self.access_label.configure(text="", image="")
         self.access_reason = reason
 
     def new_note(self) -> None:
@@ -1508,18 +1533,35 @@ class App:
         self.recent_urls: dict[str, str] = {}
         if not len(self.recent):
             tree.insert("", "end", text="Pages and databases you open appear here.", tags=("hint",))
-            tree.tag_configure("hint", foreground=theming.current().muted)
+            tree.tag_configure("hint", foreground=theming.current().side_muted)
             return
         for g, group in enumerate(self.recent.groups()):
             top = tree.insert("", "end", iid=f"ws{g}", open=True,
-                              text=f"{group.icon}  {group.name}" + ("  (guest)" if group.is_guest else ""))
+                              text=f" {group.name}" + ("  (guest)" if group.is_guest else ""))
+            self._set_tree_icon(tree, top, "folder" if group.key == UNKNOWN_WORKSPACE else "workspace")
             for n, item in enumerate(group.items):
-                icon = "🗃" if item.kind == "database" else "📄"
-                pin = "📌 " if item.pinned else ""
                 iid = f"r{g}_{n}"
-                tree.insert(top, "end", iid=iid, text=f"{pin}{icon}  {item.label}",
-                            values=(relative_time(item.opened_at),))
+                tree.insert(top, "end", iid=iid, text=f" {item.label}", values=(relative_time(item.opened_at),))
+                # Pinned items show a pin instead of the page / database icon.
+                self._set_tree_icon(tree, iid, "pin" if item.pinned else
+                                    ("database" if item.kind == "database" else "page"))
                 self.recent_urls[iid] = item.url
+
+    def _set_tree_icon(self, tree: ttk.Treeview, iid: str, name: str) -> None:
+        self.tree_icons[(str(tree), iid)] = name
+        tree.item(iid, image=self.icons.image(name, theming.current().side_muted))
+
+    def _refresh_tree_icons(self) -> None:
+        """Recolour the workspace and recent trees' icons for a new theme."""
+        if not hasattr(self, "recent_tree"):
+            return
+        trees = {str(t): t for t in (self.recent_tree, self.guest_tree, self.ws_tree)}
+        for (tree_name, iid), name in list(self.tree_icons.items()):
+            tree = trees.get(tree_name)
+            if tree is None or not tree.exists(iid):
+                del self.tree_icons[(tree_name, iid)]
+                continue
+            tree.item(iid, image=self.icons.image(name, theming.current().side_muted))
 
     def _tick_recent(self) -> None:
         """Keep the 'opened … ago' times current."""
