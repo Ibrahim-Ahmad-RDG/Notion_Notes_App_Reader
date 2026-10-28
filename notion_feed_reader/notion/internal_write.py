@@ -1,8 +1,14 @@
 """Creating and editing notes through Notion's web API (the client used after "Sign in with Notion").
 
 Notion's web app writes with "transactions": lists of operations on records (set a record, update
-some of its keys, add a block to its parent's content list...). A new note in a database is a page
-whose parent is the database's collection; its page content is a list of child blocks.
+some of its keys, add a block to its parent's content list...), sent to ``saveTransactionsFanout``.
+A new note in a database is a page whose parent is the database's collection; its page content is a
+list of child blocks.
+
+Notion rejects a plain ``set`` of a block property other than the title ("Block property value
+updates must use high-level property operations"), so fields and block properties are written with
+``updateBlockPropertyValue``, which wraps the ``set`` as its ``primitiveOp``. Titles keep the plain
+``set``, which Notion still accepts.
 """
 from __future__ import annotations
 
@@ -86,22 +92,23 @@ class InternalWriter:
             raise NotionError("Could not find where to add the note.")
         space = parent.get("space_id", "")
         page_id, now = _new_id(), _now_ms()
-        record = {"id": page_id, "type": "page", "alive": True, "space_id": space,
-                  "created_time": now, "last_edited_time": now, "properties": {}}
+        record = {"id": page_id, "version": 1, "type": "page", "alive": True, "space_id": space,
+                  "created_time": now, "last_edited_time": now}
         if self.user_id:
             record.update(created_by_table="notion_user", created_by_id=self.user_id,
                           last_edited_by_table="notion_user", last_edited_by_id=self.user_id)
-        ops = []
+        fields: dict = {}
         if feed.kind == "database":
             collection = self._collection_for(parent)
             if not collection:
                 raise NotionError("Could not read this database's fields, so the note cannot be added.")
             record.update(parent_id=collection["id"], parent_table="collection")
-            record["properties"] = self._encode_fields(feed, collection, draft)
+            fields = self._encode_fields(feed, collection, draft)
         else:  # a page: the note becomes a sub-page
             record.update(parent_id=parent["id"], parent_table="block")
-        record["properties"]["title"] = decorated([RichText(draft.title)])
-        ops.append(self._op("block", page_id, space, [], "set", record))
+        record["properties"] = {"title": decorated([RichText(draft.title)])}
+        ops = [self._op("block", page_id, space, [], "set", record)]
+        ops += [self._prop_op(page_id, space, pid, value) for pid, value in fields.items()]
         if feed.kind != "database":
             ops.append(self._op("block", parent["id"], space, ["content"], "listAfter", {"id": page_id}))
         ops += self._content_ops(page_id, space, draft.blocks())
@@ -121,7 +128,7 @@ class InternalWriter:
             collection = self._collection_for(self.store.block(to_uuid(feed.id)) or {})
             if collection:
                 for pid, value in self._encode_fields(feed, collection, draft).items():
-                    ops.append(self._op("block", page_id, space, ["properties", pid], "set", value))
+                    ops.append(self._prop_op(page_id, space, pid, value))
         if draft.content_editable:
             if entry.blocks is None or unsupported_blocks(entry.blocks):
                 raise NoteError("This note's page content was not loaded, or has parts the editor cannot "
@@ -140,20 +147,32 @@ class InternalWriter:
         return {"pointer": {"table": table, "id": rid, "spaceId": space}, "path": path, "command": command,
                 "args": args}
 
+    @classmethod
+    def _prop_op(cls, block_id: str, space: str, prop: str, value) -> dict:
+        """Set one property of a block the way Notion's web app does now (a "high-level" operation)."""
+        if prop == "title":
+            return cls._op("block", block_id, space, ["properties", "title"], "set", value)
+        return cls._op("block", block_id, space, ["properties", prop], "updateBlockPropertyValue",
+                       {"primitiveOp": {"command": "set", "args": value}})
+
     def _transact(self: "InternalNotionClient", space: str, ops: list[dict]) -> None:
+        payload = {"requestId": _new_id(), "transactions": [
+            {"id": _new_id(), "spaceId": space, "debug": {"userAction": "NotionNotesReader.save"},
+             "operations": ops}]}
+        headers = {"x-notion-space-id": space} if space else None
         try:
-            self._post("saveTransactions", {"requestId": _new_id(), "transactions": [
-                {"id": _new_id(), "spaceId": space, "debug": {"userAction": "NotionNotesReader.save"},
-                 "operations": ops}]})
+            try:
+                self._post("saveTransactionsFanout", payload, retries=1, headers=headers)
+            except NotionError as exc:
+                if "(404)" not in str(exc):
+                    raise
+                self._post("saveTransactions", payload, retries=1, headers=headers)  # older web API
         except AuthError:
             raise
         except NotionError as exc:
-            if "403" in str(exc) or "401" in str(exc):
+            if "(403)" in str(exc) or "(401)" in str(exc):
                 raise NotionError("Notion refused the change: your access does not allow editing here.") from exc
-            # Older endpoint, older operation shape.
-            self._post("submitTransaction", {"operations": [
-                {"id": op["pointer"]["id"], "table": op["pointer"]["table"], "path": op["path"],
-                 "command": op["command"], "args": op["args"]} for op in ops]})
+            raise NotionError(f"Notion did not save the note. {exc}") from exc
 
     def _encode_fields(self, feed: Feed, collection: dict, draft: NoteDraft) -> dict:
         ids = {spec.get("name"): pid for pid, spec in (collection.get("schema") or {}).items()}
@@ -191,10 +210,11 @@ class InternalWriter:
         if not btype:
             raise NoteError(f"“{b.type}” content cannot be written to Notion.")
         now = _now_ms()
-        record: dict = {"id": bid, "type": btype, "alive": True, "parent_id": parent_id, "parent_table": "block",
-                        "space_id": space, "created_time": now, "last_edited_time": now, "properties": {},
+        record: dict = {"id": bid, "version": 1, "type": btype, "alive": True, "parent_id": parent_id,
+                        "parent_table": "block", "space_id": space, "created_time": now, "last_edited_time": now,
                         "format": {}}
-        props, fmt = record["properties"], record["format"]
+        props: dict = {}
+        fmt = record["format"]
         if b.rich_text and b.type not in ("image", "bookmark"):
             props["title"] = decorated(b.rich_text)
         if b.type == "to_do":
@@ -218,16 +238,19 @@ class InternalWriter:
             after = None
             for row in b.rows:
                 rid = _new_id()
-                row_record = {"id": rid, "type": "table_row", "alive": True, "parent_id": bid,
+                row_record = {"id": rid, "version": 1, "type": "table_row", "alive": True, "parent_id": bid,
                               "parent_table": "block", "space_id": space, "created_time": now,
-                              "last_edited_time": now,
-                              "properties": {c: decorated(cell) for c, cell in zip(columns, row)}}
+                              "last_edited_time": now}
                 ops.append(self._op("block", rid, space, [], "set", row_record))
+                ops += [self._prop_op(rid, space, c, decorated(cell)) for c, cell in zip(columns, row)]
                 ops.append(self._op("block", bid, space, ["content"], "listAfter",
                                     {"id": rid, "after": after} if after else {"id": rid}))
                 after = rid
             return ops
+        if "title" in props:
+            record["properties"] = {"title": props.pop("title")}
         ops = [self._op("block", bid, space, [], "set", record)]
+        ops += [self._prop_op(bid, space, key, value) for key, value in props.items()]
         if b.children:
             ops += self._content_ops(bid, space, b.children)
         return ops

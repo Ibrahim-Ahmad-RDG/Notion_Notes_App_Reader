@@ -1,7 +1,8 @@
 """Apply themes to the Tkinter edition.
 
-Light keeps the native Windows look ("vista"); the other themes use "clam",
-the ttk theme that honours custom colours. Labels use named styles
+Every theme uses "clam", the ttk theme that honours custom colours, restyled
+to match the PyQt6 edition: flat buttons, slim scroll bars without arrows,
+segmented switches and a dark sidebar in the Evernote style. Labels use named styles
 (Muted.TLabel, Link.TLabel, Error.TLabel) instead of fixed colours, so they
 follow the theme too.
 """
@@ -25,8 +26,8 @@ def apply(root: tk.Misc, t: Theme) -> None:
     global _current
     _current = t
     style = ttk.Style(root)
-    native = t.key == "light" and sys.platform == "win32" and "vista" in style.theme_names()
-    style.theme_use("vista" if native else "clam")
+    native = False  # "vista" ignores most colours, so every theme uses clam for one consistent look
+    style.theme_use("clam")
 
     style.configure(".", background=t.window, foreground=t.text, fieldbackground=t.input,
                     bordercolor=t.border, lightcolor=t.button, darkcolor=t.button, troughcolor=t.window,
@@ -166,6 +167,76 @@ def _modern_styles(style: ttk.Style, t: Theme, native: bool) -> None:
     style.configure("Title.TLabel", font=(family, 15, "bold"))
     style.configure("Footer.TFrame", background=t.window)
     style.configure("Footer.TLabel", background=t.window, foreground=t.muted)
+    style.configure("SurfaceText.TLabel", background=t.surface, foreground=t.text)
+    style.configure("Surface.TCheckbutton", background=t.surface, foreground=t.text)
+    style.map("Surface.TCheckbutton", background=[("active", t.surface)])
+    style.configure("Surface.TSeparator", background=t.border)
+
+    # Slim scroll bars without arrow buttons; the trough takes the colour of what they scroll.
+    for orient, sticky in (("Vertical", "ns"), ("Horizontal", "ew")):
+        style.layout(f"{orient}.TScrollbar", [(f"{orient}.Scrollbar.trough", {"sticky": sticky, "children": [
+            (f"{orient}.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        for prefix, trough in (("", t.surface), ("Pane.", t.list_bg)):
+            style.configure(f"{prefix}{orient}.TScrollbar", background=t.strong_border, troughcolor=trough,
+                            bordercolor=trough, lightcolor=t.strong_border, darkcolor=t.strong_border,
+                            arrowsize=9, gripcount=0, relief="flat")
+            style.map(f"{prefix}{orient}.TScrollbar", background=[("active", t.muted), ("pressed", t.muted)],
+                      lightcolor=[("active", t.muted)], darkcolor=[("active", t.muted)])
+    style.configure("Sidebar.Vertical.TScrollbar", arrowsize=9)
+
+    # Text boxes and drop-downs: a soft outline that turns accent-coloured with the focus.
+    for name in ("TEntry", "Hint.TEntry", "TCombobox", "TSpinbox"):
+        style.configure(name, bordercolor=t.strong_border, lightcolor=t.input, darkcolor=t.input)
+        style.map(name, bordercolor=[("focus", t.accent)], lightcolor=[("focus", t.accent_tint)])
+    style.configure("TCombobox", arrowsize=12, padding=(6, 3))
+    style.configure("Title.TEntry", fieldbackground=t.surface, foreground=t.text, bordercolor=t.surface,
+                    lightcolor=t.surface, darkcolor=t.surface, insertcolor=t.text, padding=(0, 2))
+    style.map("Title.TEntry", bordercolor=[("focus", t.surface)], lightcolor=[("focus", t.surface)])
+
+    # Tool buttons (formatting bar, Filters, Fields) and the Cards / Table switch.
+    for name, bg in (("Toolbutton", t.window), ("Surface.Toolbutton", t.surface)):
+        style.configure(name, background=bg, foreground=t.text, bordercolor=bg, lightcolor=bg, darkcolor=bg,
+                        padding=(8, 3), relief="flat", focuscolor=bg, width=-3)
+        style.map(name, background=[("disabled", bg), ("selected", t.accent_tint), ("pressed", t.accent_tint),
+                                    ("active", t.hover)],
+                  bordercolor=[("selected", t.accent_tint), ("active", t.hover)],
+                  lightcolor=[("selected", t.accent_tint), ("active", t.hover)],
+                  darkcolor=[("selected", t.accent_tint), ("active", t.hover)],
+                  foreground=[("disabled", t.muted)])
+    seg = t.hover
+    style.configure("Segment.TFrame", background=seg)
+    style.configure("Segment.Toolbutton", background=seg, foreground=t.muted, bordercolor=seg, lightcolor=seg,
+                    darkcolor=seg, padding=(12, 3), relief="flat", focuscolor=seg)
+    style.map("Segment.Toolbutton", background=[("selected", t.surface), ("active", t.surface)],
+              foreground=[("selected", t.text), ("active", t.text)],
+              bordercolor=[("selected", t.border)], lightcolor=[("selected", t.surface)],
+              darkcolor=[("selected", t.surface)])
+
+    # Settings and other dialogs: flat tabs with the selected one on the page colour.
+    style.configure("TNotebook", background=t.window, bordercolor=t.border, lightcolor=t.surface,
+                    darkcolor=t.surface, tabmargins=(0, 4, 0, 0))
+    style.configure("TNotebook.Tab", background=t.window, foreground=t.muted, bordercolor=t.border,
+                    lightcolor=t.window, darkcolor=t.window, padding=(12, 5))
+    style.map("TNotebook.Tab", background=[("selected", t.surface), ("active", t.hover)],
+              foreground=[("selected", t.text), ("active", t.text)],
+              lightcolor=[("selected", t.surface)], expand=[("selected", (0, 0, 0, 0))])
+    style.configure("TLabelframe", bordercolor=t.border, lightcolor=t.window, darkcolor=t.window)
+    style.configure("TLabelframe.Label", foreground=t.muted, font=(family, 9, "bold"))
+    style.configure("TCheckbutton", indicatorbackground=t.input, indicatorforeground=t.accent,
+                    indicatormargin=(0, 0, 6, 0))
+    style.configure("TRadiobutton", indicatorbackground=t.input, indicatorforeground=t.accent,
+                    indicatormargin=(0, 0, 6, 0))
+
+
+def autohide(sb: ttk.Scrollbar):
+    """A yscrollcommand that shows the (vertical) scroll bar only while there is something to scroll."""
+    def set_(first, last) -> None:
+        if float(first) <= 0.0 and float(last) >= 1.0:
+            sb.pack_forget()
+        elif not sb.winfo_ismapped():
+            sb.pack(side="right", fill="y")
+        sb.set(first, last)
+    return set_
 
 
 def _restyle_existing(widget: tk.Misc, t: Theme) -> None:
