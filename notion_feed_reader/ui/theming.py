@@ -43,6 +43,27 @@ def palette(t: Theme) -> QPalette:
     return p
 
 
+_current: Theme = themes.EVERNOTE
+
+
+def current_theme() -> Theme:
+    """The theme the app is shown in (for widgets that paint themselves)."""
+    return _current
+
+
+def _indicator_image(t: Theme) -> str:
+    """A check mark in the accent text colour, as a PNG file for the check-box style (QSS needs a file)."""
+    import tempfile
+    from pathlib import Path
+    from notion_feed_reader.ui import icons
+    folder = Path(tempfile.gettempdir()) / "NotionNotesReader"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"check-{t.accent_text.lstrip('#')}.png"
+    if not path.exists():
+        icons.pixmap("check", t.accent_text, 16).toImage().save(str(path))
+    return path.as_posix()
+
+
 def sidebar_palette(t: Theme) -> QPalette:
     """The workspace sidebar's own colours (dark in the Evernote style), so tree arrows stay visible."""
     p = palette(t)
@@ -62,6 +83,7 @@ def stylesheet(t: Theme) -> str:
     Widgets opt in to special looks by object name (#sidebar, #notePane, #readerBar) or by the
     "primary" / "nav" / "section" properties.
     """
+    check = _indicator_image(t)
     return f"""
 QToolTip {{ color: {t.text}; background-color: {t.surface}; border: 1px solid {t.border}; padding: 4px; }}
 QMainWindow, QDialog {{ background: {t.window}; }}
@@ -151,6 +173,31 @@ QDockWidget {{ border: 0; }}
 #noteReader, #noteEditor {{ background: {t.surface}; }}
 #editorFooter {{ background: {t.window}; border-top: 1px solid {t.border}; }}
 #editorToolbar {{ border-bottom: 1px solid {t.border}; }}
+
+QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {t.strong_border}; border-radius: 4px;
+    background: {t.input}; }}
+QCheckBox::indicator:hover {{ border-color: {t.accent}; }}
+QCheckBox::indicator:checked {{ background: {t.accent}; border-color: {t.accent}; image: url({check}); }}
+QCheckBox::indicator:disabled {{ background: {t.alt_row}; border-color: {t.border}; }}
+QCheckBox::indicator:checked:disabled {{ background: {t.strong_border}; border-color: {t.strong_border}; }}
+
+#settingsSide {{ background: {t.window}; border-right: 1px solid {t.border}; }}
+QLabel#settingsHeading {{ font-size: 14pt; font-weight: 700; padding: 0 8px 12px; }}
+#settingsNav {{ background: transparent; border: 0; outline: 0; }}
+#settingsNav::item {{ color: {t.muted}; padding: 0 8px; border-radius: 8px; margin: 1px 0; }}
+#settingsNav::item:hover {{ background: {t.hover}; color: {t.text}; }}
+#settingsNav::item:selected {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; }}
+#settingsPage {{ background: {t.surface}; }}
+QLabel#settingsTitle {{ font-size: 15pt; font-weight: 700; }}
+QLabel#settingsSubtitle, QLabel#settingsHint {{ color: {t.muted}; }}
+QGroupBox#settingsCard {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+    margin-top: 26px; padding: 12px 14px 10px; }}
+QGroupBox#settingsCard::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 2px;
+    padding: 0 0 6px 0; color: {t.muted}; }}
+#settingsFooter {{ background: {t.window}; border-top: 1px solid {t.border}; }}
+QPushButton#linkButton {{ background: transparent; border: 0; color: {t.link}; padding: 6px 2px; }}
+QPushButton#linkButton:hover {{ color: {t.accent_hover}; text-decoration: underline; }}
 """
 
 
@@ -220,6 +267,8 @@ class ThemeManager(QObject):
             self.set_key(themes.SYSTEM)
 
     def _apply(self) -> None:
+        global _current
+        _current = self.theme
         self.app.setStyle("Fusion")  # Fusion honours the palette fully
         self.app.setFont(ui_font(self.app.font().pointSizeF()))
         self.app.setPalette(palette(self.theme))
