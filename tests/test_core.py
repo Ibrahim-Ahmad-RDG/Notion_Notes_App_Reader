@@ -149,3 +149,11 @@ def test_write_files(tmp_path):
     files = write_per_entry(tmp_path / "out", "markdown", "Notes", entries)
     names = sorted(f.name for f in files)
     assert names == ["README.md", "Release 12 (2).md", "Release 12.md"]
+
+
+def test_account_name_and_email_are_split_for_the_sidebar():
+    from notion_feed_reader.auth import split_account
+    assert split_account("Alex Example <alex@example.com>") == ("Alex Example", "alex@example.com")
+    assert split_account("alex@example.com") == ("alex@example.com", "")  # shown once
+    assert split_account("Acme bot (Acme Corp)") == ("Acme bot (Acme Corp)", "")  # an integration
+    assert split_account("") == ("", "")

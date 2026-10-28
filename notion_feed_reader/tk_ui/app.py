@@ -56,6 +56,24 @@ NODE_ICONS = {"workspace": "workspace", "teamspace": "teamspace", "page": "page"
 NODE_EMOJI = {"workspace": "🏢", "teamspace": "👥", "page": "📄", "database": "🗃"}  # hover titles
 
 
+
+def _shorten(text: str, label: ttk.Label, width: int) -> str:
+    """``text`` shortened in the middle with … so it fits ``width`` pixels in ``label``'s font."""
+    from tkinter import font as tkfont
+    try:
+        f = tkfont.Font(font=ttk.Style(label).lookup(str(label.cget("style")) or "TLabel", "font") or "TkDefaultFont")
+    except tk.TclError:
+        return text
+    if f.measure(text) <= width:
+        return text
+    keep = len(text)
+    while keep > 4:
+        keep -= 1
+        short = text[:(keep + 1) // 2] + "…" + text[len(text) - keep // 2:]
+        if f.measure(short) <= width:
+            return short
+    return text[:4] + "…"
+
 class App:
     def __init__(self, root: tk.Tk, settings: Optional[Settings] = None) -> None:
         self.root = root
@@ -248,6 +266,7 @@ class App:
         who.pack(side="left", fill="x", expand=True)
         self.side_name = ttk.Label(who, text="Not signed in", style="SidebarName.TLabel")
         self.side_name.pack(anchor="w")
+        self.side_email = ttk.Label(who, text="", style="SidebarMuted.TLabel")  # packed when there is one
         self.side_detail = ttk.Label(who, text="", style="SidebarMuted.TLabel")
         self.side_detail.pack(anchor="w")
         self.new_note_btn = ttk.Button(f, text=" New note", style="NewNote.TButton", command=self.new_note)
@@ -578,9 +597,10 @@ class App:
         self._show_account(self.account_name, "Offline: saved copies" if self.offline else
                            ("Signed in" if mode == "session" else "Integration"))
 
-    def _show_account(self, name: str, detail: str) -> None:
-        """The sidebar's account header: initials in a circle, name and how you are connected."""
+    def _show_account(self, account: str, detail: str) -> None:
+        """The sidebar's account header: initials in a circle, name, email address and how you are connected."""
         th = theming.current()
+        name, email = auth.split_account(account)
         words = [w for w in name.replace("@", " ").replace(".", " ").split() if w[:1].isalnum()]
         initials = "".join(w[0] for w in words[:2]).upper()
         c = self.avatar
@@ -590,8 +610,13 @@ class App:
             c.create_oval(1, 1, 31, 31, fill=th.accent, outline="")
             c.create_text(16, 16, text=initials, fill=th.accent_text, font=(theming.ui_family(), 9, "bold"))
         self.side_name.configure(text=name or "Not signed in")
+        self.side_email.configure(text=_shorten(email, self.side_email, 220))
+        if email:
+            self.side_email.pack(anchor="w", before=self.side_detail)
+        else:
+            self.side_email.pack_forget()
         self.side_detail.configure(text=detail)
-        self._account_shown = (name, detail)
+        self._account_shown = (account, detail)
 
     def sign_out(self) -> None:
         also = (" and clear the Notion login in the sign-in window"

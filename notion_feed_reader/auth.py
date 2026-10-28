@@ -27,6 +27,15 @@ class Credentials:
     host: str = ""  # Notion host the session cookie belongs to (session mode only)
 
 
+def split_account(account: str) -> tuple[str, str]:
+    """(name, email) from the signed-in account, "Alex Example <alex@example.com>"; email may be ""."""
+    account = (account or "").strip()
+    if account.endswith(">") and " <" in account:
+        name, email = account[:-1].rsplit(" <", 1)
+        return name.strip(), email.strip()
+    return account, ""  # only a name, or only an email address (shown once)
+
+
 def describe(creds: Optional[Credentials], name: str = "", saved: Optional[bool] = None) -> list[str]:
     """Plain-language account status lines for the Settings window."""
     if not creds:
