@@ -24,14 +24,19 @@ class NoteEditorPanel(ttk.Frame):
         self._loading = False
         self.field_vars: dict[str, tk.Variable] = {}
 
+        footer = ttk.Frame(self, padding=(4, 10, 0, 0))
+        footer.pack(side="bottom", fill="x")
+        self.unsaved = ttk.Label(footer, text="", style="Muted.TLabel")
+        self.unsaved.pack(side="left")
+        self.save_btn = ttk.Button(footer, text="Save to Notion", command=self._save, default="active",
+                                   style="Accent.TButton")
+        self.save_btn.pack(side="right")
+        self.cancel_btn = ttk.Button(footer, text="Cancel", command=lambda: self.on_cancel())
+        self.cancel_btn.pack(side="right", padx=6)
         top = ttk.Frame(self)
         top.pack(fill="x")
-        self.context = ttk.Label(top, text="")
+        self.context = ttk.Label(top, text="", style="Muted.TLabel")
         self.context.pack(side="left")
-        self.save_btn = ttk.Button(top, text="Save to Notion", command=self._save, default="active")
-        self.save_btn.pack(side="right")
-        self.cancel_btn = ttk.Button(top, text="Cancel", command=lambda: self.on_cancel())
-        self.cancel_btn.pack(side="right", padx=4)
 
         base = tkfont.nametofont("TkDefaultFont").actual()
         self.title_var = tk.StringVar()
@@ -106,6 +111,7 @@ class NoteEditorPanel(ttk.Frame):
         self.set_busy(False)
         self._loading = False
         self.dirty = False
+        self.unsaved.configure(text="")
 
     def _build_fields(self, feed: Feed, draft: NoteDraft) -> None:
         for child in self.fields_box.winfo_children():
@@ -178,6 +184,7 @@ class NoteEditorPanel(ttk.Frame):
     def _changed(self) -> None:
         if not self._loading:
             self.dirty = True
+            self.unsaved.configure(text="●  Unsaved changes")
 
     def _toggle_fields(self) -> None:
         if self.fields_open.get():

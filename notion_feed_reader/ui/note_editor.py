@@ -34,21 +34,30 @@ class NoteEditorPanel(QWidget):
         self.context.setObjectName("editorContext")
         self.save_btn = QPushButton("Save to Notion")
         self.save_btn.setDefault(True)
+        self.save_btn.setProperty("primary", True)
         self.save_btn.clicked.connect(self._save)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self.cancelled.emit)
-        top = QHBoxLayout()
-        top.addWidget(self.context, 1)
-        top.addWidget(self.cancel_btn)
-        top.addWidget(self.save_btn)
+        self.unsaved = QLabel("●  Unsaved changes")
+        self.unsaved.setVisible(False)
+        footer = QWidget()
+        footer.setObjectName("editorFooter")
+        footer.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        foot = QHBoxLayout(footer)
+        foot.setContentsMargins(24, 10, 16, 10)
+        foot.addWidget(self.unsaved)
+        foot.addStretch(1)
+        foot.addWidget(self.cancel_btn)
+        foot.addWidget(self.save_btn)
 
         self.title = QLineEdit()
         self.title.setPlaceholderText("Title")
         font = QFont(self.title.font())
-        font.setPointSizeF(font.pointSizeF() * 1.6)
+        font.setPointSizeF(font.pointSizeF() * 2.0)
         font.setBold(True)
         self.title.setFont(font)
         self.title.setFrame(False)
+        self.title.setProperty("flat", True)
         self.title.textChanged.connect(self._changed)
 
         self.fields_btn = QToolButton()
@@ -93,15 +102,28 @@ class NoteEditorPanel(QWidget):
         self.banner.setVisible(False)
         self.banner.setStyleSheet("QLabel { padding: 6px; border-radius: 4px; background: palette(alternate-base); }")
 
+        self.setObjectName("noteEditor")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        toolbar = QWidget()
+        toolbar.setObjectName("editorToolbar")
+        toolbar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bar.setContentsMargins(16, 6, 16, 6)
+        toolbar.setLayout(bar)
+        body = QVBoxLayout()
+        body.setContentsMargins(28, 12, 28, 0)
+        body.setSpacing(8)
+        body.addWidget(self.context)
+        body.addWidget(self.title)
+        body.addWidget(self.fields_btn)
+        body.addWidget(self.fields_box)
+        body.addWidget(self.banner)
+        body.addWidget(self.text, 1)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.addLayout(top)
-        layout.addWidget(self.title)
-        layout.addWidget(self.fields_btn)
-        layout.addWidget(self.fields_box)
-        layout.addLayout(bar)
-        layout.addWidget(self.banner)
-        layout.addWidget(self.text, 1)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(toolbar)
+        layout.addLayout(body, 1)
+        layout.addWidget(footer)
         QShortcut(QKeySequence("Ctrl+S"), self, activated=self._save)
         QShortcut(QKeySequence("Escape"), self, activated=self.cancelled.emit)
 
@@ -139,6 +161,7 @@ class NoteEditorPanel(QWidget):
         self.set_busy(False)
         self._loading = False
         self.dirty = False
+        self.unsaved.setVisible(False)
 
     def _build_fields(self, feed: Feed, draft: NoteDraft) -> None:
         while self.fields_form.rowCount():
@@ -191,6 +214,7 @@ class NoteEditorPanel(QWidget):
     def _changed(self, *_args) -> None:
         if not self._loading:
             self.dirty = True
+            self.unsaved.setVisible(True)
 
     def _toggle_fields(self, on: bool) -> None:
         self.fields_btn.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)

@@ -60,6 +60,24 @@ def test_title_bar_colours_are_accepted_by_windows():
 def test_resolve_system_and_unknown():
     assert resolve("dark") is themes.DARK
     assert resolve("system", system_dark=True) is themes.DARK
-    assert resolve("system", system_dark=False) is themes.LIGHT
-    assert resolve("no-such-theme", system_dark=False) is themes.LIGHT
+    assert resolve("system", system_dark=False) is themes.EVERNOTE  # the default look in light mode
+    assert resolve("no-such-theme", system_dark=False) is themes.EVERNOTE
     assert [k for k, _ in themes.CHOICES][0] == "system"
+
+
+@pytest.mark.parametrize("theme", THEMES.values(), ids=lambda t: t.key)
+def test_sidebar_and_status_labels_are_readable(theme):
+    assert contrast(theme.side_text, theme.side_bg) >= AA and contrast(theme.side_muted, theme.side_bg) >= AA
+    assert contrast(theme.side_text, theme.side_active) >= AA, "open item in the sidebar"
+    assert contrast(theme.text, theme.list_bg) >= AA and contrast(theme.muted, theme.list_bg) >= AA
+    for status in ("Done", "In progress", "Planned", "Archived"):
+        bg, fg = themes.status_colours(theme, status)
+        assert contrast(fg, bg) >= AA, status
+
+
+def test_status_kinds_are_recognised_by_their_words():
+    kinds = {v: themes.status_kind(v) for v in ("Done", "Released", "In review", "In progress", "Not started",
+                                                 "Backlog", "Planned", "Archived")}
+    assert kinds == {"Done": "done", "Released": "done", "In review": "progress", "In progress": "progress",
+                     "Not started": "planned", "Backlog": "planned", "Planned": "planned", "Archived": ""}
+    assert themes.mix("#000000", "#ffffff", 0.5) == "#808080"

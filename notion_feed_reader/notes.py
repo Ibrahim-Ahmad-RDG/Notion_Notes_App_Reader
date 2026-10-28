@@ -201,10 +201,16 @@ def insert_markdown(kind: str, text: str, start: int, end: int, url: str = "") -
 
 # ------------------------------------------------------------------ note cards
 def card_text(feed: Feed, entry: Entry, snippet_chars: int = 140) -> tuple[str, str, str]:
-    """(title, snippet, details) for a note card in the note list, Evernote style.
+    """(title, snippet, details) for a note card: details are the date and status, joined."""
+    title, snippet, date, status = card_parts(feed, entry, snippet_chars)
+    return title, snippet, " · ".join(p for p in (date, status) if p)
 
-    The snippet is the first filled-in text field (e.g. Description), or the start of the page
-    content once it is loaded; details are the note's date and its status or first choice field.
+
+def card_parts(feed: Feed, entry: Entry, snippet_chars: int = 140) -> tuple[str, str, str, str]:
+    """(title, snippet, date, status) for a note card in the note list, Evernote style.
+
+    The snippet is the longest filled-in text field (e.g. Description), or the start of the page
+    content once it is loaded; the status is the note's status or first choice field.
     """
     from notion_feed_reader.markdown_text import strip_markdown
     from notion_feed_reader.models import plain_text
@@ -225,4 +231,4 @@ def card_text(feed: Feed, entry: Entry, snippet_chars: int = 140) -> tuple[str, 
         date = when.strftime("%Y-%m-%d") if when else ""
     tag = next((entry.properties[n] for n in feed.property_names
                 if feed.property_types.get(n) in ("status", "select") and entry.properties.get(n)), "")
-    return entry.title or "Untitled", snippet, " · ".join(p for p in (date, tag) if p)
+    return entry.title or "Untitled", snippet, date, tag

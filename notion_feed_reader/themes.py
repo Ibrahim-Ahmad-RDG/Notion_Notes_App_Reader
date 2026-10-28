@@ -28,6 +28,57 @@ class Theme:
     alt_row: str      # alternating table rows
     code_bg: str      # inline code and code blocks
     callout_bg: str
+    # The workspace sidebar and the note list; empty = the window colours (most themes).
+    sidebar: str = ""
+    sidebar_text: str = ""
+    sidebar_muted: str = ""
+    sidebar_active: str = ""
+    pane: str = ""        # the note list behind the cards
+
+    @property
+    def side_bg(self) -> str:
+        return self.sidebar or self.window
+
+    @property
+    def side_text(self) -> str:
+        return self.sidebar_text or self.text
+
+    @property
+    def side_muted(self) -> str:
+        return self.sidebar_muted or self.muted
+
+    @property
+    def side_active(self) -> str:
+        """The open item in the sidebar (the selected tree row)."""
+        return self.sidebar_active or mix(self.accent, self.side_bg, 0.2)
+
+    @property
+    def side_input(self) -> str:
+        """Text fields in the sidebar."""
+        return mix(self.side_text, self.side_bg, 0.08) if self.sidebar else self.input
+
+    @property
+    def list_bg(self) -> str:
+        return self.pane or self.window
+
+    @property
+    def hover(self) -> str:
+        """Background of a hovered button or row."""
+        return mix(self.text, self.surface, 0.07)
+
+    @property
+    def strong_border(self) -> str:
+        """Outline of text fields and secondary buttons (a little darker than pane borders)."""
+        return mix(self.text, self.border, 0.12)
+
+    @property
+    def accent_tint(self) -> str:
+        """Pale accent: the active formatting button, menu highlight, selected-card outline."""
+        return mix(self.accent, self.surface, 0.3 if self.dark else 0.12)
+
+    @property
+    def accent_hover(self) -> str:
+        return mix("#ffffff" if self.dark else "#000000", self.accent, 0.12)
 
 
 LIGHT = Theme("light", "Light", False,
@@ -60,13 +111,15 @@ HIGH_CONTRAST = Theme("high_contrast", "High contrast", True,
                       accent="#00e5ff", accent_text="#000000", link="#ffff00",
                       alt_row="#141414", code_bg="#1c1c1c", callout_bg="#1c1c1c")
 
-# Evernote-style: white note area, soft grey panes, Evernote green. The brand green (#00a82d) is too
-# light for white text (about 3:1), so selections use a deeper green from the same family.
+# Evernote-style: a dark workspace sidebar, a soft grey note list, white notes and a deep green
+# (the brand green #00a82d is too light for white text, about 3:1). The default in light mode.
 EVERNOTE = Theme("evernote", "Evernote style", False,
-                 window="#f2f2f2", surface="#ffffff", button="#ffffff", input="#ffffff",
-                 text="#262626", muted="#5c5c5c", border="#dadada",
+                 window="#f6f7f8", surface="#ffffff", button="#ffffff", input="#ffffff",
+                 text="#1f2328", muted="#5b6470", border="#e3e6ea",
                  accent="#00782f", accent_text="#ffffff", link="#00782f",
-                 alt_row="#f8f8f8", code_bg="#f2f2f2", callout_bg="#e9f6ec")
+                 alt_row="#f6f7f8", code_bg="#f6f7f8", callout_bg="#f1f8f3",
+                 sidebar="#1e2227", sidebar_text="#e6e8eb", sidebar_muted="#a4acb6", sidebar_active="#2e3f35",
+                 pane="#f6f7f8")
 
 THEMES: dict[str, Theme] = {t.key: t for t in (LIGHT, DARK, SEPIA, OCEAN, HIGH_CONTRAST, EVERNOTE)}
 
@@ -90,11 +143,52 @@ def windows_prefers_dark() -> bool:
 
 
 def resolve(key: str, system_dark: bool | None = None) -> Theme:
-    """The Theme for a setting value; "system" follows Windows."""
+    """The Theme for a setting value; "system" follows Windows (the Evernote style in light mode)."""
     if key in THEMES:
         return THEMES[key]
     dark = windows_prefers_dark() if system_dark is None else system_dark
-    return DARK if dark else LIGHT
+    return DARK if dark else EVERNOTE
+
+
+# ------------------------------------------------------------------ status labels
+_STATUS_WORDS = (
+    ("done", ("done", "complete", "released", "shipped", "published", "live", "closed", "resolved", "approved")),
+    ("progress", ("progress", "doing", "review", "testing", "active", "started", "draft", "wip", "blocked")),
+    ("planned", ("planned", "todo", "to do", "to-do", "not started", "backlog", "next", "idea", "new", "open")),
+)
+# (light background, light text, dark background, dark text) for each kind
+_STATUS_COLOURS = {
+    "done": ("#e1f2e7", "#17663a", "#1d3a29", "#9fe0b6"),
+    "progress": ("#fff1cc", "#6e4a00", "#3b3115", "#f2cf75"),
+    "planned": ("#e5edfb", "#234e9c", "#1c2c48", "#a9c4f5"),
+}
+
+
+def status_kind(value: str) -> str:
+    """'done', 'progress', 'planned' or '' for a status or select value (by its words)."""
+    v = value.lower()
+    if "not started" in v:
+        return "planned"
+    for kind, words in _STATUS_WORDS:
+        if any(w in v for w in words):
+            return kind
+    return ""
+
+
+def status_colours(theme: "Theme", value: str) -> tuple[str, str]:
+    """(background, text) of the coloured label a status value is shown in."""
+    kind = status_kind(value)
+    if kind and theme.key != "high_contrast":
+        lb, lt, db, dt = _STATUS_COLOURS[kind]
+        return (db, dt) if theme.dark else (lb, lt)
+    return mix(theme.text, theme.surface, 0.08), theme.text
+
+
+def mix(a: str, b: str, t: float) -> str:
+    """Colour ``a`` laid over ``b`` at strength ``t`` (0..1), as #rrggbb."""
+    ca, cb = a.lstrip("#"), b.lstrip("#")
+    out = [round(int(ca[i:i + 2], 16) * t + int(cb[i:i + 2], 16) * (1 - t)) for i in (0, 2, 4)]
+    return "#%02x%02x%02x" % tuple(out)
 
 
 DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR = 34, 35, 36

@@ -77,6 +77,7 @@ def apply(root: tk.Misc, t: Theme) -> None:
     for name in ("TScrollbar", "Vertical.TScrollbar", "Horizontal.TScrollbar"):
         style.configure(name, background=t.button, troughcolor=t.window, bordercolor=t.border, arrowcolor=t.text)
     style.configure("Horizontal.TProgressbar", background=t.accent, troughcolor=t.window, bordercolor=t.border)
+    _modern_styles(style, t, native)
 
     # Classic Tk widgets and combobox drop-down lists.
     root.configure(background=t.window)
@@ -88,6 +89,83 @@ def apply(root: tk.Misc, t: Theme) -> None:
         root.option_add(pattern, value)
     _restyle_existing(root, t)
     title_bars(root, t)
+
+
+def ui_family() -> str:
+    """Windows 11's Segoe UI Variable where installed, else the default UI font."""
+    from tkinter import font as tkfont
+    try:
+        families = set(tkfont.families())
+    except tk.TclError:
+        return "Segoe UI"
+    for name in ("Segoe UI Variable Text", "Segoe UI"):
+        if name in families:
+            return name
+    return tkfont.nametofont("TkDefaultFont").actual()["family"]
+
+
+def _modern_styles(style: ttk.Style, t: Theme, native: bool) -> None:
+    """The sidebar, the note pane and the button looks (flat, roomy; accent buttons for main actions)."""
+    family = ui_family()
+    from tkinter import font as tkfont
+    for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont"):
+        try:
+            tkfont.nametofont(name).configure(family=family, size=10)
+        except tk.TclError:
+            pass
+    side, side_in = t.side_bg, t.side_input
+    flat = {} if native else {"lightcolor": t.button, "darkcolor": t.button}
+    style.configure("TButton", padding=(10, 4), bordercolor=t.strong_border, **flat)
+    style.map("TButton", background=[("disabled", t.window), ("pressed", t.accent_tint), ("active", t.hover)],
+              foreground=[("disabled", t.muted)])
+    style.configure("Treeview", rowheight=24)
+    style.configure("Treeview.Heading", font=(family, 9, "bold"), foreground=t.muted, relief="flat", padding=(6, 4))
+    for name, pad, size in (("Accent.TButton", (14, 5), 10), ("NewNote.TButton", (14, 8), 11)):
+        style.configure(name, background=t.accent, foreground=t.accent_text, bordercolor=t.accent,
+                        lightcolor=t.accent, darkcolor=t.accent, font=(family, size, "bold"), padding=pad,
+                        focuscolor=t.accent_text)
+        style.map(name, background=[("disabled", t.side_input if name.startswith("New") else t.alt_row),
+                                    ("pressed", t.accent_hover), ("active", t.accent_hover)],
+                  foreground=[("disabled", t.side_muted if name.startswith("New") else t.muted),
+                              ("active", t.accent_text)],
+                  bordercolor=[("disabled", t.side_input if name.startswith("New") else t.border)],
+                  lightcolor=[("disabled", t.side_input if name.startswith("New") else t.alt_row)],
+                  darkcolor=[("disabled", t.side_input if name.startswith("New") else t.alt_row)])
+    style.configure("Sidebar.TFrame", background=side)
+    style.configure("Sidebar.TLabel", background=side, foreground=t.side_text)
+    style.configure("SidebarName.TLabel", background=side, foreground=t.side_text, font=(family, 10, "bold"))
+    style.configure("SidebarMuted.TLabel", background=side, foreground=t.side_muted, font=(family, 9))
+    style.configure("SidebarSection.TLabel", background=side, foreground=t.side_muted, font=(family, 8, "bold"))
+    style.configure("Sidebar.Treeview", background=side, fieldbackground=side, foreground=t.side_text,
+                    bordercolor=side, lightcolor=side, darkcolor=side, borderwidth=0, rowheight=26)
+    style.map("Sidebar.Treeview", background=[("selected", t.side_active)], foreground=[("selected", t.side_text)])
+    thumb = themes.mix(t.side_text, side, 0.25)
+    style.configure("Sidebar.Vertical.TScrollbar", background=thumb, troughcolor=side, bordercolor=side,
+                    arrowcolor=t.side_muted, lightcolor=thumb, darkcolor=thumb, gripcount=0)
+    style.map("Sidebar.Vertical.TScrollbar", background=[("active", t.side_muted)])
+    style.configure("Sidebar.TButton", background=side_in, foreground=t.side_text, bordercolor=side_in,
+                    lightcolor=side_in, darkcolor=side_in, padding=(8, 3))
+    style.map("Sidebar.TButton", background=[("active", t.side_active), ("pressed", t.side_active)],
+              foreground=[("active", t.side_text)])
+    style.configure("Nav.TButton", background=side, foreground=t.side_text, bordercolor=side, lightcolor=side,
+                    darkcolor=side, anchor="w", padding=(10, 5), relief="flat", focuscolor=side)
+    style.map("Nav.TButton", background=[("active", side_in), ("pressed", t.side_active)],
+              foreground=[("active", t.side_text)], bordercolor=[("active", side_in)])
+    for name, fg in (("Sidebar.TEntry", t.side_text), ("SidebarHint.TEntry", t.side_muted)):
+        style.configure(name, fieldbackground=side_in, foreground=fg, insertcolor=t.side_text,
+                        bordercolor=side_in, lightcolor=side_in, darkcolor=side_in, padding=(6, 4))
+        style.map(name, bordercolor=[("focus", t.accent)])
+    style.configure("TEntry", padding=(6, 4))
+    style.configure("Hint.TEntry", padding=(6, 4))
+    style.configure("Sidebar.TPanedwindow", background=side)
+    style.configure("Sash", sashthickness=6, gripcount=0, background=t.border, lightcolor=t.border,
+                    darkcolor=t.border, bordercolor=t.border)
+    style.configure("Surface.TFrame", background=t.surface)
+    style.configure("Surface.TLabel", background=t.surface, foreground=t.muted)
+    style.configure("Bar.TFrame", background=t.surface)
+    style.configure("Title.TLabel", font=(family, 15, "bold"))
+    style.configure("Footer.TFrame", background=t.window)
+    style.configure("Footer.TLabel", background=t.window, foreground=t.muted)
 
 
 def _restyle_existing(widget: tk.Misc, t: Theme) -> None:

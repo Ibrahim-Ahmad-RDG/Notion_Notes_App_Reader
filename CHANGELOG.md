@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.0.0] - 2026-10-28
+
+A new look for both editions, designed as a mockup first and then built.
+
+### Changed
+- **Redesigned interface**, in both editions:
+  - A **dark sidebar** with your account (initials, name, how you are connected), a green **New note**
+    button, the link box, *Recent*, *Guest workspaces* and *Workspaces*, and **Offline library**,
+    **Change logs** and **Settings** at its foot.
+  - The **note list** on soft grey: rounded cards with the title, two lines of description, the date
+    and a **coloured status label** (green for done, amber for in progress, blue for planned; words
+    such as "Released", "In review" or "Backlog" are recognised). The selected card is white with a
+    green outline. **Cards / Table** is a segmented switch.
+  - The **open note** on white with a slim bar on top: **Edit** (green), **Open in Notion** and
+    **Export…**. Larger title, roomier text, quieter field list.
+  - **Writing a note**: the formatting bar runs along the top, a bigger title, and **Cancel** /
+    **Save to Notion** at the bottom next to an **Unsaved changes** marker.
+  - The text toolbar is gone: its commands are in the menus (File, View), the sidebar and the note's bar.
+  - Rounded buttons and text boxes, flat tool buttons, slim scroll bars (the sidebar's hide when there is
+    nothing to scroll), Segoe UI Variable on Windows 11.
+- **Evernote style is the default look** in light mode: *System* now follows Windows with
+  *Evernote style* (light) or *Dark*. *Light* and the other themes are still under *View → Theme*, and
+  every theme gets the new layout in its own colours.
+- Guide screenshots retaken in the new look; guide wording updated.
+
+### Fixed
+- PyQt6 edition: clicking a note card now opens that note (the click selected only part of the row, so
+  the note on the right did not change).
+
 ## [1.18.0] - 2026-10-28
 
 ### Added

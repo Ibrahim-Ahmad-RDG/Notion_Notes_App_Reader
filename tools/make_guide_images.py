@@ -4,7 +4,7 @@
 
 Runs the Tkinter edition with invented sample data (no Notion account, nothing
 read from Windows Credential Manager, change logs kept in a temporary folder) in the
-Light theme, and writes
+Evernote style theme (the default look), and writes
 notion_feed_reader/assets/guide/images/*.png. The windows are briefly shown on
 screen while they are captured: don't move the mouse over them.
 """
@@ -171,7 +171,7 @@ def main() -> int:
     root = tk.Tk()
     appmod._apply_icon(root)
     app = appmod.App(root, Settings(settings_file))
-    app.set_theme("light")
+    app.set_theme("evernote")
     root.geometry("1180x720+40+40")
     root.attributes("-topmost", True)
     source = SampleSource()
