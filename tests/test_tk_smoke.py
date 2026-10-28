@@ -6,6 +6,8 @@ import tkinter as tk
 
 import pytest
 
+from tests.conftest import new_tk_root
+
 from notion_feed_reader import auth
 from notion_feed_reader.export import ExportOptions, run_export
 from notion_feed_reader.tk_ui.browser_login import find_session
@@ -15,7 +17,7 @@ from tests.fakes import FakeSource
 @pytest.fixture
 def root():
     try:
-        r = tk.Tk()
+        r = new_tk_root()
     except tk.TclError as exc:
         if sys.platform == "win32":
             raise  # Tk always ships with Python on Windows: never hide a failure as a skip
