@@ -1,4 +1,4 @@
-"""Settings dialog (Tkinter edition)."""
+"""Settings dialog (Tkinter edition): sections listed on the left, each page a title and cards of settings."""
 from __future__ import annotations
 
 import tkinter as tk
@@ -9,7 +9,10 @@ from typing import Callable, Optional
 from notion_feed_reader import changelog, themes
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
+from notion_feed_reader.settings_pages import PAGES
+from notion_feed_reader.tk_ui import theming
 from notion_feed_reader.tk_ui.dialogs import _Modal
+from notion_feed_reader.tk_ui.note_cards import _round_rect
 
 FORMATS = [("Markdown (.md)", "markdown"), ("HTML (.html)", "html"), ("Word document (.docx)", "docx")]
 LAYOUTS = [("One combined document", False), ("One file per note + index", True)]
@@ -32,7 +35,7 @@ class SettingsDialog(_Modal):
                  view_change_logs: Optional[Callable[[], None]] = None,
                  offline_info: Optional[Callable[[], str]] = None,
                  clear_offline: Optional[Callable[[], None]] = None,
-                 tab: str = "") -> None:
+                 tab: str = "", icons=None) -> None:
         super().__init__(master, "Settings")
         self._base = prefs
         self.on_apply = on_apply
@@ -51,42 +54,83 @@ class SettingsDialog(_Modal):
             "cl_always": tk.BooleanVar(), "cl_dir": tk.StringVar(), "cl_contents": tk.BooleanVar(),
             "off_enabled": tk.BooleanVar(), "off_contents": tk.BooleanVar(),
         }
-        self.notebook = notebook = ttk.Notebook(self.body)
-        notebook.pack(fill="both", expand=True)
-        notebook.add(self._general(notebook, clear_recent, clear_filters, open_data_folder), text="General")
-        notebook.add(self._account(notebook), text="Account")
-        notebook.add(self._appearance(notebook), text="Appearance")
-        notebook.add(self._export(notebook), text="Export")
-        notebook.add(self._changelog(notebook, view_change_logs), text="Change log")
-        notebook.add(self._offline(notebook, offline_info, clear_offline), text="Offline")
+        self.icons = icons
+        self.body.configure(padding=0)
+        main = ttk.Frame(self.body, style="Surface.TFrame")
+        main.pack(fill="both", expand=True)
+
+        # Section list on the left; the pages are a notebook without visible tabs.
+        side = ttk.Frame(main, padding=(12, 18, 12, 12), style="SettingsSide.TFrame")
+        side.pack(side="left", fill="y")
+        ttk.Separator(main, orient="vertical").pack(side="left", fill="y")
+        ttk.Label(side, text="Settings", style="SettingsHeading.TLabel").pack(anchor="w", padx=8, pady=(0, 12))
+        self.page_var = tk.IntVar(value=0)
+        self.notebook = notebook = ttk.Notebook(main, style="Pages.TNotebook")
+        notebook.pack(side="left", fill="both", expand=True)
+        builders = {
+            "General": lambda f: self._general(f, clear_recent, clear_filters, open_data_folder),
+            "Account": self._account, "Appearance": self._appearance, "Export": self._export,
+            "Change log": lambda f: self._changelog(f, view_change_logs),
+            "Offline": lambda f: self._offline(f, offline_info, clear_offline),
+        }
+        for n, (name, subtitle, icon) in enumerate(PAGES):
+            page = ttk.Frame(notebook, padding=(28, 22, 28, 18), style="Surface.TFrame")
+            ttk.Label(page, text=name, style="SettingsTitle.TLabel").pack(anchor="w")
+            ttk.Label(page, text=subtitle, style="Surface.TLabel").pack(anchor="w", pady=(2, 8))
+            builders[name](page)
+            notebook.add(page, text=name)
+            b = ttk.Radiobutton(side, text="  " + name, value=n, variable=self.page_var,
+                                style="SettingsNav.Toolbutton", command=lambda i=n: notebook.select(i))
+            if icons is not None:
+                icons.bind(b, icon, "muted", disabled=None, selected="accent")
+            b.pack(fill="x", pady=1)
+        notebook.bind("<<NotebookTabChanged>>", lambda _e: self.page_var.set(notebook.index("current")))
         for i in range(notebook.index("end")):
             if notebook.tab(i, "text") == tab:
                 notebook.select(i)
 
-        buttons = ttk.Frame(self.body)
-        buttons.pack(fill="x", pady=(12, 0))
-        ttk.Button(buttons, text="Restore defaults", command=lambda: self.set_values(Preferences())).pack(side="left")
-        ttk.Button(buttons, text="Apply", command=self._apply).pack(side="right")
-        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right", padx=4)
-        ttk.Button(buttons, text="OK", command=self._ok, default="active").pack(side="right")
+        ttk.Separator(self.body, orient="horizontal").pack(fill="x")
+        buttons = ttk.Frame(self.body, padding=(14, 10), style="Footer.TFrame")
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Restore defaults", style="Link.TButton", cursor="hand2",
+                   command=lambda: self.set_values(Preferences())).pack(side="left")
+        ttk.Button(buttons, text="OK", command=self._ok, default="active", style="Accent.TButton",
+                   width=8).pack(side="right")
+        ttk.Button(buttons, text="Apply", command=self._apply).pack(side="right", padx=6)
+        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
         self.bind("<Escape>", lambda _e: self.destroy())
         self.set_values(prefs)
         self._place()
 
+    # ------------------------------------------------------------ helpers
+    @staticmethod
+    def _card(parent, title: str) -> ttk.Labelframe:
+        """A rounded-looking card of related settings on the white page."""
+        card = ttk.Labelframe(parent, text=title, padding=(14, 8, 14, 12), style="Card.TLabelframe")
+        card.pack(fill="x", pady=(10, 0))
+        return card
+
+    @staticmethod
+    def _check(parent, text: str, var: tk.Variable, **kw) -> ttk.Checkbutton:
+        return ttk.Checkbutton(parent, text=text, variable=var, style="Surface.TCheckbutton", **kw)
+
+    @staticmethod
+    def _text(parent, text: str = "", muted: bool = False, **kw) -> ttk.Label:
+        return ttk.Label(parent, text=text, style="Surface.TLabel" if muted else "SurfaceText.TLabel", **kw)
+
     # --------------------------------------------------------------- tabs
-    def _general(self, parent, clear_recent, clear_filters, open_data_folder) -> ttk.Frame:
-        f = ttk.Frame(parent, padding=12)
-        ttk.Checkbutton(f, text="Reopen what I was viewing last time (otherwise the app starts on an empty page)",
-                        variable=self.v["reopen"]).grid(row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(f, text="Recent list keeps").grid(row=1, column=0, sticky="w", pady=(10, 0))
-        row = ttk.Frame(f)
-        row.grid(row=1, column=1, sticky="w", pady=(10, 0))
+    def _general(self, page, clear_recent, clear_filters, open_data_folder) -> None:
+        start = self._card(page, "Start-up and Recent")
+        self._check(start, "Reopen what I was viewing last time (otherwise the app starts on an empty page)",
+                    self.v["reopen"]).grid(row=0, column=0, columnspan=2, sticky="w")
+        self._text(start, "Recent list keeps").grid(row=1, column=0, sticky="w", pady=(10, 0))
+        row = ttk.Frame(start, style="Surface.TFrame")
+        row.grid(row=1, column=1, sticky="w", pady=(10, 0), padx=(12, 0))
         ttk.Spinbox(row, from_=LIMITS["recent_limit"][0], to=LIMITS["recent_limit"][1], width=5,
                     textvariable=self.v["recent_limit"]).pack(side="left")
-        ttk.Label(row, text="items (pinned items are always kept)", style="Muted.TLabel").pack(side="left", padx=6)
+        self._text(row, "items (pinned items are always kept)", muted=True).pack(side="left", padx=6)
 
-        data = ttk.LabelFrame(f, text="Saved data", padding=(10, 6))
-        data.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        data = self._card(page, "Saved data")
         for label, callback, question in (
             ("Clear recent list (keeps pinned items)", clear_recent, "Clear the unpinned items from the Recent list?"),
             ("Clear saved filters", clear_filters, "Remove the filters saved for every database?"),
@@ -97,41 +141,34 @@ class SettingsDialog(_Modal):
         if open_data_folder:
             ttk.Button(data, text="Open app data folder (settings, error log)", command=open_data_folder).pack(
                 anchor="w", pady=2)
-        f.columnconfigure(1, weight=1)
-        return f
 
-    def _account(self, parent) -> ttk.Frame:
-        f = ttk.Frame(parent, padding=12)
-        account = ttk.LabelFrame(f, text="Account", padding=(10, 6))
-        account.pack(fill="x")
-        self.account_label = ttk.Label(account, justify="left", wraplength=460)
+    def _account(self, page) -> None:
+        account = self._card(page, "Signed in")
+        self.account_label = self._text(account, justify="left", wraplength=480)
         self.account_label.pack(anchor="w")
-        row = ttk.Frame(account)
-        row.pack(anchor="w", pady=(8, 2))
+        row = ttk.Frame(account, style="Surface.TFrame")
+        row.pack(anchor="w", pady=(10, 0))
         self.sign_in_btn = ttk.Button(row, text="Sign in…", command=self._do_sign_in)
         self.sign_in_btn.pack(side="left")
         self.sign_out_btn = ttk.Button(row, text="Sign out", command=self._do_sign_out)
         self.sign_out_btn.pack(side="left", padx=6)
 
-        options = ttk.LabelFrame(f, text="Login options", padding=(10, 6))
-        options.pack(fill="x", pady=(12, 0))
-        ttk.Checkbutton(options, text="Keep me signed in on this computer (Windows Credential Manager)",
-                        variable=self.v["remember_sign_in"], command=self._sync_remember).pack(anchor="w")
-        self.auto_box = ttk.Checkbutton(options, text="Sign in automatically when the app starts",
-                                        variable=self.v["auto_sign_in"])
-        self.auto_box.pack(anchor="w", pady=(4, 0))
-        method_row = ttk.Frame(options)
-        method_row.pack(anchor="w", pady=(8, 0))
-        ttk.Label(method_row, text="Sign-in window opens on").pack(side="left")
+        options = self._card(page, "Sign-in options")
+        self._check(options, "Keep me signed in on this computer (Windows Credential Manager)",
+                    self.v["remember_sign_in"], command=self._sync_remember).pack(anchor="w")
+        self.auto_box = self._check(options, "Sign in automatically when the app starts", self.v["auto_sign_in"])
+        self.auto_box.pack(anchor="w", pady=(6, 0))
+        method_row = ttk.Frame(options, style="Surface.TFrame")
+        method_row.pack(anchor="w", pady=(10, 0))
+        self._text(method_row, "Sign-in window opens on").pack(side="left")
         ttk.Combobox(method_row, textvariable=self.v["login_method"], state="readonly", width=34,
-                     values=[label for label, _ in METHODS]).pack(side="left", padx=6)
-        ttk.Checkbutton(options, text="Signing out also clears the Notion login in the sign-in window",
-                        variable=self.v["clear_browser"]).pack(anchor="w", pady=(8, 0))
-        ttk.Label(options, style="Muted.TLabel", wraplength=460, justify="left",
-                  text="Turning off “Keep me signed in” removes the saved sign-in when you press Apply; "
-                       "you stay signed in until the app closes.").pack(anchor="w", pady=(8, 0))
+                     values=[label for label, _ in METHODS]).pack(side="left", padx=10)
+        self._check(options, "Signing out also clears the Notion login in the sign-in window",
+                    self.v["clear_browser"]).pack(anchor="w", pady=(10, 0))
+        self._text(options, "Turning off “Keep me signed in” removes the saved sign-in when you press Apply; "
+                            "you stay signed in until the app closes.", muted=True, wraplength=480,
+                   justify="left").pack(anchor="w", pady=(10, 0))
         self.refresh_account()
-        return f
 
     def refresh_account(self) -> None:
         self.account_label.configure(text="\n".join(self._account_status()))
@@ -156,100 +193,95 @@ class SettingsDialog(_Modal):
     def _sync_remember(self) -> None:
         self.auto_box.state(["!disabled"] if self.v["remember_sign_in"].get() else ["disabled"])
 
-    def _appearance(self, parent) -> ttk.Frame:
-        f = ttk.Frame(parent, padding=12)
-        ttk.Label(f, text="Theme").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(f, textvariable=self.v["theme"], state="readonly", width=28,
-                     values=[label for _, label in themes.CHOICES]).grid(row=0, column=1, sticky="w")
-        ttk.Label(f, text="Preview text size").grid(row=1, column=0, sticky="w", pady=(8, 0))
-        size = ttk.Frame(f)
-        size.grid(row=1, column=1, sticky="w", pady=(8, 0))
+    def _appearance(self, page) -> None:
+        theme_card = self._card(page, "Theme")
+        self.theme_picker = ThemePicker(theme_card, self.v["theme"])
+        self.theme_picker.pack(anchor="w")
+        reading = self._card(page, "Reading")
+        self._text(reading, "Text size").grid(row=0, column=0, sticky="w")
+        size = ttk.Frame(reading, style="Surface.TFrame")
+        size.grid(row=0, column=1, sticky="w", padx=(12, 0))
         ttk.Spinbox(size, from_=LIMITS["preview_font_size"][0], to=LIMITS["preview_font_size"][1], width=5,
                     textvariable=self.v["font_size"]).pack(side="left")
-        ttk.Label(size, text="pt", style="Muted.TLabel").pack(side="left", padx=4)
-        ttk.Checkbutton(f, text="Format Markdown typed into Notion (## headings, - lists, **bold**…)",
-                        variable=self.v["markdown"]).grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        ttk.Checkbutton(f, text="Preview notes and pages on hover", variable=self.v["hover"],
-                        command=self._sync_hover).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Label(f, text="Hover delay").grid(row=4, column=0, sticky="w", pady=(8, 0))
-        delay = ttk.Frame(f)
-        delay.grid(row=4, column=1, sticky="w", pady=(8, 0))
+        self._text(size, "pt", muted=True).pack(side="left", padx=4)
+        self._check(reading, "Format Markdown typed into Notion (## headings, - lists, **bold**…)",
+                    self.v["markdown"]).grid(row=1, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        self._check(reading, "Preview notes and pages on hover", self.v["hover"],
+                    command=self._sync_hover).grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self._text(reading, "Hover delay").grid(row=3, column=0, sticky="w", pady=(10, 0))
+        delay = ttk.Frame(reading, style="Surface.TFrame")
+        delay.grid(row=3, column=1, sticky="w", pady=(10, 0), padx=(12, 0))
         self.delay_box = ttk.Spinbox(delay, from_=LIMITS["hover_delay_ms"][0], to=LIMITS["hover_delay_ms"][1],
                                      increment=100, width=6, textvariable=self.v["hover_delay"])
         self.delay_box.pack(side="left")
-        ttk.Label(delay, text="ms", style="Muted.TLabel").pack(side="left", padx=4)
-        return f
+        self._text(delay, "ms", muted=True).pack(side="left", padx=4)
 
-    def _export(self, parent) -> ttk.Frame:
-        f = ttk.Frame(parent, padding=12)
-        ttk.Label(f, text="Defaults for the Export dialog:", style="Muted.TLabel").grid(
-            row=0, column=0, columnspan=3, sticky="w")
+    def _export(self, page) -> None:
+        f = self._card(page, "File")
         for r, (label, var, options) in enumerate((("Format", "fmt", FORMATS), ("Layout", "layout", LAYOUTS),
-                                                   ("Export", "scope", SCOPES)), start=1):
-            ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", pady=(6, 0))
+                                                   ("Export", "scope", SCOPES))):
+            self._text(f, label).grid(row=r, column=0, sticky="w", pady=(0 if r == 0 else 8, 0))
             ttk.Combobox(f, textvariable=self.v[var], state="readonly", width=34,
-                         values=[o[0] for o in options]).grid(row=r, column=1, columnspan=2, sticky="w", pady=(6, 0))
-        for r, (text, var) in enumerate((("Include database properties", "props"),
-                                         ("Include page content", "body"),
-                                         ("Format Markdown typed into Notion", "export_md")), start=4):
-            ttk.Checkbutton(f, text=text, variable=self.v[var]).grid(row=r, column=0, columnspan=3, sticky="w",
-                                                                     pady=(4, 0))
-        ttk.Label(f, text="Default folder").grid(row=7, column=0, sticky="w", pady=(10, 0))
-        ttk.Entry(f, textvariable=self.v["export_dir"], width=34).grid(row=7, column=1, sticky="ew", pady=(10, 0))
-        ttk.Button(f, text="Browse…", command=self._browse).grid(row=7, column=2, padx=(4, 0), pady=(10, 0))
-        ttk.Label(f, text="Leave empty to use Documents.", style="Muted.TLabel").grid(row=8, column=1, sticky="w")
+                         values=[o[0] for o in options]).grid(row=r, column=1, columnspan=2, sticky="w",
+                                                              pady=(0 if r == 0 else 8, 0), padx=(12, 0))
+        self._text(f, "Default folder").grid(row=3, column=0, sticky="w", pady=(10, 0))
+        ttk.Entry(f, textvariable=self.v["export_dir"], width=34).grid(row=3, column=1, sticky="ew", pady=(10, 0),
+                                                                       padx=(12, 0))
+        ttk.Button(f, text="Browse…", command=self._browse).grid(row=3, column=2, padx=(6, 0), pady=(10, 0))
+        self._text(f, "Leave empty to use Documents.", muted=True).grid(row=4, column=1, sticky="w", padx=(12, 0))
         f.columnconfigure(1, weight=1)
-        return f
+        content = self._card(page, "Content")
+        for text, var in (("Include database properties", "props"), ("Include page content", "body"),
+                          ("Format Markdown typed into Notion", "export_md")):
+            self._check(content, text, self.v[var]).pack(anchor="w", pady=2)
 
-    def _changelog(self, parent, view_change_logs) -> ttk.Frame:
-        f = ttk.Frame(parent, padding=12)
-        for r, (text, var) in enumerate((
+    def _changelog(self, page, view_change_logs) -> None:
+        when = self._card(page, "When to write a log")
+        for text, var in (
                 ("Write a change log when workspaces are refreshed (F5)", "cl_enabled"),
                 ("Write a change log when a page or database is loaded or reloaded (Ctrl+R)", "cl_feeds"),
                 ("Compare the notes inside databases, not only the list of pages", "cl_rows"),
                 ("Compare each note's page content and log it in full when it changes", "cl_contents"),
-                ("Write a log even when nothing changed", "cl_always"))):
-            ttk.Checkbutton(f, text=text, variable=self.v[var]).grid(row=r, column=0, columnspan=4, sticky="w",
-                                                                     pady=(0 if r == 0 else 4, 0))
-        ttk.Label(f, text="Log folder").grid(row=5, column=0, sticky="w", pady=(12, 0))
-        ttk.Entry(f, textvariable=self.v["cl_dir"], width=40).grid(row=5, column=1, sticky="ew", pady=(12, 0))
-        ttk.Button(f, text="Browse…", command=self._browse_logs).grid(row=5, column=2, padx=(4, 0), pady=(12, 0))
-        ttk.Button(f, text="Open", command=self._open_logs).grid(row=5, column=3, padx=(4, 0), pady=(12, 0))
-        ttk.Label(f, text=f"Leave empty to use {changelog.default_log_dir()}", style="Muted.TLabel",
-                  wraplength=420, justify="left").grid(row=6, column=1, columnspan=3, sticky="w")
-        ttk.Label(f, style="Muted.TLabel", wraplength=520, justify="left",
-                  text="Logs cover your own and guest workspaces and list pages, databases and notes that were "
-                       "added, renamed, edited or removed, and who made each change when Notion shares it. File "
-                       "names show the workspace and the time, e.g. “Change log - Acme Corp (guest) - 2026-10-08 "
-                       "14-32-05.md”. The first refresh of a workspace records a starting point.").grid(
-            row=7, column=0, columnspan=4, sticky="w", pady=(12, 0))
+                ("Write a log even when nothing changed", "cl_always")):
+            self._check(when, text, self.v[var]).pack(anchor="w", pady=2)
+        f = self._card(page, "Where")
+        self._text(f, "Log folder").grid(row=0, column=0, sticky="w")
+        ttk.Entry(f, textvariable=self.v["cl_dir"], width=40).grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        ttk.Button(f, text="Browse…", command=self._browse_logs).grid(row=0, column=2, padx=(6, 0))
+        ttk.Button(f, text="Open", command=self._open_logs).grid(row=0, column=3, padx=(6, 0))
+        self._text(f, f"Leave empty to use {changelog.default_log_dir()}", muted=True, wraplength=420,
+                   justify="left").grid(row=1, column=1, columnspan=3, sticky="w", padx=(12, 0))
+        self._text(f, "Logs cover your own and guest workspaces and list pages, databases and notes that were "
+                      "added, renamed, edited or removed, and who made each change when Notion shares it. File "
+                      "names show the workspace and the time, e.g. “Change log - Acme Corp (guest) - 2026-10-08 "
+                      "14-32-05.md”. The first refresh of a workspace records a starting point.", muted=True,
+                   wraplength=520, justify="left").grid(row=2, column=0, columnspan=4, sticky="w", pady=(10, 0))
         if view_change_logs:
             ttk.Button(f, text="View change logs…", command=view_change_logs).grid(
-                row=8, column=0, columnspan=2, sticky="w", pady=(12, 0))
+                row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
         f.columnconfigure(1, weight=1)
-        return f
 
-    def _offline(self, parent, offline_info, clear_offline) -> ttk.Frame:
-        f = ttk.Frame(parent, padding=12)
-        ttk.Checkbutton(f, text="Keep a copy of what I open, to read it without a connection",
-                        variable=self.v["off_enabled"], command=self._sync_offline).pack(anchor="w")
-        self.off_contents_box = ttk.Checkbutton(
-            f, text="Also save every note's page content when a page or database loads (slower, uses more space)",
-            variable=self.v["off_contents"])
-        self.off_contents_box.pack(anchor="w", pady=(4, 0))
-        ttk.Label(f, style="Muted.TLabel", wraplength=520, justify="left",
-                  text="Copies are kept in a local SQLite database, per account. When Notion cannot be reached, "
-                       "the app opens them instead (the title says “saved copy”). Press F5 to reconnect. Change "
-                       "logs are only written while online.").pack(anchor="w", pady=(12, 0))
+    def _offline(self, page, offline_info, clear_offline) -> None:
+        keep = self._card(page, "Saved copies")
+        self._check(keep, "Keep a copy of what I open, to read it without a connection", self.v["off_enabled"],
+                    command=self._sync_offline).pack(anchor="w")
+        self.off_contents_box = self._check(
+            keep, "Also save every note's page content when a page or database loads (slower, uses more space)",
+            self.v["off_contents"])
+        self.off_contents_box.pack(anchor="w", pady=(6, 0))
+        self._text(keep, "Copies are kept in a local SQLite database, per account. When Notion cannot be reached, "
+                         "the app opens them instead (the title says “saved copy”). Press F5 to reconnect. Change "
+                         "logs are only written while online.", muted=True, wraplength=520,
+                   justify="left").pack(anchor="w", pady=(10, 0))
+        stored = self._card(page, "On this computer")
         self._offline_info = offline_info
-        self.off_info = ttk.Label(f, wraplength=520, justify="left")
-        self.off_info.pack(anchor="w", pady=(12, 0))
+        self.off_info = self._text(stored, wraplength=520, justify="left")
+        self.off_info.pack(anchor="w")
         if clear_offline:
-            ttk.Button(f, text="Delete all offline copies…", command=lambda: self._confirm(
+            ttk.Button(stored, text="Delete all offline copies…", command=lambda: self._confirm(
                 "Delete every saved copy (all accounts) from this computer?",
-                lambda: (clear_offline(), self._refresh_offline()))).pack(anchor="w", pady=(12, 0))
+                lambda: (clear_offline(), self._refresh_offline()))).pack(anchor="w", pady=(10, 0))
         self._refresh_offline()
-        return f
 
     def _refresh_offline(self) -> None:
         self.off_info.configure(text=self._offline_info() if self._offline_info else "")
@@ -350,6 +382,78 @@ class SettingsDialog(_Modal):
     def _ok(self) -> None:
         self._apply()
         self.destroy()
+
+
+class ThemePicker(ttk.Frame):
+    """Settings → Appearance: a small picture of the app in each theme; clicking one picks it.
+    The choice is kept in ``var`` as the theme's label (like the old drop-down list)."""
+
+    W, H = 138, 100
+
+    def __init__(self, master, var: tk.StringVar, columns: int = 4) -> None:
+        super().__init__(master, style="Surface.TFrame")
+        self.var = var
+        order = sorted(themes.CHOICES, key=lambda c: {themes.SYSTEM: 0, themes.EVERNOTE.key: 1}.get(c[0], 2))
+        self.cards: dict[str, tk.Canvas] = {}
+        self.hovered = ""
+        for n, (key, label) in enumerate(order):
+            c = tk.Canvas(self, width=self.W, height=self.H, highlightthickness=0, borderwidth=0, cursor="hand2",
+                          takefocus=True)
+            c.grid(row=n // columns, column=n % columns, padx=(0, 10), pady=(0, 10))
+            c.bind("<Button-1>", lambda _e, lab=label: var.set(lab))
+            c.bind("<space>", lambda _e, lab=label: var.set(lab))
+            c.bind("<Enter>", lambda _e, k=key: self._hover(k))
+            c.bind("<Leave>", lambda _e: self._hover(""))
+            self.cards[key] = c
+        self.labels = dict(themes.CHOICES)
+        var.trace_add("write", lambda *_: self.redraw())
+        self.redraw()
+
+    def _hover(self, key: str) -> None:
+        self.hovered = key
+        self.redraw()
+
+    def redraw(self) -> None:
+        ui = theming.current()
+        for key, c in self.cards.items():
+            c.delete("all")
+            c.configure(background=ui.surface)
+            selected = self.labels[key] == self.var.get()
+            outline = ui.accent if selected else (ui.strong_border if key == self.hovered else ui.border)
+            _round_rect(c, 1, 1, self.W - 2, self.H - 2, 10, fill=ui.surface, outline=outline,
+                        width=2 if selected else 1)
+            if key == themes.SYSTEM:
+                _preview(c, 9, 9, self.W - 9, self.H - 32, themes.EVERNOTE, right=themes.DARK)
+            else:
+                _preview(c, 9, 9, self.W - 9, self.H - 32, themes.THEMES[key])
+            name = "System" if key == themes.SYSTEM else self.labels[key]
+            c.create_text(11, self.H - 17, text=name, anchor="w", fill=ui.text, font=(theming.ui_family(), 9))
+            if selected:
+                x, y = self.W - 20, self.H - 17
+                c.create_oval(x - 8, y - 8, x + 8, y + 8, fill=ui.accent, outline="")
+                c.create_line(x - 4, y, x - 1, y + 3, x + 4, y - 3, fill=ui.accent_text, width=2,
+                              capstyle="round", joinstyle="round")
+
+
+def _preview(c: tk.Canvas, x0: int, y0: int, x1: int, y1: int, t, right=None) -> None:
+    """A tiny picture of the app: sidebar, note list with a selected card, a page with an accent button."""
+    w, h = x1 - x0, y1 - y0
+    side, lst = x0 + w * 0.22, x0 + w * 0.52
+    c.create_rectangle(x0, y0, side, y1, fill=t.side_bg, outline="")
+    c.create_rectangle(side, y0, lst, y1, fill=t.list_bg, outline="")
+    c.create_rectangle(lst, y0, x1, y1, fill=t.surface, outline="")
+    if right is not None:
+        c.create_rectangle((lst + x1) / 2, y0, x1, y1, fill=right.surface, outline="")
+    c.create_line(lst, y0, lst, y1, fill=t.border)
+    for i in range(3):
+        c.create_rectangle(x0 + 4, y0 + 7 + i * 8, side - 5, y0 + 9 + i * 8, fill=t.side_muted, outline="")
+    c.create_rectangle(side + 4, y0 + 5, lst - 4, y0 + 18, fill=t.surface, outline=t.accent)
+    c.create_rectangle(side + 4, y0 + 23, side + (lst - side) * 0.7, y0 + 26, fill=t.muted, outline="")
+    ink = t.text if right is None else t.muted
+    c.create_rectangle(lst + 6, y0 + 7, lst + (x1 - lst) * 0.75, y0 + 11, fill=ink, outline="")
+    c.create_rectangle(lst + 6, y0 + 16, lst + (x1 - lst) * 0.55, y0 + 19, fill=t.muted, outline="")
+    c.create_rectangle(lst + 6, y1 - 12, lst + (x1 - lst) * 0.4, y1 - 5, fill=t.accent, outline="")
+    c.create_rectangle(x0, y0, x1, y1, outline=t.border if t.dark else "#e3e6ea")
 
 
 def _label(options, value) -> str:

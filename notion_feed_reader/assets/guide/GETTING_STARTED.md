@@ -173,16 +173,17 @@ its title and fields edited here, so nothing is lost; edit its page content in N
 
 ## Step 8: Settings and themes
 
-Open **File → Settings…** (or **Ctrl+,**, or **Settings** at the foot of the sidebar).
+Open **File → Settings…** (or **Ctrl+,**, or **Settings** at the foot of the sidebar). Pick a section
+on the left; press **Apply** or **OK** to use your changes, or **Restore defaults** to start over.
 
-![Settings: Account tab](images/settings.png)
+![Settings: Account](images/settings.png)
 
 - **General:** whether to reopen what you were viewing last time (off by default: the app starts on an
   empty page), how many recent items to keep, and clear the recent list or saved filters.
 - **Account:** who you are signed in as, **Sign in… / Switch account…**, **Sign out**, and login options:
   keep me signed in, sign in automatically, and which tab the sign-in window opens on.
-- **Appearance:** **Theme** (System, Light, Dark, Sepia, Ocean, High contrast, Evernote style), preview
-  text size,
+- **Appearance:** **Theme**: click a picture of the app in System, Evernote style, Light, Dark, Sepia,
+  Ocean or High contrast; text size,
   Markdown formatting and hover previews.
 - **Export:** the defaults for the export window and your default export folder.
 - **Change log:** turn change logs on or off and choose the folder they are saved in (Step 9).
