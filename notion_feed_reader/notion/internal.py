@@ -140,11 +140,12 @@ class InternalNotionClient(InternalWriter):
             self.session.headers["x-notion-active-user-header"] = user_id
 
     # ------------------------------------------------------------------ HTTP
-    def _post(self, endpoint: str, payload: dict, retries: int = 4) -> dict:
+    def _post(self, endpoint: str, payload: dict, retries: int = 4, headers: Optional[dict] = None) -> dict:
         delay = 1.0
         for attempt in range(retries + 1):
             try:
-                resp = self.session.post(f"{self.host}/api/v3/{endpoint}", json=payload, timeout=self.timeout)
+                resp = self.session.post(f"{self.host}/api/v3/{endpoint}", json=payload, timeout=self.timeout,
+                                         headers=headers)
             except requests.RequestException as exc:
                 # No connection at all: one retry is enough (offline, saved copies take over quickly).
                 if attempt == retries or (isinstance(exc, requests.ConnectionError) and attempt >= 1):
@@ -162,8 +163,11 @@ class InternalNotionClient(InternalWriter):
             if resp.status_code >= 400:
                 msg = resp.text[:300]
                 try:
-                    msg = resp.json().get("message", msg)
-                except ValueError:
+                    body = resp.json()
+                    # "message" is generic ("Something went wrong."); "debugMessage" says what Notion objected to.
+                    parts = [str(body.get(k)) for k in ("message", "name", "debugMessage") if body.get(k)]
+                    msg = " | ".join(dict.fromkeys(parts)) or msg
+                except (ValueError, AttributeError):
                     pass
                 raise NotionError(f"{endpoint} failed ({resp.status_code}): {msg}")
             try:

@@ -88,8 +88,9 @@ def _internal(role="editor"):
     c = InternalNotionClient("tok", "u1")
     sent = []
 
-    def post(endpoint, payload):
+    def post(endpoint, payload, retries=4, headers=None):
         sent.append((endpoint, payload))
+        assert headers == {"x-notion-space-id": SPACE}
         return {}
     c._post = post
     c.store.merge({
@@ -118,24 +119,36 @@ def test_new_note_in_a_database_is_one_transaction():
                                                                "Tags": "UI, API", "Release date": "2026-10-28",
                                                                "Done": "yes"}, md))
     [(endpoint, payload)] = sent
-    assert endpoint == "saveTransactions"
+    assert endpoint == "saveTransactionsFanout"  # what Notion's web app uses now
     ops = payload["transactions"][0]["operations"]
     assert payload["transactions"][0]["spaceId"] == SPACE
     page = ops[0]["args"]
     assert ops[0]["command"] == "set" and page["id"] == page_id and page["type"] == "page"
     assert (page["parent_id"], page["parent_table"]) == ("c1", "collection") and page["created_by_id"] == "u1"
-    props = page["properties"]
-    assert props["title"] == [["Version 2.0"]]
+    assert page["space_id"] == SPACE and page["version"] == 1
+    assert page["properties"] == {"title": [["Version 2.0"]]}  # a plain set is accepted for the title only
+
+    def prop_ops(block_id):
+        """Other properties go through Notion's "high-level" updateBlockPropertyValue operation."""
+        out = {}
+        for op in ops:
+            if op["pointer"]["id"] == block_id and op["command"] == "updateBlockPropertyValue":
+                assert op["path"][0] == "properties" and op["args"]["primitiveOp"]["command"] == "set"
+                out[op["path"][1]] = op["args"]["primitiveOp"]["args"]
+        return out
+    props = prop_ops(page_id)
     assert props["v1"] == [["2.0 "], ["beta", [["i"]]]]  # Markdown in a text field becomes formatting
     assert props["st"] == [["Done"]] and props["tg"] == [["UI,API"]] and props["dn"] == [["Yes"]]
     assert props["rd"] == [["‣", [["d", {"type": "date", "start_date": "2026-10-28"}]]]]
+    assert not any(op["command"] == "set" and op["path"][:1] == ["properties"] and op["path"] != ["properties", "title"]
+                   for op in ops)
     blocks = [op["args"] for op in ops if op["command"] == "set" and op["args"].get("parent_id") == page_id]
     assert [b["type"] for b in blocks] == ["sub_header", "bulleted_list", "to_do", "code", "table"]
     assert blocks[1]["properties"]["title"] == [["Sync", [["b"]]], [" retries"]]
-    assert blocks[2]["properties"]["checked"] == [["Yes"]]
-    assert blocks[3]["properties"]["language"] == [["python"]]
+    assert prop_ops(blocks[2]["id"]) == {"checked": [["Yes"]]}
+    assert prop_ops(blocks[3]["id"]) == {"language": [["python"]]}
     rows = [op["args"] for op in ops if op["command"] == "set" and op["args"].get("type") == "table_row"]
-    assert [list(r["properties"].values()) for r in rows] == [[[["A"]], [["B"]]], [[["1"]], [["2"]]]]
+    assert [list(prop_ops(r["id"]).values()) for r in rows] == [[[["A"]], [["B"]]], [[["1"]], [["2"]]]]
     order = [op["args"] for op in ops if op["command"] == "listAfter" and op["pointer"]["id"] == page_id]
     assert [o.get("after") for o in order][1:] == [b["id"] for b in blocks][:-1]  # kept in order
 
@@ -149,8 +162,9 @@ def test_editing_a_note_replaces_its_page_content_only_when_it_can():
     ops = sent[-1][1]["transactions"][0]["operations"]
     assert {"pointer": {"table": "block", "id": "old1", "spaceId": SPACE}, "path": [], "command": "update",
             "args": {"alive": False}} in ops
-    assert any(op["command"] == "set" and op["path"] == ["properties", "st"] and op["args"] == [["In progress"]]
-               for op in ops)
+    assert {"pointer": {"table": "block", "id": note, "spaceId": SPACE}, "path": ["properties", "st"],
+            "command": "updateBlockPropertyValue",
+            "args": {"primitiveOp": {"command": "set", "args": [["In progress"]]}}} in ops
     assert any(op["command"] == "set" and isinstance(op["args"], dict)
                and op["args"].get("properties", {}).get("title") == [["New text"]] for op in ops)
     entry.blocks.append(Block(type="child_database"))
@@ -200,3 +214,31 @@ def test_cards_show_the_descriptive_text_and_the_date():
     assert title == "Untitled" and snippet.endswith("…") and len(snippet) <= 140 and details == ""
     from notion_feed_reader.notes import card_parts
     assert card_parts(feed, entry)[2:] == ("2026-10-21", "In progress")  # date and status apart, for the label
+
+
+def test_notion_errors_say_what_was_wrong_and_old_endpoints_are_not_used(monkeypatch):
+    """A rejected save shows Notion's debugMessage; a 404 from the new endpoint falls back to saveTransactions."""
+    import requests
+    from notion_feed_reader.notion import NotionError
+
+    class Resp:
+        def __init__(self, status, body):
+            self.status_code, self._body, self.headers, self.text = status, body, {}, str(body)
+
+        def json(self):
+            return self._body
+
+    c, _ = _internal()
+    del c._post  # use the real request code with a fake HTTP session
+    calls = []
+
+    def fake_post(url, json=None, timeout=None, headers=None):
+        calls.append(url.rsplit("/", 1)[1])
+        if url.endswith("saveTransactionsFanout"):
+            return Resp(404, {"message": "Not found"})
+        return Resp(400, {"message": "Something went wrong.", "name": "ValidationError",
+                          "debugMessage": "Block property value updates must use high-level property operations."})
+    monkeypatch.setattr(c.session, "post", fake_post)
+    with pytest.raises(NotionError, match="high-level property operations") as err:
+        c.create_note(_feed(), NoteDraft("x"))
+    assert calls == ["saveTransactionsFanout", "saveTransactions"] and "submitTransaction" not in str(err.value)

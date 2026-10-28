@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.0.1] - 2026-10-28
+
+### Fixed
+- **Saving notes with "Sign in with Notion"** failed with `saveTransactions failed (400): Something went
+  wrong`, followed by `submitTransaction failed (404)`. Notion's web API has changed: writes now go to
+  `saveTransactionsFanout` with the workspace header, and field values (and block properties such as a
+  to-do's tick or a code block's language) must be written with Notion's `updateBlockPropertyValue`
+  operation instead of a plain `set`. The retired `submitTransaction` fallback is removed. When Notion
+  still refuses a save, the message now includes Notion's own explanation (its `debugMessage`) instead of
+  only "Something went wrong".
+
+### Changed
+- **Tkinter edition matches the new design** more closely: one consistent look in every theme (the native
+  "vista" style is no longer used for *Light*), slim scroll bars without arrows that hide when there is
+  nothing to scroll, flat tool buttons, a segmented **Cards / Table** switch, soft text-box outlines that
+  turn green with the focus, flat tabs in Settings, and the note editor laid out like the PyQt6 edition
+  (formatting bar on top, white page with a borderless title, grey footer with Cancel / Save to Notion).
+  The sidebar gives *Guest workspaces* more room.
+
 ## [2.0.0] - 2026-10-28
 
 A new look for both editions, designed as a mockup first and then built.

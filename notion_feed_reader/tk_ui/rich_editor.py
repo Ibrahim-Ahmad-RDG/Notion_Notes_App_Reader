@@ -65,12 +65,11 @@ class TkRichEditor(ttk.Frame):
         self.pending: dict[str, bool] = {}  # inline styles switched on/off for the next typed characters
         self._fonts: set[str] = set()
         self.read_only = False
-        t = self.text = tk.Text(self, wrap="word", undo=True, padx=14, pady=10, relief="flat", borderwidth=1,
-                                highlightthickness=1, spacing1=3, spacing3=3, width=40)
+        t = self.text = tk.Text(self, wrap="word", undo=True, padx=2, pady=10, relief="flat", borderwidth=0,
+                                highlightthickness=0, spacing1=3, spacing3=3, width=40)
         sb = ttk.Scrollbar(self, orient="vertical", command=t.yview)
-        t.configure(yscrollcommand=sb.set)
+        t.configure(yscrollcommand=theming.autohide(sb))
         t.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
         self._configure_tags()
         t.bind("<KeyPress>", self._on_key)
         t.bind("<Return>", self._on_enter)
