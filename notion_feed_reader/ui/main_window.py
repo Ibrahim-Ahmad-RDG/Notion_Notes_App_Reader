@@ -13,7 +13,7 @@ from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSplitter, QTableView,
-    QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QListView, QStackedWidget, QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from notion_feed_reader import APP_NAME, __version__, auth, changelog
@@ -35,6 +35,9 @@ from notion_feed_reader.ui.filter_panel import FilterPanel
 from notion_feed_reader.ui.guide_dialog import GuideDialog
 from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.offline_dialog import OfflineDialog, size_text
+from notion_feed_reader.ui.note_cards import NoteCardDelegate
+from notion_feed_reader.ui.note_editor import NoteEditorPanel
+from notion_feed_reader.notes import Permission
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
 from notion_feed_reader.ui.theming import ThemeManager, preview_css
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
@@ -64,6 +67,9 @@ class MainWindow(QMainWindow):
         self.feedlog_lock = threading.Lock()  # one feed change-log check at a time (same snapshot files)
         self.offline_store = open_store(log_dir())       # offline library (SQLite)
         self.offline_task: Optional[Task] = None         # "Save for offline use" download
+        self.feed_permission: Optional[Permission] = None  # may this account add/edit notes in the feed?
+        self.select_after_load = ""                      # note to select once the feed reloads (after saving)
+        self.edit_when_loaded = ""                       # note to open in the editor once its content loads
         self.prefs = Preferences.load(self._qget)
         self.export_options = self.prefs.export_options
 
@@ -103,6 +109,10 @@ class MainWindow(QMainWindow):
         self.act_settings = QAction("Settings…", self, triggered=self.open_settings, shortcut=QKeySequence("Ctrl+,"))
         self.act_changelog = QAction("Change logs…", self, triggered=self.open_change_logs,
                                      shortcut=QKeySequence("Ctrl+L"))
+        self.act_new_note = QAction("New note", self, triggered=self.new_note, shortcut=QKeySequence("Ctrl+N"))
+        self.act_edit_note = QAction("Edit note", self, triggered=self.edit_note, shortcut=QKeySequence("F2"))
+        self.act_new_note.setEnabled(False)
+        self.act_edit_note.setEnabled(False)
         self.act_save_offline = QAction("Save for offline use", self, triggered=lambda: self.save_for_offline(),
                                         shortcut=QKeySequence("Ctrl+Shift+S"))
         self.act_offline_library = QAction("Offline library…", self, triggered=self.open_offline_library,
@@ -118,6 +128,9 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         file_menu.addAction(self.act_export)
         file_menu.addAction(self.act_save_offline)
+        file_menu.insertActions(file_menu.actions()[0] if file_menu.actions() else None,
+                                [self.act_new_note, self.act_edit_note])
+        file_menu.insertSeparator(file_menu.actions()[2])
         file_menu.addSeparator()
         file_menu.addAction(self.act_settings)
         file_menu.addSeparator()
@@ -223,17 +236,24 @@ class MainWindow(QMainWindow):
         self.resizeDocks([dock], [360], Qt.Orientation.Horizontal)
 
     def _build_central(self) -> None:
+        """Evernote-style: the note list (cards, or the table) in the middle, the open note on the right."""
         self.feed_title = QLabel(f"<h2>{START_TITLE}</h2>")
         self.feed_title.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.feed_title.setOpenExternalLinks(True)
+        self.feed_title.setWordWrap(True)
+        self.new_note_btn = QPushButton("＋ New note")
+        self.new_note_btn.setToolTip("Add a note to this page or database (Ctrl+N)")
+        self.new_note_btn.clicked.connect(self.new_note)
+        self.new_note_btn.setEnabled(False)
 
         self.filter_edit = QLineEdit()
-        self.filter_edit.setPlaceholderText("Filter by any column (version, date, title…)")
+        self.filter_edit.setPlaceholderText("Search notes…")
         self.filter_edit.setClearButtonEnabled(True)
         check_all = QPushButton("Tick shown")
         check_all.clicked.connect(lambda: self.model.set_checked(self.proxy.visible_entries(), True))
         check_none = QPushButton("Untick all")
         check_none.clicked.connect(lambda: self.model.set_checked(self.model.entries, False))
+        self.tick_buttons = [check_all, check_none]
         self.count_label = QLabel("")
         self.filters_btn = QToolButton()
         self.filters_btn.setText("Filters")
@@ -244,13 +264,31 @@ class MainWindow(QMainWindow):
         self.filter_panel.set_feed(None, [])
         self.filters_btn.toggled.connect(self._on_filters_toggled)
         self.filter_panel.changed.connect(self._apply_filters)
+        self.view_cards = QToolButton()
+        self.view_cards.setText("Cards")
+        self.view_cards.setToolTip("Show notes as cards")
+        self.view_table = QToolButton()
+        self.view_table.setText("Table")
+        self.view_table.setToolTip("Show notes as a table with every field")
+        for b in (self.view_cards, self.view_table):
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+        self.view_cards.clicked.connect(lambda: self._set_view("cards"))
+        self.view_table.clicked.connect(lambda: self._set_view("table"))
 
+        head = QHBoxLayout()
+        head.addWidget(self.feed_title, 1)
+        head.addWidget(self.new_note_btn, 0, Qt.AlignmentFlag.AlignTop)
         bar = QHBoxLayout()
         bar.addWidget(self.filter_edit, 1)
         bar.addWidget(self.filters_btn)
-        bar.addWidget(check_all)
-        bar.addWidget(check_none)
-        bar.addWidget(self.count_label)
+        bar.addWidget(self.view_cards)
+        bar.addWidget(self.view_table)
+        counts = QHBoxLayout()
+        counts.addWidget(check_all)
+        counts.addWidget(check_none)
+        counts.addStretch(1)
+        counts.addWidget(self.count_label)
 
         self.model = EntriesModel(self)
         self.model.interpret_markdown = self.act_markdown.isChecked()
@@ -277,28 +315,80 @@ class MainWindow(QMainWindow):
         copy_rows.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         self.table.addAction(copy_rows)
 
+        # Cards: the same notes, the same selection, drawn like Evernote's note list.
+        self.card_delegate = NoteCardDelegate(self)
+        self.cards = QListView()
+        self.cards.setModel(self.proxy)
+        self.cards.setModelColumn(0)
+        self.cards.setSelectionModel(self.table.selectionModel())
+        self.cards.setItemDelegate(self.card_delegate)
+        self.cards.setUniformItemSizes(True)
+        self.cards.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.cards.customContextMenuRequested.connect(self._cards_menu)
+        self.cards.doubleClicked.connect(lambda _i: self.edit_note())
+        self.list_stack = QStackedWidget()
+        self.list_stack.addWidget(self.cards)
+        self.list_stack.addWidget(self.table)
+
+        middle = QWidget()
+        ml = QVBoxLayout(middle)
+        ml.setContentsMargins(0, 0, 4, 0)
+        ml.addLayout(head)
+        ml.addLayout(bar)
+        ml.addWidget(self.filter_panel)
+        ml.addLayout(counts)
+        ml.addWidget(self.list_stack, 1)
+        self.middle = middle
+
+        # The open note: read it, or edit it in place.
         self.preview = QTextBrowser()
         self.preview.setOpenExternalLinks(True)
         self.preview.setHtml(_start_html())
+        self.access_label = QLabel("")
+        self.access_label.setWordWrap(True)
+        self.open_btn = QPushButton("Open in Notion")
+        self.open_btn.clicked.connect(self._open_selected_in_notion)
+        self.edit_btn = QPushButton("✏ Edit")
+        self.edit_btn.setToolTip("Edit this note (F2)")
+        self.edit_btn.clicked.connect(self.edit_note)
+        self.edit_btn.setEnabled(False)
+        reader = QWidget()
+        rl = QVBoxLayout(reader)
+        rl.setContentsMargins(4, 0, 0, 0)
+        rbar = QHBoxLayout()
+        rbar.addWidget(self.access_label, 1)
+        rbar.addWidget(self.open_btn)
+        rbar.addWidget(self.edit_btn)
+        rl.addLayout(rbar)
+        rl.addWidget(self.preview, 1)
+        self.editor = NoteEditorPanel()
+        self.editor.save_requested.connect(self._save_note)
+        self.editor.cancelled.connect(self._leave_editor)
+        self.note_stack = QStackedWidget()
+        self.note_stack.addWidget(reader)
+        self.note_stack.addWidget(self.editor)
 
-        top = QWidget()
-        tl = QVBoxLayout(top)
-        tl.setContentsMargins(0, 0, 0, 0)
-        tl.addWidget(self.feed_title)
-        tl.addLayout(bar)
-        tl.addWidget(self.filter_panel)
-        tl.addWidget(self.table, 1)
-
-        splitter = QSplitter(Qt.Orientation.Vertical)
-        splitter.addWidget(top)
-        splitter.addWidget(self.preview)
-        splitter.setSizes([420, 420])
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(middle)
+        splitter.addWidget(self.note_stack)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([440, 760])
 
         central = QWidget()
         cl = QVBoxLayout(central)
         cl.setContentsMargins(8, 0, 8, 0)
         cl.addWidget(splitter)
         self.setCentralWidget(central)
+        self._set_view(str(self.settings.value("note_view", "cards")))
+
+    def _set_view(self, view: str) -> None:
+        cards = view != "table"
+        self.list_stack.setCurrentWidget(self.cards if cards else self.table)
+        (self.view_cards if cards else self.view_table).setChecked(True)
+        for b in self.tick_buttons:
+            b.setVisible(not cards)
+        self.settings.setValue("note_view", "cards" if cards else "table")
 
     # --------------------------------------------------------------- session
     def start(self) -> None:
@@ -424,6 +514,11 @@ class MainWindow(QMainWindow):
 
     def _clear_feed(self) -> None:
         """Back to the empty start page: no feed, no table, no preview, no filters."""
+        if self.editing:
+            self._leave_editor(force=True)
+        self.feed_permission = None
+        self._permission_feed_id = None
+        self.card_delegate.feed = None
         self.feed = None
         self.loading_bodies.clear()
         self.model.set_feed(None)
@@ -686,8 +781,14 @@ class MainWindow(QMainWindow):
                 if self.prefs.offline_enabled and self.prefs.offline_contents:
                     self.save_for_offline(quiet=True)
             self._remember_recent(feed)
-            if self.proxy.rowCount():
-                self.table.selectRow(0)
+            self.card_delegate.feed = feed
+            self._check_permission(feed)
+            target = self.select_after_load.replace("-", "")
+            self.select_after_load = ""
+            rows = [r for r in range(self.proxy.rowCount())
+                    if target and self.proxy.data(self.proxy.index(r, 0), ENTRY_ROLE).id.replace("-", "") == target]
+            if rows or self.proxy.rowCount():
+                self.table.selectRow(rows[0] if rows else 0)
 
         def fail(exc: Exception) -> None:
             self.feed_title.setText(f"<h2>{START_TITLE}</h2>" if not self.feed else
@@ -725,6 +826,7 @@ class MainWindow(QMainWindow):
 
     def _on_selection(self, _selected: QItemSelection = None, _deselected: QItemSelection = None) -> None:
         entry = self._current_entry()
+        self._update_note_buttons()
         if not entry:
             return
         self._show_entry(entry)
@@ -741,6 +843,11 @@ class MainWindow(QMainWindow):
             self.loading_bodies.discard(id(e))
             if self._current_entry() is e:
                 self._show_entry(e)
+                if self.edit_when_loaded == e.id:
+                    self.edit_when_loaded = ""
+                    self.statusBar().clearMessage()
+                    self.edit_note()
+            self.cards.viewport().update()  # a card's snippet may come from the page content
             self.hover.refresh(("entry", e.id))
 
         def fail(exc: Exception, e=entry) -> None:
@@ -1101,6 +1208,128 @@ class MainWindow(QMainWindow):
             self.changelog_dialog.deleteLater()
             self.changelog_dialog = None
 
+    # ------------------------------------------------------------------ notes
+    def _check_permission(self, feed: Feed) -> None:
+        """Ask Notion (in the background) whether this account may add and edit notes in ``feed``."""
+        if getattr(self, "_permission_feed_id", None) != feed.id:  # same database reloaded: keep it meanwhile
+            self.feed_permission = None
+        self._permission_feed_id = feed.id
+        self._update_note_buttons()
+        if self.offline or feed.saved_at:
+            self.feed_permission = Permission(False, "Offline: saved copies can be read but not changed.")
+            self._update_note_buttons()
+            return
+
+        def ok(permission) -> None:
+            if self.feed is feed:
+                self.feed_permission = permission
+                self._update_note_buttons()
+
+        def fail(exc: Exception) -> None:
+            if self.feed is feed:
+                self.feed_permission = Permission(False, f"Could not check your access: {exc}")
+                self._update_note_buttons()
+
+        check = getattr(self.source, "permission", None)
+        if check is None:
+            ok(Permission(False, "This sign-in method cannot add or edit notes."))
+            return
+        self.runner.run(check, feed, on_done=ok, on_failed=fail)
+
+    @property
+    def editing(self) -> bool:
+        return self.note_stack.currentWidget() is self.editor
+
+    def _update_note_buttons(self) -> None:
+        perm = self.feed_permission
+        can = bool(self.feed and perm and perm.can_write and not self.offline and not self.editing)
+        entry = self._current_entry()
+        self.new_note_btn.setEnabled(can)
+        self.act_new_note.setEnabled(can)
+        self.edit_btn.setEnabled(can and entry is not None)
+        self.act_edit_note.setEnabled(can and entry is not None)
+        reason = perm.reason if perm and not perm.can_write else ""
+        self.access_label.setText(f"<span style='color:palette(placeholder-text)'>🔒 Read only</span>" if reason else "")
+        self.access_label.setToolTip(reason)
+        for w in (self.new_note_btn, self.edit_btn):
+            w.setToolTip(reason or w.toolTip())
+
+    def new_note(self) -> None:
+        if not (self.feed and self.feed_permission and self.feed_permission.can_write) or self.editing:
+            if self.feed_permission and self.feed_permission.reason:
+                self.statusBar().showMessage(self.feed_permission.reason, 10000)
+            return
+        self.editor.start_new(self.feed)
+        self._enter_editor()
+
+    def edit_note(self) -> None:
+        entry = self._current_entry()
+        if not (entry and self.feed and self.feed_permission and self.feed_permission.can_write) or self.editing:
+            return
+        if not entry.body_loaded:  # open the editor once the page content is here
+            self.edit_when_loaded = entry.id
+            self.statusBar().showMessage("Loading the note's page content…")
+            self._ensure_body(entry)
+            return
+        self.editor.start_edit(self.feed, entry)
+        self._enter_editor()
+
+    def _enter_editor(self) -> None:
+        self.note_stack.setCurrentWidget(self.editor)
+        self.middle.setEnabled(False)  # one note at a time: save or cancel first
+        self._update_note_buttons()
+
+    def _confirm_leave_editor(self) -> bool:
+        if not self.editing or not self.editor.dirty or not self.isVisible():  # hidden: nobody to ask
+            return True
+        return QMessageBox.question(self, "Unsaved changes", "Discard the changes to this note?") \
+            == QMessageBox.StandardButton.Yes
+
+    def _leave_editor(self, force: bool = False) -> None:
+        if not force and not self._confirm_leave_editor():
+            return
+        self.note_stack.setCurrentIndex(0)
+        self.middle.setEnabled(True)
+        self.editor.dirty = False
+        self._update_note_buttons()
+
+    def _save_note(self, draft) -> None:
+        feed, entry, source = self.feed, self.editor.entry, self.source
+        if not (feed and source):
+            return
+        self.editor.set_busy(True)
+
+        def save():
+            return source.update_note(feed, entry, draft) if entry else source.create_note(feed, draft)
+
+        def ok(page_id) -> None:
+            self._leave_editor(force=True)
+            self.statusBar().showMessage(f"Saved “{draft.title.strip()}” to Notion.", 8000)
+            self.select_after_load = page_id or (entry.id if entry else "")
+            self.load_feed(feed.id)
+
+        def fail(exc: Exception) -> None:
+            self.editor.set_busy(False)
+            log_exception(type(exc), exc, exc.__traceback__)
+            QMessageBox.warning(self, "Could not save the note", str(exc))
+
+        self.runner.run(save, on_done=ok, on_failed=fail)
+
+    def _cards_menu(self, pos) -> None:
+        index = self.cards.indexAt(pos)
+        entry = self.proxy.data(index, ENTRY_ROLE) if index.isValid() else None
+        menu = QMenu(self)
+        if entry:
+            self.table.selectRow(index.row())
+            menu.addAction(self.act_edit_note)
+        menu.addAction(self.act_new_note)
+        if entry:
+            menu.addSeparator()
+            menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(entry.url))).setEnabled(bool(entry.url))
+            menu.addAction("Copy title", lambda: self._copy(entry.title, "Title"))
+            menu.addAction("Copy link", lambda: self._copy(entry.url)).setEnabled(bool(entry.url))
+        menu.exec(self.cards.viewport().mapToGlobal(pos))
+
     # ---------------------------------------------------------------- offline
     def _offline_info(self) -> str:
         feeds = self.offline_store.saved_feeds(self.account_name) if self.account_name else []
@@ -1248,6 +1477,9 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        if not self._confirm_leave_editor():
+            event.ignore()
+            return
         self.settings.setValue("geometry", self.saveGeometry())
         self.housekeeping()
         if self.offline_task:

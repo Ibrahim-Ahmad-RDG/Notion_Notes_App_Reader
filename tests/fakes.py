@@ -62,3 +62,38 @@ class FakeSource:
             Block(type="paragraph", rich_text=[RichText("## Pasted heading")]),
             Block(type="paragraph", rich_text=[RichText("- **pasted** bullet")]),
         ]
+
+
+class WritableSource(FakeSource):
+    """FakeSource that also accepts new and edited notes (kept in memory), like a Notion account with edit access."""
+
+    def __init__(self, can_write: bool = True, reason: str = "Your access is “can view”."):
+        self.can_write, self.reason = can_write, reason
+        self.created: list = []   # (feed id, draft)
+        self.updated: list = []   # (entry id, draft)
+        self.extra: list[Entry] = []
+
+    def permission(self, feed):
+        from notion_feed_reader.notes import Permission
+        return Permission(self.can_write, "" if self.can_write else self.reason)
+
+    def create_note(self, feed, draft):
+        from notion_feed_reader.notes import validate
+        draft = validate(feed, draft)
+        self.created.append((feed.id, draft))
+        new_id = f"new{len(self.created)}"
+        self.extra.append(Entry(id=new_id, title=draft.title, url=f"https://www.notion.so/{new_id}",
+                                properties={n: draft.fields.get(n, "") for n in feed.property_names},
+                                property_types=feed.property_types, blocks=draft.blocks()))
+        return new_id
+
+    def update_note(self, feed, entry, draft):
+        from notion_feed_reader.notes import validate
+        self.updated.append((entry.id, validate(feed, draft)))
+        return entry.id
+
+    def load_feed(self, target_id):
+        feed = super().load_feed(target_id)
+        feed.property_options = {"Version": []}
+        feed.entries += self.extra
+        return feed

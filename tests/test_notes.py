@@ -183,3 +183,18 @@ def test_official_api_new_note_request():
     assert props["Done"] == {"checkbox": False}
     texts = body["children"][1]["paragraph"]["rich_text"]
     assert [len(t["text"]["content"]) for t in texts] == [2000, 500]  # Notion's 2000-character limit
+
+
+
+def test_cards_show_the_descriptive_text_and_the_date():
+    from notion_feed_reader.notes import card_text
+    types = {"Version": "text", "Description": "text", "Date": "date", "Status": "status"}
+    feed = Feed(id="db", title="Release Notes", property_names=list(types), property_types=types)
+    entry = Entry(id="e1", title="Version 2.5.0", properties={
+        "Version": "2.5.0", "Description": "## Fixes\n- **Bulk upload** works with large files", "Date": "2026-10-21",
+        "Status": "In progress"})
+    assert card_text(feed, entry) == ("Version 2.5.0", "Fixes · Bulk upload works with large files",
+                                      "2026-10-21 · In progress")
+    bare = Entry(id="e2", title="", properties={}, blocks=[Block(type="paragraph", rich_text=[RichText("Body " * 40)])])
+    title, snippet, details = card_text(feed, bare)
+    assert title == "Untitled" and snippet.endswith("…") and len(snippet) <= 140 and details == ""

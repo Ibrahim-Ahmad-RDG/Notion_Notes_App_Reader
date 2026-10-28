@@ -41,9 +41,10 @@ class NoteDraft:
     fields: dict[str, str] = field(default_factory=dict)   # field name -> value as typed
     markdown: str = ""
     content_editable: bool = True  # False: keep the note's page content as it is (only title/fields change)
+    prepared_blocks: Optional[list[Block]] = None  # content from the rich editor (instead of Markdown)
 
     def blocks(self) -> list[Block]:
-        return parse_markdown(self.markdown)
+        return self.prepared_blocks if self.prepared_blocks is not None else parse_markdown(self.markdown)
 
 
 @dataclass
@@ -101,7 +102,7 @@ def validate(feed: Feed, draft: NoteDraft) -> NoteDraft:
             value = ", ".join(picked)
         tidy[name] = value
     return NoteDraft(title, tidy, draft.markdown.strip("\n") + ("\n" if draft.markdown.strip() else ""),
-                     draft.content_editable)
+                     draft.content_editable, draft.prepared_blocks)
 
 
 def unsupported_blocks(blocks: Optional[list[Block]]) -> list[str]:
@@ -196,3 +197,32 @@ def insert_markdown(kind: str, text: str, start: int, end: int, url: str = "") -
         first = start + len(before) + 4
         return new, first, first + 4  # "code" selected, ready to type over
     return new, caret, caret
+
+
+# ------------------------------------------------------------------ note cards
+def card_text(feed: Feed, entry: Entry, snippet_chars: int = 140) -> tuple[str, str, str]:
+    """(title, snippet, details) for a note card in the note list, Evernote style.
+
+    The snippet is the first filled-in text field (e.g. Description), or the start of the page
+    content once it is loaded; details are the note's date and its status or first choice field.
+    """
+    from notion_feed_reader.markdown_text import strip_markdown
+    from notion_feed_reader.models import plain_text
+
+    # The longest text field is the descriptive one (a "Version" field holds "2.5.0", a "Description" a sentence).
+    texts = [strip_markdown(entry.properties[n]) for n in feed.property_names
+             if feed.property_types.get(n) in ("text", "rich_text") and entry.properties.get(n, "").strip()]
+    snippet = max(texts, key=len) if texts else ""
+    if not snippet and entry.blocks:
+        snippet = " ".join(plain_text(b.rich_text) for b in entry.blocks if b.rich_text)
+    snippet = " ".join(snippet.split())
+    if len(snippet) > snippet_chars:
+        snippet = snippet[:snippet_chars - 1].rstrip() + "…"
+    date = next((entry.properties[n] for n in feed.property_names
+                 if feed.property_types.get(n) == "date" and entry.properties.get(n)), "")
+    if not date:
+        when = entry.last_edited_time or entry.created_time
+        date = when.strftime("%Y-%m-%d") if when else ""
+    tag = next((entry.properties[n] for n in feed.property_names
+                if feed.property_types.get(n) in ("status", "select") and entry.properties.get(n)), "")
+    return entry.title or "Untitled", snippet, " · ".join(p for p in (date, tag) if p)

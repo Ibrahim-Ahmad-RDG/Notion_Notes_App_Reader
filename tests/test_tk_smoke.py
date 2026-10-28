@@ -344,8 +344,9 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert viewer.folder == tmp_path / "my logs" and viewer.list.size() == 0
     app.prefs.changelog_always = True
     app.reload_feed()
-    _wait(root, lambda: viewer.list.size() == 1)
-    assert viewer.list.get(0).endswith("Altodata (guest) · DW Release Notes")
+    # A workspace check started earlier may also log here; wait for the feed's own log.
+    _wait(root, lambda: any(viewer.list.get(i).endswith("Altodata (guest) · DW Release Notes")
+                            for i in range(viewer.list.size())))
     viewer.destroy()
 
     # Housekeeping on close: the feed on screen is cleared and not reopened; the next start is empty.
