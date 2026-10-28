@@ -30,6 +30,30 @@ def png(colour: str, mask: bytes, size: int) -> bytes:
             + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
 
+def layered_png(layers: list[tuple[str, bytes]], size: int) -> bytes:
+    """Several masks in their own colours, laid over each other in order, as one RGBA PNG."""
+    rgba = [[0.0, 0.0, 0.0, 0.0] for _ in range(size * size)]
+    for colour, mask in layers:
+        c = colour.lstrip("#")
+        r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+        for i, a in enumerate(mask):
+            if not a:
+                continue
+            fa = a / 255
+            px = rgba[i]
+            out_a = fa + px[3] * (1 - fa)
+            for k, v in enumerate((r, g, b)):
+                px[k] = (v * fa + px[k] * px[3] * (1 - fa)) / out_a
+            px[3] = out_a
+    rows = b"".join(b"\x00" + bytes(int(round(v if k < 3 else v * 255)) for px in rgba[y * size:(y + 1) * size]
+                                    for k, v in enumerate(px)) for y in range(size))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
 def icon_size(root: tk.Misc, base: int = 16) -> int:
     """The stored size closest to ``base`` px at the screen's scaling (16 px at 100 %, 20 at 125 %...)."""
     try:
@@ -80,6 +104,7 @@ class Icons:
 
     def refresh(self, theme: Theme) -> None:
         self.theme = theme
+        self._check_boxes(theme)
         alive = []
         for item in self._bound:
             try:
@@ -88,6 +113,36 @@ class Icons:
             except tk.TclError:  # the widget was destroyed
                 pass
         self._bound = alive
+
+    def _mask(self, name: str, size: int) -> bytes:
+        if (name, size) not in self._masks:
+            self._masks[(name, size)] = zlib.decompress(base64.b64decode(MASKS[name][size]))
+        return self._masks[(name, size)]
+
+    def _layered(self, layers: list[tuple[str, str]]) -> tk.PhotoImage:
+        key = ("+".join(f"{n}:{c}" for n, c in layers), "", self.size)
+        if key not in self._cache:
+            data = layered_png([(c, self._mask(n, self.size)) for n, c in layers], self.size)
+            self._cache[key] = tk.PhotoImage(master=self.root, data=base64.b64encode(data), format="png")
+        return self._cache[key]
+
+    def _check_boxes(self, t: Theme) -> None:
+        """Check boxes like the PyQt6 edition: a rounded box, filled green with a white tick when ticked."""
+        from tkinter import ttk
+        off = self._layered([("checkbox_fill", t.input), ("checkbox", t.strong_border)])
+        on = self._layered([("checkbox_fill", t.accent), ("tick", t.accent_text)])
+        off_dis = self._layered([("checkbox_fill", t.alt_row), ("checkbox", t.border)])
+        on_dis = self._layered([("checkbox_fill", t.strong_border), ("tick", t.surface)])
+        style = ttk.Style(self.root)
+        element = f"Box{t.key}.indicator"  # one element per theme: ttk cannot redefine an element
+        if element not in style.element_names():
+            style.element_create(element, "image", off, ("disabled", "selected", on_dis), ("selected", on),
+                                 ("disabled", off_dis), sticky="", padding=(0, 0, 8, 0))
+            self._keep = getattr(self, "_keep", []) + [off, on, off_dis, on_dis]
+        style.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
+            (element, {"side": "left", "sticky": ""}),
+            ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
+                ("Checkbutton.label", {"sticky": "nswe"})]})]})])
 
     def _apply(self, widget, name, role, disabled, selected) -> None:
         widget.configure(image=self.spec(name, role, disabled, selected), compound="left")

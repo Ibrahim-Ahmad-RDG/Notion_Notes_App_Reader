@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.2.0] - 2026-10-28
+
+### Changed
+- **Redesigned Settings**, in both editions (designed as a mockup first): sections listed on the left with
+  icons instead of tabs; each page has a title, a line saying what it is for, and its settings in rounded
+  cards (*Start-up and Recent*, *Saved data*, *Signed in*, *Sign-in options*, *Theme*, *Reading*,
+  *File*, *Content*, *When to write a log*, *Where*, *Saved copies*, *On this computer*); a footer with
+  **Restore defaults** as a link and a green **OK**.
+- **Theme pictures**: Settings → Appearance shows a small picture of the app in each theme; click one to
+  choose it.
+- **Right-click menus** (and the menu bar's menus): line icons beside the commands (Open in Notion,
+  Copy, Edit note, Pin, Export…), the theme's colours, and rounded corners in the PyQt6 edition.
+- **Check boxes** are green with a white tick in both editions.
+- The icon drawings now live in the app (`notion_feed_reader/icon_shapes.py`) and are shared by both
+  editions.
+
 ## [2.1.1] - 2026-10-28
 
 ### Fixed

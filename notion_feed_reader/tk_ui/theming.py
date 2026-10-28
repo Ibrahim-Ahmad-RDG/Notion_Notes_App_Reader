@@ -226,6 +226,68 @@ def _modern_styles(style: ttk.Style, t: Theme, native: bool) -> None:
                     indicatormargin=(0, 0, 6, 0))
     style.configure("TRadiobutton", indicatorbackground=t.input, indicatorforeground=t.accent,
                     indicatormargin=(0, 0, 6, 0))
+    # Green ticks, like the PyQt6 edition.
+    style.map("TCheckbutton", indicatorbackground=[("disabled", t.alt_row), ("selected", t.accent)],
+              indicatorforeground=[("disabled", t.muted), ("selected", t.accent_text)])
+
+    # Settings: section list, pages without tabs, cards, a link-style button.
+    style.configure("SettingsSide.TFrame", background=t.window)
+    style.configure("SettingsHeading.TLabel", background=t.window, foreground=t.text, font=(family, 14, "bold"))
+    style.configure("SettingsNav.Toolbutton", background=t.window, foreground=t.muted, bordercolor=t.window,
+                    lightcolor=t.window, darkcolor=t.window, anchor="w", padding=(10, 7), relief="flat",
+                    focuscolor=t.window, width=18)
+    style.map("SettingsNav.Toolbutton", background=[("selected", t.surface), ("active", t.hover)],
+              foreground=[("selected", t.text), ("active", t.text)],
+              bordercolor=[("selected", t.border), ("active", t.hover)],
+              lightcolor=[("selected", t.surface), ("active", t.hover)],
+              darkcolor=[("selected", t.surface), ("active", t.hover)])
+    style.configure("Pages.TNotebook", background=t.surface, bordercolor=t.surface, lightcolor=t.surface,
+                    darkcolor=t.surface, borderwidth=0, tabmargins=0, padding=0)
+    style.layout("Pages.TNotebook.Tab", [])  # no tab strip: the section list picks the page
+    style.configure("SettingsTitle.TLabel", background=t.surface, foreground=t.text, font=(family, 15, "bold"))
+    style.configure("Card.TLabelframe", background=t.surface, bordercolor=t.border, lightcolor=t.surface,
+                    darkcolor=t.surface, relief="solid", borderwidth=1)
+    style.configure("Card.TLabelframe.Label", background=t.surface, foreground=t.muted,
+                    font=(family, 9, "bold"))
+    style.configure("Link.TButton", background=t.window, foreground=t.link, bordercolor=t.window,
+                    lightcolor=t.window, darkcolor=t.window, relief="flat", padding=(2, 4), focuscolor=t.window)
+    style.map("Link.TButton", background=[("active", t.window), ("pressed", t.window)],
+              foreground=[("active", t.accent_hover)], bordercolor=[("active", t.window)],
+              lightcolor=[("active", t.window)], darkcolor=[("active", t.window)])
+
+
+_icons = None  # the app's Icons, for menu icons (set by the app)
+
+
+def set_icons(icons) -> None:
+    global _icons
+    _icons = icons
+
+
+def style_menu(menu: tk.Menu, t: Theme | None = None) -> tk.Menu:
+    """Theme colours and line icons for a Tk menu (Tk draws popup menus itself on Windows, so they follow).
+    Sub-menus are styled too. Returns the menu, so ``style_menu(menu).tk_popup(...)`` works."""
+    from notion_feed_reader import icon_shapes
+    t = t or _current
+    try:
+        menu.configure(background=t.surface, foreground=t.text, activebackground=t.accent_tint,
+                       activeforeground=t.text, disabledforeground=t.muted, selectcolor=t.accent,
+                       relief="flat", borderwidth=1, activeborderwidth=0, font=(ui_family(), 10))
+        last = menu.index("end")
+    except tk.TclError:
+        return menu
+    for i in range(0 if last is None else last + 1):
+        kind = menu.type(i)
+        if kind == "cascade":
+            style_menu(menu.nametowidget(menu.entrycget(i, "menu")), t)
+        if kind not in ("command", "cascade") or _icons is None:
+            continue
+        name = icon_shapes.menu_icon(menu.entrycget(i, "label"))
+        if name:
+            menu.entryconfigure(i, image=_icons.image(name, t.muted), compound="left")
+        elif kind == "command":
+            menu.entryconfigure(i, image=_icons.image("blank", t.muted), compound="left")  # keep labels aligned
+    return menu
 
 
 def autohide(sb: ttk.Scrollbar):

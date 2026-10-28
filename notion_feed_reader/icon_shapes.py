@@ -42,8 +42,43 @@ ICONS = {
     "chevron": '<path d="m7 10 5 5 5-5"/>',
     "account": '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     "appearance": '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="#000"/>',
+    "blank": '',
+    "checkbox": '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/>',
+    "checkbox_fill": '<rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="#000"/>',
+    "tick": '<path d="m7.5 12.5 3 3 6-7"/>',
     "check": '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    "cut": '<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.2 15.8 19 4M15.8 15.8 5 4"/>',
+    "paste": '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 9h6M9 13h6M9 17h3"/>',
+    "trash": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    "refresh": '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+    "help": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17.5v.01"/>',
+    "signout": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/>',
+    "signin": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M8 17l5-5-5-5M13 12H3"/>',
+    "select": '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/>'
+              '<path d="M9 9h6v6H9z"/>',
 }
+
+
+# Menu commands -> icon, matched on the start of the command's name (case, "&" and "…" ignored).
+MENU_ICONS = [
+    ("open in notion", "external"), ("copy link", "link"), ("copy", "copy"), ("cut", "cut"), ("paste", "paste"),
+    ("select all", "select"), ("edit note", "edit"), ("new note", "plus"), ("load into", "database"),
+    ("open", "page"), ("pin to top", "pin"), ("unpin", "pin"), ("remove", "trash"), ("clear", "trash"),
+    ("delete", "trash"), ("export", "export"), ("save for offline", "offline"), ("offline library", "offline"),
+    ("change logs", "history"), ("settings", "settings"), ("account", "account"), ("sign in", "signin"),
+    ("sign out", "signout"), ("exit", "signout"), ("refresh", "refresh"), ("reload", "refresh"),
+    ("getting started", "help"), ("about", "help"), ("tick", "todo"), ("untick", "todo"), ("theme", "appearance"),
+    ("inline code", "code"), ("link", "link"), ("bulleted list", "bullet"), ("numbered list", "number"),
+    ("to-do", "todo"), ("quote", "quote"), ("callout", "callout"), ("code block", "codeblock"),
+    ("table", "table"), ("divider", "divider"), ("image", "image"),
+]
+
+
+def menu_icon(label: str) -> str:
+    """The icon for a menu command, or "" (headings like Bold or H1 have none)."""
+    text = label.replace("&", "").replace("…", "").strip().lower()
+    return next((icon for start, icon in MENU_ICONS if text.startswith(start)), "")
 
 
 def svg(name: str, colour: str = "#000", stroke: float = 2.0, shift: float = 0.0) -> str:
