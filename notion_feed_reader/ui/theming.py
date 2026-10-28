@@ -5,7 +5,7 @@ from typing import Optional
 
 from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPalette
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
 from notion_feed_reader import themes
 from notion_feed_reader.themes import Theme
@@ -43,6 +43,27 @@ def palette(t: Theme) -> QPalette:
     return p
 
 
+_current: Theme = themes.EVERNOTE
+
+
+def current_theme() -> Theme:
+    """The theme the app is shown in (for widgets that paint themselves)."""
+    return _current
+
+
+def _indicator_image(t: Theme) -> str:
+    """A check mark in the accent text colour, as a PNG file for the check-box style (QSS needs a file)."""
+    import tempfile
+    from pathlib import Path
+    from notion_feed_reader.ui import icons
+    folder = Path(tempfile.gettempdir()) / "NotionNotesReader"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"check-{t.accent_text.lstrip('#')}.png"
+    if not path.exists():
+        icons.pixmap("check", t.accent_text, 16).toImage().save(str(path))
+    return path.as_posix()
+
+
 def sidebar_palette(t: Theme) -> QPalette:
     """The workspace sidebar's own colours (dark in the Evernote style), so tree arrows stay visible."""
     p = palette(t)
@@ -62,6 +83,7 @@ def stylesheet(t: Theme) -> str:
     Widgets opt in to special looks by object name (#sidebar, #notePane, #readerBar) or by the
     "primary" / "nav" / "section" properties.
     """
+    check = _indicator_image(t)
     return f"""
 QToolTip {{ color: {t.text}; background-color: {t.surface}; border: 1px solid {t.border}; padding: 4px; }}
 QMainWindow, QDialog {{ background: {t.window}; }}
@@ -89,11 +111,14 @@ QLineEdit[flat="true"]:focus {{ border-bottom-color: {t.accent}; }}
 QMenuBar {{ background: {t.window}; color: {t.text}; border-bottom: 1px solid {t.border}; padding: 2px 4px; }}
 QMenuBar::item {{ padding: 4px 10px; border-radius: 6px; background: transparent; }}
 QMenuBar::item:selected {{ background: {t.hover}; }}
-QMenu {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; padding: 4px; }}
-QMenu::item {{ padding: 6px 28px 6px 12px; border-radius: 6px; }}
+QMenu {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.strong_border}; border-radius: 10px;
+    padding: 6px; }}
+QMenu::item {{ padding: 7px 28px 7px 10px; border-radius: 6px; margin: 0 2px; }}
 QMenu::item:selected {{ background: {t.accent_tint}; color: {t.text}; }}
 QMenu::item:disabled {{ color: {t.muted}; }}
-QMenu::separator {{ height: 1px; background: {t.border}; margin: 4px 8px; }}
+QMenu::icon {{ padding-left: 10px; }}
+QMenu::separator {{ height: 1px; background: {t.border}; margin: 5px 10px; }}
+QMenu::right-arrow {{ width: 8px; height: 8px; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {t.strong_border}; border-radius: 3px; min-height: 28px; }}
@@ -151,6 +176,31 @@ QDockWidget {{ border: 0; }}
 #noteReader, #noteEditor {{ background: {t.surface}; }}
 #editorFooter {{ background: {t.window}; border-top: 1px solid {t.border}; }}
 #editorToolbar {{ border-bottom: 1px solid {t.border}; }}
+
+QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {t.strong_border}; border-radius: 4px;
+    background: {t.input}; }}
+QCheckBox::indicator:hover {{ border-color: {t.accent}; }}
+QCheckBox::indicator:checked {{ background: {t.accent}; border-color: {t.accent}; image: url({check}); }}
+QCheckBox::indicator:disabled {{ background: {t.alt_row}; border-color: {t.border}; }}
+QCheckBox::indicator:checked:disabled {{ background: {t.strong_border}; border-color: {t.strong_border}; }}
+
+#settingsSide {{ background: {t.window}; border-right: 1px solid {t.border}; }}
+QLabel#settingsHeading {{ font-size: 14pt; font-weight: 700; padding: 0 8px 12px; }}
+#settingsNav {{ background: transparent; border: 0; outline: 0; }}
+#settingsNav::item {{ color: {t.muted}; padding: 0 8px; border-radius: 8px; margin: 1px 0; }}
+#settingsNav::item:hover {{ background: {t.hover}; color: {t.text}; }}
+#settingsNav::item:selected {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; }}
+#settingsPage {{ background: {t.surface}; }}
+QLabel#settingsTitle {{ font-size: 15pt; font-weight: 700; }}
+QLabel#settingsSubtitle, QLabel#settingsHint {{ color: {t.muted}; }}
+QGroupBox#settingsCard {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+    margin-top: 26px; padding: 12px 14px 10px; }}
+QGroupBox#settingsCard::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 2px;
+    padding: 0 0 6px 0; color: {t.muted}; }}
+#settingsFooter {{ background: {t.window}; border-top: 1px solid {t.border}; }}
+QPushButton#linkButton {{ background: transparent; border: 0; color: {t.link}; padding: 6px 2px; }}
+QPushButton#linkButton:hover {{ color: {t.accent_hover}; text-decoration: underline; }}
 """
 
 
@@ -220,6 +270,8 @@ class ThemeManager(QObject):
             self.set_key(themes.SYSTEM)
 
     def _apply(self) -> None:
+        global _current
+        _current = self.theme
         self.app.setStyle("Fusion")  # Fusion honours the palette fully
         self.app.setFont(ui_font(self.app.font().pointSizeF()))
         self.app.setPalette(palette(self.theme))
@@ -230,7 +282,30 @@ class ThemeManager(QObject):
         self.changed.emit(self.theme)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        kind = event.type()
+        if isinstance(obj, QMenu):
+            if kind == QEvent.Type.Polish:  # rounded corners need a frameless, see-through window
+                obj.setWindowFlags(obj.windowFlags() | Qt.WindowType.FramelessWindowHint
+                                   | Qt.WindowType.NoDropShadowWindowHint)
+                obj.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            elif kind == QEvent.Type.Show:
+                self._menu_icons(obj)
+            return False
         # New windows and dialogs get a matching title bar when first shown.
-        if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
+        if kind == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
             themes.style_title_bar(int(obj.winId()), self.theme)
         return False
+
+    def _menu_icons(self, menu: QMenu) -> None:
+        """Line icons beside menu commands (by name), in the theme's colours."""
+        from notion_feed_reader import icon_shapes
+        from notion_feed_reader.ui import icons
+        t = self.theme
+        for action in menu.actions():
+            if action.isSeparator() or action.isCheckable():
+                continue
+            name = action.property("auto_icon") or ("" if not action.icon().isNull()
+                                                    else icon_shapes.menu_icon(action.text()))
+            if name:
+                action.setProperty("auto_icon", name)
+                action.setIcon(icons.icon(name, t.muted, disabled=t.strong_border))

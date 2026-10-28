@@ -109,6 +109,35 @@ def test_icons_are_png_images_in_the_theme_colour():
     for name, sizes in MASKS.items():
         assert set(sizes) == set(SIZES), name
         mask = zlib.decompress(base64.b64decode(sizes[16]))
-        assert len(mask) == 16 * 16 and max(mask) > 150, name  # something is drawn
+        assert len(mask) == 16 * 16 and (max(mask) > 150 or name == "blank"), name  # something is drawn
     data = png("#00782f", bytes([0, 255, 128, 64]), 2)
     assert data[:1] == bytes([0x89]) and data[1:4] == b"PNG" and b"IHDR" in data and b"IEND" in data
+
+
+def test_menu_commands_get_icons_by_name():
+    from notion_feed_reader.icon_shapes import menu_icon
+    assert menu_icon("Open in Notion") == "external" and menu_icon("Copy link") == "link"
+    assert menu_icon("Copy title") == "copy" and menu_icon("&Export…") == "export"
+    assert menu_icon("Bulleted list") == "bullet" and menu_icon("Bold") == "" and menu_icon("Heading 1") == ""
+
+
+def test_tk_menus_take_the_theme(editor):
+    """Popup menus are drawn in the theme's colours, with icons beside commands that have one."""
+    import tkinter as tk
+    from notion_feed_reader import themes
+    from notion_feed_reader.tk_ui import theming
+    from notion_feed_reader.tk_ui.icons import Icons
+    root = editor.winfo_toplevel()
+    icons = Icons(root)
+    icons.refresh(themes.DARK)
+    theming.set_icons(icons)
+    try:
+        menu = tk.Menu(root, tearoff=False)
+        menu.add_command(label="Open in Notion")
+        menu.add_command(label="Bold")
+        theming.style_menu(menu, themes.DARK)
+        assert str(menu.cget("background")) == themes.DARK.surface
+        assert str(menu.cget("activebackground")) == themes.DARK.accent_tint
+        assert menu.entrycget(0, "image") and menu.entrycget(1, "image")  # a blank one keeps labels aligned
+    finally:
+        theming.set_icons(None)

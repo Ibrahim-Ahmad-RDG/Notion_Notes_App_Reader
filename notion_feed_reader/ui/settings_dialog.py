@@ -1,19 +1,23 @@
-"""Settings dialog (PyQt6 edition)."""
+"""Settings dialog (PyQt6 edition): sections listed on the left, each page a title and cards of settings."""
 from __future__ import annotations
 
 from dataclasses import replace
 from typing import Callable, Optional
 
-from PyQt6.QtCore import Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox,
+    QTabWidget, QVBoxLayout, QWidget,
 )
 
 from notion_feed_reader import changelog, themes
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
+from notion_feed_reader.settings_pages import PAGES
+from notion_feed_reader.ui import icons, theming
+from notion_feed_reader.ui.theme_picker import ThemePicker
 
 
 class SettingsDialog(QDialog):
@@ -34,33 +38,127 @@ class SettingsDialog(QDialog):
                  clear_offline: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumWidth(560)
+        self.setObjectName("settingsDialog")
+        self.resize(900, 640)
         self._base = prefs
         self._account_status = account_status or (lambda: ["Not signed in."])
         self._is_signed_in = is_signed_in or (lambda: False)
         self._sign_in, self._sign_out = sign_in, sign_out
 
+        # The pages live in a tab widget without its tab bar; the list on the left picks the page.
         self.tabs = tabs = QTabWidget()
-        tabs.addTab(self._general_tab(clear_recent, clear_filters, open_data_folder), "General")
-        tabs.addTab(self._account_tab(), "Account")
-        tabs.addTab(self._appearance_tab(), "Appearance")
-        tabs.addTab(self._export_tab(), "Export")
-        tabs.addTab(self._changelog_tab(view_change_logs), "Change log")
-        tabs.addTab(self._offline_tab(offline_info, clear_offline), "Offline")
+        tabs.tabBar().hide()
+        tabs.setDocumentMode(True)
+        builders = {
+            "General": lambda: self._general_tab(clear_recent, clear_filters, open_data_folder),
+            "Account": self._account_tab, "Appearance": self._appearance_tab, "Export": self._export_tab,
+            "Change log": lambda: self._changelog_tab(view_change_logs),
+            "Offline": lambda: self._offline_tab(offline_info, clear_offline),
+        }
+        t = theming.current_theme()
+        self.nav = QListWidget()
+        self.nav.setObjectName("settingsNav")
+        self.nav.setIconSize(QSize(16, 16))
+        self.nav.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        for name, subtitle, icon_name in PAGES:
+            tabs.addTab(self._page(name, subtitle, builders[name]()), name)
+            item = QListWidgetItem(icons.icon(icon_name, t.muted, selected=t.accent), name)
+            item.setSizeHint(QSize(160, 36))
+            self.nav.addItem(item)
+        self.nav.currentRowChanged.connect(tabs.setCurrentIndex)
+        tabs.currentChanged.connect(self.nav.setCurrentRow)
+        self.nav.setCurrentRow(0)
+        side = QWidget()
+        side.setObjectName("settingsSide")
+        side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        side.setFixedWidth(212)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(12, 18, 12, 12)
+        heading = QLabel("Settings")
+        heading.setObjectName("settingsHeading")
+        sl.addWidget(heading)
+        sl.addWidget(self.nav, 1)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-                                   | QDialogButtonBox.StandardButton.Apply
-                                   | QDialogButtonBox.StandardButton.RestoreDefaults)
-        buttons.accepted.connect(self._ok)
-        buttons.rejected.connect(self.reject)
-        buttons.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(self._apply)
-        buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(
-            lambda: self.set_values(Preferences()))
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        body.addWidget(side)
+        body.addWidget(tabs, 1)
+
+        footer = QWidget()
+        footer.setObjectName("settingsFooter")
+        footer.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        fl = QHBoxLayout(footer)
+        fl.setContentsMargins(16, 10, 16, 10)
+        restore = QPushButton("Restore defaults")
+        restore.setObjectName("linkButton")
+        restore.setCursor(Qt.CursorShape.PointingHandCursor)
+        restore.clicked.connect(lambda: self.set_values(Preferences()))
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        apply = QPushButton("Apply")
+        apply.clicked.connect(self._apply)
+        ok = QPushButton("OK")
+        ok.setProperty("primary", True)
+        ok.setDefault(True)
+        ok.setMinimumWidth(80)
+        ok.clicked.connect(self._ok)
+        fl.addWidget(restore)
+        fl.addStretch(1)
+        for b in (cancel, apply, ok):
+            fl.addWidget(b)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(tabs)
-        layout.addWidget(buttons)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addLayout(body, 1)
+        layout.addWidget(footer)
         self.set_values(prefs)
+
+    def _page(self, title: str, subtitle: str, content: QWidget) -> QScrollArea:
+        """A settings page: its title, a line saying what it is for, then its cards of settings."""
+        page = QWidget()
+        page.setObjectName("settingsPage")
+        page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(28, 22, 28, 20)
+        lay.setSpacing(4)
+        head = QLabel(title)
+        head.setObjectName("settingsTitle")
+        sub = QLabel(subtitle)
+        sub.setObjectName("settingsSubtitle")
+        sub.setWordWrap(True)
+        lay.addWidget(head)
+        lay.addWidget(sub)
+        lay.addSpacing(10)
+        lay.addWidget(content)
+        lay.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(page)
+        for form in content.findChildren(QFormLayout):  # number boxes and lists keep a sensible width
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+            form.setHorizontalSpacing(16)
+            form.setVerticalSpacing(10)
+        for box in content.findChildren(QSpinBox):
+            box.setMinimumWidth(110)
+        return scroll
+
+    @staticmethod
+    def _card(title: str = "") -> QGroupBox:
+        """A rounded card holding related settings (a group box styled by the app's stylesheet)."""
+        box = QGroupBox(title)
+        box.setObjectName("settingsCard")
+        return box
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("settingsHint")
+        label.setWordWrap(True)
+        return label
 
     # --------------------------------------------------------------- tabs
     def _general_tab(self, clear_recent, clear_filters, open_data_folder) -> QWidget:
@@ -69,12 +167,13 @@ class SettingsDialog(QDialog):
         self.recent_limit = QSpinBox()
         self.recent_limit.setRange(*LIMITS["recent_limit"])
         self.recent_limit.setSuffix(" items")
-        form = QFormLayout()
+        start = self._card("Start-up and Recent")
+        form = QFormLayout(start)
         form.addRow(self.reopen)
         form.addRow("Recent list keeps", self.recent_limit)
-        form.addRow(QLabel("<small>Pinned items are always kept.</small>"))
+        form.addRow(self._hint("Pinned items are always kept."))
 
-        data = QGroupBox("Saved data")
+        data = self._card("Saved data")
         dl = QVBoxLayout(data)
         for label, callback, question in (
             ("Clear recent list (keeps pinned items)", clear_recent, "Clear the unpinned items from the Recent list?"),
@@ -90,14 +189,15 @@ class SettingsDialog(QDialog):
             dl.addWidget(b)
 
         layout = QVBoxLayout(w)
-        layout.addLayout(form)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addWidget(start)
         layout.addWidget(data)
-        layout.addStretch(1)
         return w
 
     def _account_tab(self) -> QWidget:
         w = QWidget()
-        account = QGroupBox("Account")
+        account = self._card("Signed in")
         al = QVBoxLayout(account)
         self.account_label = QLabel()
         self.account_label.setWordWrap(True)
@@ -112,7 +212,7 @@ class SettingsDialog(QDialog):
         al.addWidget(self.account_label)
         al.addLayout(row)
 
-        options = QGroupBox("Login options")
+        options = self._card("Sign-in options")
         self.remember_sign_in = QCheckBox("Keep me signed in on this computer (Windows Credential Manager)")
         self.auto_sign_in = QCheckBox("Sign in automatically when the app starts")
         self.login_method = QComboBox()
@@ -125,13 +225,14 @@ class SettingsDialog(QDialog):
         form.addRow(self.auto_sign_in)
         form.addRow("Sign-in window opens on", self.login_method)
         form.addRow(self.clear_browser)
-        form.addRow(QLabel("<small>Turning off <i>Keep me signed in</i> removes the saved sign-in when you "
-                           "press Apply; you stay signed in until the app closes.</small>"))
+        form.addRow(self._hint("Turning off <i>Keep me signed in</i> removes the saved sign-in when you "
+                               "press Apply; you stay signed in until the app closes."))
 
         layout = QVBoxLayout(w)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
         layout.addWidget(account)
         layout.addWidget(options)
-        layout.addStretch(1)
         self.refresh_account()
         return w
 
@@ -154,9 +255,15 @@ class SettingsDialog(QDialog):
 
     def _appearance_tab(self) -> QWidget:
         w = QWidget()
-        self.theme = QComboBox()
+        # The theme is chosen with picture cards; the (hidden) list keeps the value.
+        self.theme = QComboBox(w)
+        self.theme.setVisible(False)
         for key, label in themes.CHOICES:
             self.theme.addItem(label, key)
+        self.theme_picker = ThemePicker()
+        self.theme_picker.set_ui_theme(theming.current_theme())
+        self.theme_picker.picked.connect(lambda k: self.theme.setCurrentIndex(self.theme.findData(k)))
+        self.theme.currentIndexChanged.connect(lambda _i: self.theme_picker.select(self.theme.currentData()))
         self.font_size = QSpinBox()
         self.font_size.setRange(*LIMITS["preview_font_size"])
         self.font_size.setSuffix(" pt")
@@ -167,12 +274,20 @@ class SettingsDialog(QDialog):
         self.hover_delay.setSingleStep(100)
         self.hover_delay.setSuffix(" ms")
         self.hover.toggled.connect(self.hover_delay.setEnabled)
-        form = QFormLayout(w)
-        form.addRow("Theme", self.theme)
-        form.addRow("Preview text size", self.font_size)
+        theme_card = self._card("Theme")
+        tl = QVBoxLayout(theme_card)
+        tl.addWidget(self.theme_picker)
+        reading = self._card("Reading")
+        form = QFormLayout(reading)
+        form.addRow("Text size", self.font_size)
         form.addRow(self.markdown)
         form.addRow(self.hover)
         form.addRow("Hover delay", self.hover_delay)
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addWidget(theme_card)
+        layout.addWidget(reading)
         return w
 
     def _export_tab(self) -> QWidget:
@@ -191,21 +306,29 @@ class SettingsDialog(QDialog):
         self.body = QCheckBox("Include page content")
         self.export_md = QCheckBox("Format Markdown typed into Notion")
         self.export_dir = QLineEdit()
+        self.export_dir.setMinimumWidth(320)
         self.export_dir.setPlaceholderText("Documents (default)")
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse)
         folder = QHBoxLayout()
         folder.addWidget(self.export_dir, 1)
         folder.addWidget(browse)
-        form = QFormLayout(w)
-        form.addRow(QLabel("Defaults for the Export dialog:"))
+        what = self._card("File")
+        form = QFormLayout(what)
         form.addRow("Format", self.fmt)
         form.addRow("Layout", self.layout_combo)
         form.addRow("Export", self.scope)
-        form.addRow(self.props)
-        form.addRow(self.body)
-        form.addRow(self.export_md)
         form.addRow("Default folder", folder)
+        form.addRow(self._hint("Leave the folder empty to use Documents."))
+        content = self._card("Content")
+        cl = QVBoxLayout(content)
+        for box in (self.props, self.body, self.export_md):
+            cl.addWidget(box)
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addWidget(what)
+        layout.addWidget(content)
         return w
 
     def _changelog_tab(self, view_change_logs) -> QWidget:
@@ -218,6 +341,7 @@ class SettingsDialog(QDialog):
         self.cl_rows.toggled.connect(self.cl_contents.setEnabled)
         self.cl_always = QCheckBox("Write a log even when nothing changed")
         self.cl_dir = QLineEdit()
+        self.cl_dir.setMinimumWidth(320)
         self.cl_dir.setPlaceholderText(str(changelog.default_log_dir()))
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse_logs)
@@ -227,20 +351,18 @@ class SettingsDialog(QDialog):
         folder.addWidget(self.cl_dir, 1)
         folder.addWidget(browse)
         folder.addWidget(open_folder)
-        form = QFormLayout(w)
-        form.addRow(self.cl_enabled)
-        form.addRow(self.cl_feeds)
-        form.addRow(self.cl_rows)
-        form.addRow(self.cl_contents)
-        form.addRow(self.cl_always)
+        when = self._card("When to write a log")
+        wl = QVBoxLayout(when)
+        for box in (self.cl_enabled, self.cl_feeds, self.cl_rows, self.cl_contents, self.cl_always):
+            wl.addWidget(box)
+        where = self._card("Where")
+        form = QFormLayout(where)
         form.addRow("Log folder", folder)
-        note = QLabel(
-            "<small>Logs cover your own and guest workspaces and list pages, databases and notes that were "
+        form.addRow(self._hint(
+            "Logs cover your own and guest workspaces and list pages, databases and notes that were "
             "added, renamed, edited or removed, and who made each change when Notion shares it. File names "
             "show the workspace and the time, e.g. <i>Change log - Acme Corp (guest) - 2026-10-08 "
-            "14-32-05.md</i>. The first refresh of a workspace records a starting point.</small>")
-        note.setWordWrap(True)
-        form.addRow(note)
+            "14-32-05.md</i>. The first refresh of a workspace records a starting point."))
         if view_change_logs:
             b = QPushButton("View change logs…")
             b.clicked.connect(view_change_logs)
@@ -248,6 +370,11 @@ class SettingsDialog(QDialog):
             row.addWidget(b)
             row.addStretch(1)
             form.addRow(row)
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addWidget(when)
+        layout.addWidget(where)
         return w
 
     def _offline_tab(self, offline_info, clear_offline) -> QWidget:
@@ -260,14 +387,15 @@ class SettingsDialog(QDialog):
         self.off_info = QLabel()
         self.off_info.setWordWrap(True)
         self.off_info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        form = QFormLayout(w)
+        keep = self._card("Saved copies")
+        form = QFormLayout(keep)
         form.addRow(self.off_enabled)
         form.addRow(self.off_contents)
-        note = QLabel("<small>Copies are kept in a local SQLite database, per account. When Notion cannot be "
-                      "reached, the app opens them instead (the title says <i>saved copy</i>). Press F5 to "
-                      "reconnect. Change logs are only written while online.</small>")
-        note.setWordWrap(True)
-        form.addRow(note)
+        form.addRow(self._hint("Copies are kept in a local SQLite database, per account. When Notion cannot be "
+                               "reached, the app opens them instead (the title says <i>saved copy</i>). Press F5 "
+                               "to reconnect. Change logs are only written while online."))
+        stored = self._card("On this computer")
+        form = QFormLayout(stored)
         form.addRow(self.off_info)
         if clear_offline:
             b = QPushButton("Delete all offline copies…")
@@ -277,6 +405,11 @@ class SettingsDialog(QDialog):
             row.addWidget(b)
             row.addStretch(1)
             form.addRow(row)
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addWidget(keep)
+        layout.addWidget(stored)
         self._refresh_offline()
         return w
 

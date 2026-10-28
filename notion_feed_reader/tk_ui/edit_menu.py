@@ -12,6 +12,8 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
+from notion_feed_reader.tk_ui import theming
+
 ENTRY_CLASSES = ("TEntry", "Entry", "TCombobox", "TSpinbox", "Spinbox")
 TEXT_CLASSES = ("Text",)
 
@@ -147,7 +149,7 @@ def show_menu(event: tk.Event) -> str:
                              accelerator={"Cut": "Ctrl+X", "Copy": "Ctrl+C", "Paste": "Ctrl+V",
                                           "Select All": "Ctrl+A", "Delete": "Del"}.get(label, ""))
     try:
-        menu.tk_popup(event.x_root, event.y_root)
+        theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
     finally:
         menu.grab_release()
     return "break"

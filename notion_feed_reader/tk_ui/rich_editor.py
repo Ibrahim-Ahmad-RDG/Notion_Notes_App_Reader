@@ -666,5 +666,5 @@ class TkRichEditor(ttk.Frame):
             menu.add_separator()
             menu.add_cascade(label="Format", menu=fmt)
             menu.add_cascade(label="Insert", menu=insert)
-        menu.tk_popup(event.x_root, event.y_root)
+        theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
         return "break"

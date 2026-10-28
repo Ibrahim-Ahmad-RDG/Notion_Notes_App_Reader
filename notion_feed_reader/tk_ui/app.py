@@ -90,6 +90,7 @@ class App:
         theming.apply(root, themes.resolve(self.theme_var.get(), self._system_dark))
         self.icons = Icons(root)
         self.icons.refresh(theming.current())
+        theming.set_icons(self.icons)
         self.tree_icons: dict[tuple[str, str], str] = {}  # (tree name, item id) -> icon shown beside it
 
         root.title(f"{APP_NAME} {__version__} (Tkinter)")
@@ -131,6 +132,8 @@ class App:
         theming.apply(self.root, theme)
         self.icons.refresh(theme)
         self._refresh_tree_icons()
+        for menu in getattr(self, "bar_menus", []):
+            theming.style_menu(menu, theme)
         if hasattr(self, "access_label"):
             self._update_note_buttons()
         self.table.tag_configure("odd", background=theme.alt_row)
@@ -224,7 +227,7 @@ class App:
 
     def _post_menu(self, button: ttk.Menubutton, menu: tk.Menu) -> str:
         """Open a menu bar menu from the keyboard (Alt+F, Alt+V, Alt+H)."""
-        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+        theming.style_menu(menu).tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
         return "break"
 
     def _build_body(self) -> None:
@@ -782,7 +785,7 @@ class App:
         menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(page_url(node.id)))
         menu.add_command(label="Copy title", command=lambda: self._copy(node.title, "Title"))
         menu.add_command(label="Copy link", command=lambda: self._copy(page_url(node.id)))
-        menu.tk_popup(event.x_root, event.y_root)
+        theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
 
     def _copy(self, text: str, what: str = "Link") -> None:
         self.root.clipboard_clear()
@@ -827,7 +830,7 @@ class App:
             menu.add_command(label="Untick all", command=lambda: self._set_ticks(self.feed.entries, False))
             menu.add_command(label="Copy all shown rows", command=lambda: self._copy_rows(list(self.shown)))
         if menu.index("end") is not None:
-            menu.tk_popup(event.x_root, event.y_root)
+            theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
         return "break"
 
     # ------------------------------------------------------------------ feeds
@@ -1195,7 +1198,8 @@ class App:
                               account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
                               sign_in=self.sign_in, sign_out=self.sign_out,
                               view_change_logs=self.open_change_logs,
-                              offline_info=self._offline_info, clear_offline=self.offline_store.clear, tab=tab)
+                              offline_info=self._offline_info, clear_offline=self.offline_store.clear, tab=tab,
+                              icons=self.icons)
 
     def _account_status(self) -> list[str]:
         saved = (auth.load() is not None) if self.creds else None
@@ -1433,7 +1437,7 @@ class App:
             menu.add_command(label="Copy title", command=lambda: self._copy(entry.title, "Title"))
             menu.add_command(label="Copy link", command=lambda: self._copy(entry.url),
                              state="normal" if entry.url else "disabled")
-        menu.tk_popup(event.x_root, event.y_root)
+        theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
 
     # ---------------------------------------------------------------- offline
     def _offline_info(self) -> str:
@@ -1597,7 +1601,7 @@ class App:
             menu.add_command(label="Remove from list", command=lambda: (self.recent.remove(url), self._save_recent()))
         menu.add_command(label="Clear unpinned", command=lambda: (self.recent.clear_unpinned(), self._save_recent()),
                          state="normal" if any(not i.pinned for i in self.recent) else "disabled")
-        menu.tk_popup(event.x_root, event.y_root)
+        theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
 
     def _about(self) -> None:
         messagebox.showinfo(
