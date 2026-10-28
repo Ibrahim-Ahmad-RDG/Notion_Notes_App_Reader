@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.1.1] - 2026-10-28
+
+### Fixed
+- Tkinter edition: the note editor's formatting bar wraps into even rows of compact buttons (a wide
+  button no longer stretched the buttons in the rows below it, and the last button is no longer cut off).
+- Tkinter edition: **Cards / Table** and **Filters** keep their full width when the note list is narrow;
+  the search box takes the space that is left.
+
+### Changed
+- Guide screenshots retaken with the new icons.
+
 ## [2.1.0] - 2026-10-28
 
 ### Changed
