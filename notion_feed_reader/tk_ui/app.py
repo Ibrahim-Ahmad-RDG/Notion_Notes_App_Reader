@@ -270,13 +270,13 @@ class App:
         ttk.Label(recent_frame, text="RECENT", style="SidebarSection.TLabel").pack(anchor="w", padx=4)
         recent_box = ttk.Frame(recent_frame, style="Sidebar.TFrame")
         recent_box.pack(fill="both", expand=True, pady=(2, 8))
-        self.recent_tree = ttk.Treeview(recent_box, show="tree", selectmode="browse", columns=("when",), height=6,
+        self.recent_tree = ttk.Treeview(recent_box, show="tree", selectmode="browse", columns=("when",), height=3,
                                         style="Sidebar.Treeview")
         self.recent_tree.column("#0", stretch=True, width=200)
         self.recent_tree.column("when", width=70, stretch=False, anchor="e")
         rsb = ttk.Scrollbar(recent_box, orient="vertical", command=self.recent_tree.yview,
                             style="Sidebar.Vertical.TScrollbar")
-        self.recent_tree.configure(yscrollcommand=_autohide(rsb))
+        self.recent_tree.configure(yscrollcommand=theming.autohide(rsb))
         self.recent_tree.pack(side="left", fill="both", expand=True)
         self.recent_tree.bind("<Double-1>", self._on_recent_activate)
         self.recent_tree.bind("<Return>", self._on_recent_activate)
@@ -300,7 +300,7 @@ class App:
         frame.pack(fill="both", expand=True, pady=(2, 8))
         tree = ttk.Treeview(frame, show="tree", selectmode="browse", height=5, style="Sidebar.Treeview")
         sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview, style="Sidebar.Vertical.TScrollbar")
-        tree.configure(yscrollcommand=_autohide(sb))
+        tree.configure(yscrollcommand=theming.autohide(sb))
         tree.pack(side="left", fill="both", expand=True)
         tree.bind("<<TreeviewOpen>>", self._on_tree_open)
         tree.bind("<Double-1>", self._on_tree_activate)
@@ -329,12 +329,14 @@ class App:
         filt.pack(side="left", fill="x", expand=True)
         _placeholder(filt, self.filter_var, FILTER_HINT)
         self.filter_var.trace_add("write", lambda *_: self._refresh_table())
-        self.filters_btn = ttk.Button(bar, text="Filters ▾", command=self._toggle_filters)
+        self.filters_btn = ttk.Button(bar, text="Filters ▾", style="Toolbutton", command=self._toggle_filters)
         self.filters_btn.pack(side="left", padx=(4, 0))
         self.view_var = tk.StringVar(value=self.settings.get("note_view", "cards"))
+        switch = ttk.Frame(bar, padding=3, style="Segment.TFrame")
+        switch.pack(side="left", padx=(6, 0))
         for value, label in (("cards", "Cards"), ("table", "Table")):
-            ttk.Radiobutton(bar, text=label, value=value, variable=self.view_var, style="Toolbutton",
-                            command=lambda: self._set_view(self.view_var.get())).pack(side="left", padx=(4, 0))
+            ttk.Radiobutton(switch, text=label, value=value, variable=self.view_var, style="Segment.Toolbutton",
+                            command=lambda: self._set_view(self.view_var.get())).pack(side="left")
 
         counts = ttk.Frame(top)
         counts.pack(fill="x")
@@ -393,9 +395,8 @@ class App:
         body.pack(fill="both", expand=True)
         self.preview = tk.Text(body, relief="flat", borderwidth=0, highlightthickness=0, width=40, padx=26, pady=14)
         psb = ttk.Scrollbar(body, orient="vertical", command=self.preview.yview)
-        self.preview.configure(yscrollcommand=psb.set)
+        self.preview.configure(yscrollcommand=theming.autohide(psb))
         self.preview.pack(side="left", fill="both", expand=True)
-        psb.pack(side="right", fill="y")
         self.renderer = PreviewRenderer(self.preview)
         self.renderer.set_base_size(self.prefs.preview_font_size)
         self.renderer.clear(START_HINT)
@@ -1583,17 +1584,6 @@ def _saved_when(iso: str) -> str:
 
 def _note(text: str) -> Block:
     return Block(type="paragraph", rich_text=[RichText(text, italic=True)])
-
-
-def _autohide(sb: ttk.Scrollbar):
-    """A yscrollcommand that shows the scroll bar only while there is something to scroll."""
-    def set_(first, last) -> None:
-        if float(first) <= 0.0 and float(last) >= 1.0:
-            sb.pack_forget()
-        elif not sb.winfo_ismapped():
-            sb.pack(side="right", fill="y")
-        sb.set(first, last)
-    return set_
 
 
 def _placeholder(entry: ttk.Entry, var: tk.StringVar, text: str, style: str = "TEntry",

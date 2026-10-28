@@ -15,7 +15,7 @@ from notion_feed_reader.tk_ui.rich_editor import BLOCK_ACTIONS, FORMAT_ACTIONS, 
 class NoteEditorPanel(ttk.Frame):
     def __init__(self, master, on_save: Callable[[NoteDraft], None], on_cancel: Callable[[], None],
                  font_size: int = 11) -> None:
-        super().__init__(master, padding=(8, 4))
+        super().__init__(master, style="Surface.TFrame")
         self.on_save, self.on_cancel = on_save, on_cancel
         self.feed: Optional[Feed] = None
         self.entry: Optional[Entry] = None
@@ -24,35 +24,41 @@ class NoteEditorPanel(ttk.Frame):
         self._loading = False
         self.field_vars: dict[str, tk.Variable] = {}
 
-        footer = ttk.Frame(self, padding=(4, 10, 0, 0))
+        footer = ttk.Frame(self, padding=(20, 10, 14, 10), style="Footer.TFrame")
         footer.pack(side="bottom", fill="x")
-        self.unsaved = ttk.Label(footer, text="", style="Muted.TLabel")
+        ttk.Separator(self, orient="horizontal").pack(side="bottom", fill="x")
+        self.unsaved = ttk.Label(footer, text="", style="Footer.TLabel")
         self.unsaved.pack(side="left")
         self.save_btn = ttk.Button(footer, text="Save to Notion", command=self._save, default="active",
                                    style="Accent.TButton")
         self.save_btn.pack(side="right")
         self.cancel_btn = ttk.Button(footer, text="Cancel", command=lambda: self.on_cancel())
         self.cancel_btn.pack(side="right", padx=6)
-        top = ttk.Frame(self)
+        self.toolbar = ttk.Frame(self, padding=(14, 6), style="Surface.TFrame")
+        self.toolbar.pack(side="top", fill="x")
+        ttk.Separator(self, orient="horizontal").pack(side="top", fill="x")
+        body = ttk.Frame(self, padding=(24, 12, 24, 0), style="Surface.TFrame")
+        body.pack(fill="both", expand=True)
+
+        top = ttk.Frame(body, style="Surface.TFrame")
         top.pack(fill="x")
-        self.context = ttk.Label(top, text="", style="Muted.TLabel")
+        self.context = ttk.Label(top, text="", style="Surface.TLabel")
         self.context.pack(side="left")
 
         base = tkfont.nametofont("TkDefaultFont").actual()
         self.title_var = tk.StringVar()
-        self.title = ttk.Entry(self, textvariable=self.title_var, font=(base["family"], 18, "bold"))
-        self.title.pack(fill="x", pady=(8, 4))
+        self.title = ttk.Entry(body, textvariable=self.title_var, font=(base["family"], 20, "bold"),
+                               style="Title.TEntry")
+        self.title.pack(fill="x", pady=(6, 0))
+        ttk.Separator(body, orient="horizontal").pack(fill="x", pady=(0, 8))
         self.title_var.trace_add("write", lambda *_: self._changed())
 
         self.fields_open = tk.BooleanVar(value=True)
-        self.fields_btn = ttk.Checkbutton(self, text="Fields", variable=self.fields_open, style="Toolbutton",
+        self.fields_btn = ttk.Checkbutton(body, text="Fields", variable=self.fields_open, style="Surface.Toolbutton",
                                           command=self._toggle_fields)
         self.fields_btn.pack(anchor="w")
-        self.fields_box = ttk.Frame(self)
+        self.fields_box = ttk.Frame(body, style="Surface.TFrame")
         self.fields_box.pack(fill="x", pady=(2, 4))
-
-        self.toolbar = ttk.Frame(self)
-        self.toolbar.pack(fill="x", pady=(4, 2))
         labels = {k: label for k, label, _ in FORMAT_ACTIONS + BLOCK_ACTIONS if k}
         self.toolbar_buttons: dict[str, ttk.Button] = {}
         self._toolbar_items: list[tk.Widget] = []
@@ -60,7 +66,7 @@ class NoteEditorPanel(ttk.Frame):
             if not key:
                 self._toolbar_items.append(ttk.Separator(self.toolbar, orient="vertical"))
                 continue
-            b = ttk.Button(self.toolbar, text=symbol, width=max(2, len(symbol) + 1), style="Toolbutton",
+            b = ttk.Button(self.toolbar, text=symbol, style="Surface.Toolbutton",
                            command=lambda k=key: self.text.apply(k))
             _tooltip(b, labels.get(key, key))
             self.toolbar_buttons[key] = b
@@ -69,8 +75,8 @@ class NoteEditorPanel(ttk.Frame):
         self.toolbar.bind("<Configure>", self._wrap_toolbar)
         self._wrap_toolbar()
 
-        self.banner = ttk.Label(self, text="", style="Muted.TLabel", wraplength=600, justify="left")
-        self.text = TkRichEditor(self, on_change=self._changed, font_size=font_size)
+        self.banner = ttk.Label(body, text="", style="Surface.TLabel", wraplength=600, justify="left")
+        self.text = TkRichEditor(body, on_change=self._changed, font_size=font_size)
         self.text.pack(fill="both", expand=True, pady=(4, 0))
         self.bind_all_keys()
 
@@ -120,21 +126,23 @@ class NoteEditorPanel(ttk.Frame):
         names = editable_fields(feed) if feed.kind == "database" else []
         for row, name in enumerate(names):
             kind, value = field_kind(feed, name), draft.fields.get(name, "")
-            ttk.Label(self.fields_box, text=name).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=1)
+            ttk.Label(self.fields_box, text=name, style="Surface.TLabel").grid(row=row, column=0, sticky="w",
+                                                                              padx=(0, 12), pady=2)
             if kind == "checkbox":
                 var: tk.Variable = tk.BooleanVar(value=value == "Yes")
-                ttk.Checkbutton(self.fields_box, variable=var).grid(row=row, column=1, sticky="w")
+                ttk.Checkbutton(self.fields_box, variable=var, style="Surface.TCheckbutton").grid(
+                    row=row, column=1, sticky="w")
             elif kind == "choice":
                 var = tk.StringVar(value=value)
                 ttk.Combobox(self.fields_box, textvariable=var, state="readonly",
-                             values=[""] + choices_for(feed, name)).grid(row=row, column=1, sticky="ew", pady=1)
+                             values=[""] + choices_for(feed, name)).grid(row=row, column=1, sticky="ew", pady=2)
             else:
                 var = tk.StringVar(value=value)
                 entry = ttk.Entry(self.fields_box, textvariable=var)
-                entry.grid(row=row, column=1, sticky="ew", pady=1)
+                entry.grid(row=row, column=1, sticky="ew", pady=2)
                 hint = {"date": "YYYY-MM-DD", "choices": "comma-separated: " + ", ".join(choices_for(feed, name)[:6])}
                 if kind in hint:
-                    ttk.Label(self.fields_box, text=hint[kind], style="Muted.TLabel").grid(row=row, column=2,
+                    ttk.Label(self.fields_box, text=hint[kind], style="Surface.TLabel").grid(row=row, column=2,
                                                                                         sticky="w", padx=6)
             var.trace_add("write", lambda *_: self._changed())
             self.field_vars[name] = var
@@ -152,7 +160,7 @@ class NoteEditorPanel(ttk.Frame):
         if width == self._toolbar_width and event is not None:
             return
         self._toolbar_width = width
-        width = width if width > 50 else 10_000  # not shown yet: one row
+        width = width - 48 if width > 50 else 10_000  # not shown yet: one row; 48 = side padding and a margin
         row = col = used = 0
         for item in self._toolbar_items:
             item.grid_forget()

@@ -27,10 +27,9 @@ class CardList(ttk.Frame):
         self.items: list[tuple[str, str, str, str, str]] = []  # (id, title, snippet, date, status)
         self.selected: Optional[str] = None
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, takefocus=True, width=380)
-        sb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=sb.set)
+        sb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style="Pane.Vertical.TScrollbar")
+        self.canvas.configure(yscrollcommand=theming.autohide(sb))
         self.canvas.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
         family = theming.ui_family()
         self.font = (family, 10)
         self.small_font = (family, 9)
