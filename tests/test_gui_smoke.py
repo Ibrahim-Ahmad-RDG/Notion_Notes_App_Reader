@@ -250,7 +250,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     guide = GuideDialog(w, first_run=True)
     assert guide.toc.count() == len(guide.guide.sections) >= 10
     html = guide.browser.toHtml()
-    assert html.count("<img") == 6 and "file:///" in html
+    assert html.count("<img") == 7 and "file:///" in html
     assert guide.select_section("Sign in") == 2
     assert guide.findChildren(mw.QPushButton)[0].text() == "Continue to sign in"
     guide.deleteLater()
@@ -410,3 +410,67 @@ def test_offline_start_uses_saved_copies(app, monkeypatch):
     w2.refresh_workspaces()  # F5 reconnects
     _wait(app, lambda: not w2.offline and "Offline:" not in w2.user_label.text())
     w2.close()
+
+
+def test_notes_can_be_added_and_edited_where_access_allows(app, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+    from notion_feed_reader import auth
+    from notion_feed_reader.ui.main_window import MainWindow
+    from tests.fakes import WritableSource
+
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
+    creds = auth.Credentials(auth.MODE_SESSION, "x")
+
+    # Guest with "can view" access: notes can be read, not added or edited.
+    w = MainWindow()
+    w._activate(creds, "Alex Example", source=WritableSource(can_write=False))
+    w.load_feed("db")
+    _wait(app, lambda: w.feed is not None and w.feed_permission is not None)
+    assert w.list_stack.currentWidget() is w.cards  # Evernote-style cards by default
+    assert w.cards.selectionModel() is w.table.selectionModel()
+    assert not w.new_note_btn.isEnabled() and not w.edit_btn.isEnabled()
+    assert "Read only" in w.access_label.text() and "can view" in w.access_label.toolTip()
+    w.new_note()
+    assert not w.editing
+    w.close()
+
+    # Edit access: add a note with the editor, then edit it.
+    src = WritableSource()
+    w = MainWindow()
+    w._activate(creds, "Alex Example", source=src)
+    w.load_feed("db")
+    _wait(app, lambda: w.feed is not None and w.feed_permission is not None and w.changelog_task is None)
+    assert w.new_note_btn.isEnabled() and w.act_new_note.isEnabled()
+    w.new_note()
+    assert w.editing and not w.middle.isEnabled()
+    w.editor.title.setText("Release 1.3.0")
+    w.editor.field_widgets["Version"].setText("1.3.0")
+    w.editor.field_widgets["Release date"].setText("2026-10-28")
+    w.editor.text.set_markdown("## Fixes\n\n- **Sync** retries\n- [ ] Check exports\n")
+    w.editor._save()
+    _wait(app, lambda: not w.editing and w.feed is not None and w.proxy.rowCount() == 4)
+    [(feed_id, draft)] = src.created
+    assert feed_id == "db" and draft.title == "Release 1.3.0"
+    assert draft.fields["Version"] == "1.3.0" and draft.fields["Release date"] == "2026-10-28"
+    assert [b.type for b in draft.blocks()] == ["heading_2", "bulleted_list_item", "to_do"]
+    assert w._current_entry().title == "Release 1.3.0"  # the new note is selected after saving
+    _wait(app, lambda: w._current_entry().body_loaded and w.feed_permission is not None)
+
+    w.show()  # an open window asks before discarding changes
+    w.edit_note()
+    assert w.editing and w.editor.title.text() == "Release 1.3.0" and not w.editor.dirty
+    w.editor.title.setText("Release 1.3.1")
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a) or QMessageBox.StandardButton.No)
+    w._leave_editor()
+    assert asked and w.editing  # unsaved changes: kept when "Discard?" is answered No
+    w.editor._save()
+    _wait(app, lambda: not w.editing and src.updated)
+    assert src.updated[0][1].title == "Release 1.3.1"
+    w._set_view("table")
+    assert w.list_stack.currentWidget() is w.table and QSettings().value("note_view") == "table"
+    w._set_view("cards")
+    w.close()

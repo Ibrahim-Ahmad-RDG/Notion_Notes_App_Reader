@@ -6,6 +6,8 @@ import tkinter as tk
 
 import pytest
 
+from tests.conftest import new_tk_root
+
 from notion_feed_reader import auth
 from notion_feed_reader.export import ExportOptions, run_export
 from notion_feed_reader.tk_ui.browser_login import find_session
@@ -15,7 +17,7 @@ from tests.fakes import FakeSource
 @pytest.fixture
 def root():
     try:
-        r = tk.Tk()
+        r = new_tk_root()
     except tk.TclError as exc:
         if sys.platform == "win32":
             raise  # Tk always ships with Python on Windows: never hide a failure as a skip
@@ -231,9 +233,9 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     # Getting started guide: contents list, screenshots shown as images, jump to a section, first run.
     guide = app.open_guide()
     assert guide.toc.size() == len(guide.guide.sections) >= 10
-    assert len(guide.renderer._images) == 6 and guide.text.image_names()
+    assert len(guide.renderer._images) == 7 and guide.text.image_names()
     guide.select_section("Export")
-    assert guide.toc.get(guide.toc.curselection()[0]).strip() == "Step 6: Export to Markdown, HTML or Word"
+    assert guide.toc.get(guide.toc.curselection()[0]).strip() == "Step 7: Export to Markdown, HTML or Word"
     guide.destroy()
     seen = []
     monkeypatch.setattr(app, "open_guide", lambda first_run=False, **k: seen.append(("guide", first_run)))
@@ -344,8 +346,9 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert viewer.folder == tmp_path / "my logs" and viewer.list.size() == 0
     app.prefs.changelog_always = True
     app.reload_feed()
-    _wait(root, lambda: viewer.list.size() == 1)
-    assert viewer.list.get(0).endswith("Altodata (guest) · DW Release Notes")
+    # A workspace check started earlier may also log here; wait for the feed's own log.
+    _wait(root, lambda: any(viewer.list.get(i).endswith("Altodata (guest) · DW Release Notes")
+                            for i in range(viewer.list.size())))
     viewer.destroy()
 
     # Housekeeping on close: the feed on screen is cleared and not reopened; the next start is empty.
@@ -455,3 +458,63 @@ def test_find_session_in_webview_cookies():
     ]
     assert find_session(jars) == {"token": "tok", "host": "https://app.notion.com", "user_id": "u1"}
     assert find_session([{"notion_user_id": _Morsel("u1", ".notion.com")}]) == {}
+
+
+def test_tk_notes_can_be_added_and_edited_where_access_allows(root, tmp_path, monkeypatch):
+    from notion_feed_reader.tk_ui import app as app_module
+    from notion_feed_reader.tk_ui.app import App
+    from notion_feed_reader.tk_ui.settings import Settings
+    from tests.fakes import WritableSource
+
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
+    boxes = []
+    monkeypatch.setattr(app_module.messagebox, "showwarning", lambda *a, **k: boxes.append(a))
+    creds = auth.Credentials(auth.MODE_SESSION, "x")
+
+    # "Can view" access: read only.
+    app = App(root, Settings(tmp_path / "settings.json"))
+    app._activate(creds, "Alex Example", source=WritableSource(can_write=False))
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None and app.feed_permission is not None)
+    assert app.cards.winfo_manager() == "pack" and len(app.cards.items) == 3  # cards by default
+    assert "disabled" in app.new_note_btn.state() and "disabled" in app.edit_btn.state()
+    assert app.access_label.cget("text") == "🔒 Read only" and "can view" in app.access_reason
+    app.new_note()
+    assert not app.editing
+
+    # Edit access: add a note, then edit it.
+    src = WritableSource()
+    app._clear_feed()
+    app._activate(creds, "Alex Example", source=src)
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None and app.feed_permission is not None and app.feed_permission.can_write)
+    app._on_card_select(app.cards.items[1][0])  # clicking a card selects that note
+    assert app._current_entry().id == app.cards.items[1][0]
+    app.new_note()
+    assert app.editing and app.editor.winfo_manager() == "pack"
+    app.editor.title_var.set("Release 1.3.0")
+    app.editor.field_vars["Version"].set("1.3.0")
+    app.editor.text.set_markdown("## Fixes\n\n- **Sync** retries\n- [ ] Check exports\n")
+    app.editor._save()
+    _wait(root, lambda: not app.editing and app.feed is not None and len(app.shown) == 4)
+    [(feed_id, draft)] = src.created
+    assert draft.title == "Release 1.3.0" and draft.fields["Version"] == "1.3.0"
+    assert [b.type for b in draft.blocks()] == ["heading_2", "bulleted_list_item", "to_do"]
+    assert app._current_entry().title == "Release 1.3.0"  # selected after saving
+    _wait(root, lambda: app._current_entry().body_loaded and app.feed_permission is not None)
+    app.edit_note()
+    assert app.editing and app.editor.title_var.get() == "Release 1.3.0" and not app.editor.dirty
+    app.editor.title_var.set("Release 1.3.1")
+    monkeypatch.setattr(app_module.messagebox, "askyesno", lambda *a, **k: False)
+    app._leave_editor()
+    assert app.editing  # "Discard the changes?" answered No
+    app.editor._save()
+    _wait(root, lambda: not app.editing and src.updated)
+    assert src.updated[0][1].title == "Release 1.3.1" and boxes == []
+    app._set_view("table")
+    assert app.table_frame.winfo_manager() == "pack" and app.settings.get("note_view") == "table"
+    app._set_view("cards")
+    app.close()

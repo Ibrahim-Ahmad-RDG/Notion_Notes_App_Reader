@@ -60,7 +60,15 @@ HIGH_CONTRAST = Theme("high_contrast", "High contrast", True,
                       accent="#00e5ff", accent_text="#000000", link="#ffff00",
                       alt_row="#141414", code_bg="#1c1c1c", callout_bg="#1c1c1c")
 
-THEMES: dict[str, Theme] = {t.key: t for t in (LIGHT, DARK, SEPIA, OCEAN, HIGH_CONTRAST)}
+# Evernote-style: white note area, soft grey panes, Evernote green. The brand green (#00a82d) is too
+# light for white text (about 3:1), so selections use a deeper green from the same family.
+EVERNOTE = Theme("evernote", "Evernote style", False,
+                 window="#f2f2f2", surface="#ffffff", button="#ffffff", input="#ffffff",
+                 text="#262626", muted="#5c5c5c", border="#dadada",
+                 accent="#00782f", accent_text="#ffffff", link="#00782f",
+                 alt_row="#f8f8f8", code_bg="#f2f2f2", callout_bg="#e9f6ec")
+
+THEMES: dict[str, Theme] = {t.key: t for t in (LIGHT, DARK, SEPIA, OCEAN, HIGH_CONTRAST, EVERNOTE)}
 
 SYSTEM = "system"
 DEFAULT = SYSTEM

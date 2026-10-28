@@ -46,6 +46,10 @@ class SampleSource:
     ]
     TYPES = {"Version": "text", "Date": "date", "Status": "status", "Description": "text"}
 
+    def permission(self, feed):
+        from notion_feed_reader.notes import Permission
+        return Permission(True)  # so the note editor can be shown (nothing is saved)
+
     def whoami(self):
         return "Alex Example <alex@example.com>"
 
@@ -180,7 +184,9 @@ def main() -> int:
     bring_forward(root)
     capture(qapp, "overview", frame_bounds(root))
 
-    # 2) Filters panel and a hover preview.
+    # 2) Filters panel and a hover preview, in the table view.
+    app._set_view("table")
+    settle(root)
     app._toggle_filters()
     row = app.filter_panel.rows[0]
     row.field_var.set("Status")
@@ -199,6 +205,20 @@ def main() -> int:
     app.hover.hide()
     app.filter_panel.clear()
     app._toggle_filters()
+    app._set_view("cards")
+    settle(root)
+
+    # 2b) Editing a note in place (nothing is saved).
+    first = app.table.get_children()[0]
+    app.table.selection_set(first)
+    settle(root, 1.0)
+    app.edit_note()
+    settle(root, 1.2)
+    bring_forward(root)
+    capture(qapp, "note_editor", frame_bounds(root))
+    app.editor.dirty = False
+    app._leave_editor(force=True)
+    settle(root)
 
     # 3) Sign-in window.
     login = LoginDialog(root, app.runner, open_guide=lambda master: None)

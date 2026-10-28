@@ -1,7 +1,7 @@
 # Getting started with Notion Notes Reader
 
-Notion Notes Reader lets you browse, read, filter and export notes kept in **Notion**, such as release
-notes, meeting notes, project updates or any other Notion database or page. You can export them as Markdown,
+Notion Notes Reader lets you browse, read, write, filter and export notes kept in **Notion**, such as
+release notes, meeting notes, project updates or any other Notion database or page. You can export them as Markdown,
 HTML or Word documents, and keep a log of what changed and who changed it. It signs in to Notion as *you*, so it sees exactly what your account can see, including
 pages other organisations have shared with you as a **guest**.
 
@@ -66,7 +66,8 @@ Credential Manager, so you don't have to sign in next time. Untick it on a share
 
 ## Step 3: Find your notes
 
-The left panel has three sections.
+The window has three panes, like Evernote: your workspaces on the left, the notes of the page or database
+you opened in the middle, and the selected note on the right. The left panel has three sections.
 
 ![The main window](images/overview.png)
 
@@ -74,9 +75,11 @@ The left panel has three sections.
    pages and databases shared with you.
 2. **Workspaces**: workspaces you are a member of. Click the arrow (or **+**) beside a workspace or page to
    see what is inside. If you are only a guest somewhere, it shows *None of your own — see Guest workspaces*.
-3. **Double-click** a database (🗃) or a page (📄) to load it into the table:
-   - a **database** shows one row per item, with its fields as columns;
+3. **Double-click** a database (🗃) or a page (📄) to load its notes into the middle pane:
+   - a **database** shows one card per item, with its date, status and description;
    - a **page** shows its sub-pages, or the page itself.
+
+   **Cards** and **Table** (above the notes) switch between note cards and a table with every field.
 4. **Recent**: everything you open is listed here, grouped by workspace. Double-click to open it again.
    Right-click an item to **Pin to top**.
 
@@ -88,12 +91,13 @@ You can also paste a Notion link into the box at the top of the left panel and c
 
 ## Step 4: Read your notes
 
-- Each **row** is one note. Click a **column header** to sort by it; click again to reverse the order. The
-  newest date comes first.
-- **Click a row** to show the whole note in the preview pane below the table.
+- Each **card** (or table **row**) is one note. In the table, click a **column header** to sort by it;
+  click again to reverse the order. The newest date comes first.
+- **Click a card** to show the whole note in the right-hand pane.
 - **Hover** over a row, or over a page in the left panel, to see a quick preview without clicking. Move the
   mouse into the preview to scroll it or click its links.
-- **Double-click a row** to open that note in Notion.
+- **Double-click a row** in the table to open that note in Notion (**Open in Notion** does the same
+  for the selected note).
 - Text pasted into Notion as Markdown (such as `## Heading`, `- item` or `**bold**`), including in text
   fields like **Description**, is shown properly formatted.
 
@@ -109,7 +113,34 @@ You can also paste a Notion link into the box at the top of the left panel and c
   rows**. **Ctrl+C** copies the selected row.
 - **Pages and databases in the left panel:** **Copy title** and **Copy link**.
 
-## Step 5: Filter your notes
+## Step 5: Write and edit notes
+
+Where your access allows it, you can add notes and change them, including in guest workspaces where you
+were given **Can edit** access.
+
+![Editing a note](images/note_editor.png)
+
+- **＋ New note** (or **Ctrl+N**, or **File → New note**) opens an empty note in the right-hand pane.
+  In a database it is added as a new item; in a page, as a sub-page.
+- **✏ Edit** (or **F2**, or double-click a card) opens the selected note for editing.
+- Type the **title**, fill in the **Fields** (lists such as **Status** offer the database's own options;
+  dates are written as YYYY-MM-DD), then write the note.
+- The text is formatted as you type. Markdown you type is converted straight away:
+  `# `, `## ` or `### ` for headings, `- ` for a bulleted list, `1. ` for a numbered list, `[] ` for a
+  to-do, `> ` for a quote, `**bold**`, `*italic*`, `~~strikethrough~~` and `` `code` ``; type three
+  backticks and Enter for a code block, or `---` and Enter for a divider.
+- The **toolbar** and **right-click → Format / Insert** add headings, lists, to-dos, quotes, callouts,
+  code blocks, tables, dividers, links and images (by link). **Enter** on an empty list item ends the
+  list; **Tab** and **Shift+Tab** indent and outdent list items (Tkinter version).
+- **Save to Notion** (**Ctrl+S**) saves the note; the list reloads with the note selected. **Cancel**
+  (**Esc**) leaves without saving, and asks first if you changed something.
+
+If **＋ New note** and **✏ Edit** are greyed out and the note says **🔒 Read only**, your access to that
+page or database is **Can view** or **Can comment**: ask its owner for **Can edit** access. Saved copies
+(offline) cannot be changed. A note whose page holds sub-pages, embedded databases or files can only have
+its title and fields edited here, so nothing is lost; edit its page content in Notion.
+
+## Step 6: Filter your notes
 
 ![Filters and the hover preview](images/filters.png)
 
@@ -124,7 +155,7 @@ You can also paste a Notion link into the box at the top of the left panel and c
 - The value lists offer the values that exist in the database. Dates are written as `YYYY-MM-DD`.
 - Filters are remembered for each database.
 
-## Step 6: Export to Markdown, HTML or Word
+## Step 7: Export to Markdown, HTML or Word
 
 1. Optional: tick the notes you want using the box in the first column (**Tick shown** ticks every row
    currently shown).
@@ -139,7 +170,7 @@ You can also paste a Notion link into the box at the top of the left panel and c
 
 ![The export window](images/export.png)
 
-## Step 7: Settings and themes
+## Step 8: Settings and themes
 
 Open **File → Settings…** (or **Ctrl+,**, or the **Settings…** toolbar button).
 
@@ -149,15 +180,16 @@ Open **File → Settings…** (or **Ctrl+,**, or the **Settings…** toolbar but
   empty page), how many recent items to keep, and clear the recent list or saved filters.
 - **Account:** who you are signed in as, **Sign in… / Switch account…**, **Sign out**, and login options:
   keep me signed in, sign in automatically, and which tab the sign-in window opens on.
-- **Appearance:** **Theme** (System, Light, Dark, Sepia, Ocean, High contrast), preview text size,
+- **Appearance:** **Theme** (System, Light, Dark, Sepia, Ocean, High contrast, Evernote style), preview
+  text size,
   Markdown formatting and hover previews.
 - **Export:** the defaults for the export window and your default export folder.
-- **Change log:** turn change logs on or off and choose the folder they are saved in (Step 8).
-- **Offline:** keep copies for reading without a connection, and delete them (Step 9).
+- **Change log:** turn change logs on or off and choose the folder they are saved in (Step 9).
+- **Offline:** keep copies for reading without a connection, and delete them (Step 10).
 
 Click **Apply** or **OK** to save. **Restore defaults** resets the form only.
 
-## Step 8: See what changed (change logs)
+## Step 9: See what changed (change logs)
 
 The app keeps a log of what changed in your workspaces, including guest workspaces:
 
@@ -192,7 +224,7 @@ They are saved in **Documents\Notion Notes Reader\Change logs** unless you choos
   notes to compare it);
 - tick **Write a log even when nothing changed** to have a record of every refresh.
 
-## Step 9: Read your notes offline
+## Step 10: Read your notes offline
 
 Everything you open is also saved on this computer, in a small local database (SQLite). Without a
 connection, the app uses those saved copies instead:
@@ -238,6 +270,12 @@ in to this Windows account can read them, so delete them on a shared computer.
 | Ctrl+A | Select all text in a text box or the preview |
 | Ctrl+E | Export |
 | Ctrl+R | Reload the current page or database |
+| Ctrl+N | New note |
+| F2 | Edit the selected note |
+| Ctrl+S | Save the note (while editing) |
+| Ctrl+B / Ctrl+I / Ctrl+K | Bold / italic / link (while editing) |
+| Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+0 | Heading 1 / 2 / 3 / normal text (while editing) |
+| Esc | Leave the editor |
 | Ctrl+L | Change logs |
 | Ctrl+Shift+S | Save the current page or database for offline use |
 | Ctrl+Shift+O | Offline library |

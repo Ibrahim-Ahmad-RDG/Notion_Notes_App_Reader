@@ -44,3 +44,18 @@ def no_blocking_message_boxes(monkeypatch):
     monkeypatch.setattr(QMessageBox, "exec", exec_box)
     yield
     assert not shown, f"Unexpected message box(es): {shown}"
+
+
+def new_tk_root():
+    """A fresh Tk root for a test. Python 3.14's Tcl sometimes fails to start when a process creates and
+    destroys many roots, as the test suite does (the app makes one): "Can't find a usable init.tcl",
+    "tk wasn't installed properly", "invalid command name tcl_findLibrary". Start-up is retried."""
+    import time
+    import tkinter as tk
+    for attempt in range(5):
+        try:
+            return tk.Tk()
+        except tk.TclError as exc:
+            if attempt == 4:
+                raise
+            time.sleep(0.2)
