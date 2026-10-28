@@ -66,7 +66,7 @@ class TkRichEditor(ttk.Frame):
         self._fonts: set[str] = set()
         self.read_only = False
         t = self.text = tk.Text(self, wrap="word", undo=True, padx=14, pady=10, relief="flat", borderwidth=1,
-                                highlightthickness=1, spacing1=3, spacing3=3)
+                                highlightthickness=1, spacing1=3, spacing3=3, width=40)
         sb = ttk.Scrollbar(self, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         t.pack(side="left", fill="both", expand=True)
