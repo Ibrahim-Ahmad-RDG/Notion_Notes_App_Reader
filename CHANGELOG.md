@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.1.0] - 2026-10-28
+
+### Changed
+- **Tkinter edition: drawn line icons** instead of emoji and symbol characters, sharp at every display
+  scale (16, 20, 24 and 32 px, chosen from Windows' scaling) and coloured for the current theme:
+  - Sidebar: **New note** (plus), **Offline library**, **Change logs** and **Settings**; workspaces,
+    teamspaces, pages, databases and pinned items in *Recent* and the workspace trees. Pages with their
+    own emoji in Notion keep it.
+  - Note list: **Filters** and the **Cards / Table** switch.
+  - Note bar: **Edit**, **Open in Notion**, **Export…**, and a lock for **Read only**.
+  - Formatting bar: inline code, link, bulleted and numbered lists, to-do, quote, callout, code block,
+    table, divider and image (bold, italic, strikethrough and H1–H3 stay as letters).
+- The icons are drawn once by `tools/make_tk_icons.py` and stored as small masks in the app (about
+  20 KB); Tk 8.6 cannot load SVG, so the app turns them into coloured PNGs itself.
+
 ## [2.0.1] - 2026-10-28
 
 ### Fixed

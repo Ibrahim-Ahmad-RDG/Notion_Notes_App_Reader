@@ -98,3 +98,17 @@ def test_toolbar_actions_and_check_boxes(editor):
     todo_line = next(n for n in range(1, 6) if editor._line_kind(n) == "todo")
     editor.set_line_kind(todo_line, "done")  # what clicking the box does
     assert next(b for b in editor.blocks() if b.type == "to_do").checked
+
+
+def test_icons_are_png_images_in_the_theme_colour():
+    """The drawn line icons: valid RGBA PNGs coloured per theme, one stored mask per size."""
+    import base64
+    import zlib
+    from notion_feed_reader.tk_ui.icon_data import MASKS, SIZES
+    from notion_feed_reader.tk_ui.icons import png
+    for name, sizes in MASKS.items():
+        assert set(sizes) == set(SIZES), name
+        mask = zlib.decompress(base64.b64decode(sizes[16]))
+        assert len(mask) == 16 * 16 and max(mask) > 150, name  # something is drawn
+    data = png("#00782f", bytes([0, 255, 128, 64]), 2)
+    assert data[:1] == bytes([0x89]) and data[1:4] == b"PNG" and b"IHDR" in data and b"IEND" in data

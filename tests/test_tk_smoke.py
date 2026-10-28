@@ -57,9 +57,10 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     _wait(root, lambda: any("Altodata" in gt.item(i, "text") for i in gt.get_children()))
     ws = gt.get_children()[0]
     assert "(guest)" in gt.item(ws, "text") and gt.item(ws, "open")
-    _wait(root, lambda: [gt.item(c, "text").split("  ", 1)[-1] for c in gt.get_children(ws)]
+    _wait(root, lambda: [gt.item(c, "text").split("  ", 1)[-1].strip() for c in gt.get_children(ws)]
           == ["DW Release Notes", "DW Overview"])
-    assert [app.ws_tree.item(i, "text") for i in app.ws_tree.get_children()] == ["🏢  My workspace"]
+    assert [app.ws_tree.item(i, "text").strip() for i in app.ws_tree.get_children()] == ["My workspace"]
+    assert app.tree_icons[(str(app.ws_tree), app.ws_tree.get_children()[0])] == "workspace"  # drawn line icon
     db_row = gt.get_children(ws)[0]
     gt.focus(db_row)
 
@@ -130,7 +131,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert row.field_var.get() == "Version" and row.op_var.get() == "contains"
     row.value_var.set("1.1")
     assert [e.title for e in app.shown] == ["Release 1.1.0"]
-    assert app.filters_btn.cget("text").startswith("Filters (1)")
+    assert app.filters_btn.cget("text").strip().startswith("Filters (1)")
     row.field_var.set("Release date")
     row._configure(keep_op=False, clear=True)
     row.op_var.set("is on or after")
@@ -300,15 +301,17 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert saved["recent_sources"][0]["title"] == "DW Release Notes"
     assert saved["recent_sources"][0]["workspace"] == "Altodata" and saved["recent_sources"][0]["is_guest"]
     ws_row = app.recent_tree.get_children()[0]
-    assert app.recent_tree.item(ws_row, "text") == "🏢  Altodata  (guest)"
+    assert app.recent_tree.item(ws_row, "text").strip() == "Altodata  (guest)"
+    assert app.tree_icons[(str(app.recent_tree), ws_row)] == "workspace"  # drawn line icons, not emoji
     item_row = app.recent_tree.get_children(ws_row)[0]
-    assert app.recent_tree.item(item_row, "text") == "🗃  DW Release Notes"
+    assert app.recent_tree.item(item_row, "text").strip() == "DW Release Notes"
+    assert app.tree_icons[(str(app.recent_tree), item_row)] == "database" and app.recent_tree.item(item_row, "image")
     assert app.recent_tree.set(item_row, "when") == "just now"
     url = app.recent_urls[item_row]
     app.recent.toggle_pin(url)
     app._save_recent()
     item_row = app.recent_tree.get_children(app.recent_tree.get_children()[0])[0]
-    assert app.recent_tree.item(item_row, "text").startswith("📌")
+    assert app.tree_icons[(str(app.recent_tree), item_row)] == "pin"
     app.feed = None
     app.recent_tree.focus(item_row)
     app._on_recent_activate()
@@ -481,7 +484,8 @@ def test_tk_notes_can_be_added_and_edited_where_access_allows(root, tmp_path, mo
     _wait(root, lambda: app.feed is not None and app.feed_permission is not None)
     assert app.cards.winfo_manager() == "pack" and len(app.cards.items) == 3  # cards by default
     assert "disabled" in app.new_note_btn.state() and "disabled" in app.edit_btn.state()
-    assert app.access_label.cget("text") == "🔒 Read only" and "can view" in app.access_reason
+    assert app.access_label.cget("text").strip() == "Read only" and app.access_label.cget("image")
+    assert "can view" in app.access_reason
     app.new_note()
     assert not app.editing
 
