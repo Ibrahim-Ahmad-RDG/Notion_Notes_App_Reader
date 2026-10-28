@@ -438,6 +438,10 @@ def test_notes_can_be_added_and_edited_where_access_allows(app, monkeypatch):
     QTest.mouseClick(w.cards.viewport(), Qt.MouseButton.LeftButton, pos=w.cards.visualRect(second).center())
     assert w._current_entry() is w.proxy.data(second, ENTRY_ROLE)  # clicking a card opens that note
     assert w.side_name.text() == "Alex Example" and w.avatar.text() == "AE"
+    assert w.side_email.isHidden()  # no email address known: no empty line
+    w._show_account("Alex Example <alex@example.com>", "Signed in")
+    assert w.side_name.text() == "Alex Example" and w.avatar.text() == "AE"
+    assert w.side_email.text() == "alex@example.com" and not w.side_email.isHidden()
     assert not w.new_note_btn.isEnabled() and not w.edit_btn.isEnabled()
     assert "Read only" in w.access_label.text() and "can view" in w.access_label.toolTip()
     w.new_note()
