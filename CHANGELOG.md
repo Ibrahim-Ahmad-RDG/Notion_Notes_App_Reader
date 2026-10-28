@@ -18,6 +18,9 @@
     Offline copies are read-only. Notes whose page has sub-pages, embedded databases or files keep their
     content: only the title and fields can be edited there.
   - Both sign-in methods: Notion's web API (transactions) and the official API (integration token).
+  - New in this version: saving has been tested against simulated Notion responses, not yet against
+    the live service. If a save fails, the message and `error.log` (Settings → General → Open app
+    data folder) say why; try it on a page you own first.
 - **Evernote-style layout**, in both editions: workspaces on the left, **note cards** in the middle (title,
   date and status, the description), the open note on the right. **Cards / Table** switches to the table
   with every field (remembered).
