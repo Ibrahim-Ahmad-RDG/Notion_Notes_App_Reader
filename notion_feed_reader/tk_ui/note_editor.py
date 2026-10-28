@@ -77,11 +77,12 @@ class NoteEditorPanel(ttk.Frame):
             if icons is not None and key in TOOLBAR_ICONS:  # a drawn icon instead of a symbol character
                 b.configure(text="")
                 icons.bind(b, TOOLBAR_ICONS[key])
-                b.configure(compound="image")
+                b.configure(compound="image", width=0)  # as wide as the icon
             _tooltip(b, labels.get(key, key))
             self.toolbar_buttons[key] = b
             self._toolbar_items.append(b)
         self._toolbar_width = 0
+        self._toolbar_rows: list[ttk.Frame] = []
         self.toolbar.bind("<Configure>", self._wrap_toolbar)
         self._wrap_toolbar()
 
@@ -170,20 +171,36 @@ class NoteEditorPanel(ttk.Frame):
         if width == self._toolbar_width and event is not None:
             return
         self._toolbar_width = width
-        width = width - 48 if width > 50 else 10_000  # not shown yet: one row; 48 = side padding and a margin
-        row = col = used = 0
+        width = width - 36 if width > 50 else 10_000  # not shown yet: one row; 36 = side padding and a margin
+        # Each row is its own frame, so a button's width never stretches the buttons below it.
+        for row_frame in self._toolbar_rows:
+            row_frame.pack_forget()
         for item in self._toolbar_items:
-            item.grid_forget()
-            w = item.winfo_reqwidth() + (8 if isinstance(item, ttk.Separator) else 0)
-            if used and used + w > width:
-                row, col, used = row + 1, 0, 0
-            if isinstance(item, ttk.Separator):
-                if col:  # no separator at the start of a row
-                    item.grid(row=row, column=col, sticky="ns", padx=4)
-                    col, used = col + 1, used + w
-                continue
-            item.grid(row=row, column=col)
-            col, used = col + 1, used + w
+            item.pack_forget()
+        rows: list[list[tk.Widget]] = [[]]
+        used = 0
+        for item in self._toolbar_items:
+            sep = isinstance(item, ttk.Separator)
+            w = item.winfo_reqwidth() + (9 if sep else 0)
+            if rows[-1] and used + w > width:
+                rows.append([])
+                used = 0
+            if sep and not rows[-1]:
+                continue  # no separator at the start of a row
+            rows[-1].append(item)
+            used += w
+        while len(self._toolbar_rows) < len(rows):
+            self._toolbar_rows.append(ttk.Frame(self.toolbar, style="Surface.TFrame"))
+        for row_frame, items in zip(self._toolbar_rows, rows):
+            row_frame.pack(fill="x", anchor="w")
+            if items and isinstance(items[-1], ttk.Separator):
+                items = items[:-1]  # nor at the end of one
+            for item in items:
+                if isinstance(item, ttk.Separator):
+                    item.pack(in_=row_frame, side="left", fill="y", padx=4, pady=3)
+                else:
+                    item.pack(in_=row_frame, side="left")
+                item.lift(row_frame)  # the row frames were made later, so they would cover the buttons
 
     # --------------------------------------------------------------- state
     def draft(self) -> NoteDraft:

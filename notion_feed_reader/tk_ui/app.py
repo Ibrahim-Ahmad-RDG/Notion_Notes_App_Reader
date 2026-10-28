@@ -339,20 +339,20 @@ class App:
         bar.pack(fill="x", pady=8)
         self.filter_var = tk.StringVar()
         filt = ttk.Entry(bar, textvariable=self.filter_var)
-        filt.pack(side="left", fill="x", expand=True)
         _placeholder(filt, self.filter_var, FILTER_HINT)
         self.filter_var.trace_add("write", lambda *_: self._refresh_table())
         self.filters_btn = ttk.Button(bar, text=" Filters ▾", style="Toolbutton", command=self._toggle_filters)
         self.icons.bind(self.filters_btn, "filter", "muted")
-        self.filters_btn.pack(side="left", padx=(4, 0))
         self.view_var = tk.StringVar(value=self.settings.get("note_view", "cards"))
         switch = ttk.Frame(bar, padding=3, style="Segment.TFrame")
-        switch.pack(side="left", padx=(6, 0))
+        switch.pack(side="right", padx=(6, 0))
         for value, label in (("cards", "Cards"), ("table", "Table")):
             b = ttk.Radiobutton(switch, text=" " + label, value=value, variable=self.view_var,
                                 style="Segment.Toolbutton", command=lambda: self._set_view(self.view_var.get()))
             self.icons.bind(b, value, "muted", disabled=None, selected="text")
             b.pack(side="left")
+        self.filters_btn.pack(side="right", padx=(4, 0))
+        filt.pack(side="left", fill="x", expand=True)
 
         counts = ttk.Frame(top)
         counts.pack(fill="x")
