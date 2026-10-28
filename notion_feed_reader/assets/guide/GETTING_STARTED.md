@@ -131,8 +131,12 @@ were given **Can edit** access.
   to-do, `> ` for a quote, `**bold**`, `*italic*`, `~~strikethrough~~` and `` `code` ``; type three
   backticks and Enter for a code block, or `---` and Enter for a divider.
 - The **formatting bar** above the note and **right-click → Format / Insert** add headings, lists, to-dos, quotes, callouts,
-  code blocks, tables, dividers, links and images (by link). **Enter** on an empty list item ends the
+  code blocks, tables, dividers, links and pictures. **Enter** on an empty list item ends the
   list; **Tab** and **Shift+Tab** indent and outdent list items (Tkinter version).
+- **Pictures:** the picture button (or **Insert → Image from computer…**) adds a picture from your
+  computer; **Image from a link…** adds one from the web. In the PyQt6 version you can also paste a
+  picture (**Ctrl+V**, e.g. a screenshot) or drag picture files into the note. Pictures are uploaded to
+  Notion when you press **Save to Notion**; pictures already in the note stay as they are.
 - **Save to Notion** (**Ctrl+S**) saves the note; the list reloads with the note selected. **Cancel**
   (**Esc**) leaves without saving, and asks first if you changed something.
 

@@ -43,6 +43,11 @@ class OfficialNotionClient(OfficialWriter):
         self._workspace_name = "Integration workspace"
 
     # ------------------------------------------------------------------ HTTP
+    def fetch_image(self, url: str) -> bytes:
+        """Download a picture shown in a note (signed file links need no token, so none is sent)."""
+        from notion_feed_reader import images
+        return images.download(url)
+
     def _request(self, method: str, path: str, *, json: Optional[dict] = None,
                  params: Optional[dict] = None, retries: int = 4) -> dict:
         delay = 1.0
