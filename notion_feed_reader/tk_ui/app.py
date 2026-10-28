@@ -34,7 +34,7 @@ from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_i
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
 from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel
-from notion_feed_reader.notes import Permission, card_text
+from notion_feed_reader.notes import Permission, card_parts
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import edit_menu, theming
@@ -93,7 +93,6 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         self._build_menu()
-        self._build_toolbar()
         self._build_body()
         self._build_statusbar()
         self._set_signed_in(False)
@@ -128,6 +127,8 @@ class App:
         self.table.tag_configure("odd", background=theme.alt_row)
         self.renderer.apply_theme(theme)
         self.hover.popup.apply_theme(theme)
+        if hasattr(self, "avatar"):
+            self._show_account(*getattr(self, "_account_shown", ("", "")))
         if hasattr(self, "cards"):
             self.cards.redraw()
             self.editor.apply_theme()
@@ -217,26 +218,6 @@ class App:
         menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
         return "break"
 
-    def _build_toolbar(self) -> None:
-        bar = ttk.Frame(self.root, padding=(8, 6))
-        bar.pack(side="top", fill="x")
-        self.btn_login = ttk.Button(bar, text="Sign in…", command=self.sign_in)
-        self.btn_logout = ttk.Button(bar, text="Sign out", command=self.sign_out)
-        self.btn_refresh = ttk.Button(bar, text="Refresh workspaces", command=self.refresh_workspaces)
-        self.btn_reload = ttk.Button(bar, text="Reload feed", command=self.reload_feed)
-        self.btn_export = ttk.Button(bar, text="Export…", command=self.export)
-        for b in (self.btn_login, self.btn_logout):
-            b.pack(side="left", padx=(0, 4))
-        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
-        for b in (self.btn_refresh, self.btn_reload):
-            b.pack(side="left", padx=(0, 4))
-        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
-        self.btn_export.pack(side="left")
-        ttk.Button(bar, text="Change logs…", command=self.open_change_logs).pack(side="left", padx=(4, 0))
-        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
-        ttk.Button(bar, text="Settings…", command=self.open_settings).pack(side="left")
-        ttk.Separator(self.root, orient="horizontal").pack(side="top", fill="x")
-
     def _build_body(self) -> None:
         panes = ttk.PanedWindow(self.root, orient="horizontal")
         panes.pack(side="top", fill="both", expand=True)
@@ -244,31 +225,59 @@ class App:
         panes.add(self._build_feed_panel(panes), weight=1)
 
     def _build_workspace_panel(self, parent) -> ttk.Frame:
-        f = ttk.Frame(parent, padding=6, width=360)
-        row = ttk.Frame(f)
-        row.pack(fill="x", pady=(0, 6))
+        f = ttk.Frame(parent, padding=(12, 14, 12, 10), width=300, style="Sidebar.TFrame")
+        # Who is signed in, and the big New note button.
+        account = ttk.Frame(f, style="Sidebar.TFrame")
+        account.pack(fill="x", pady=(0, 10))
+        self.avatar = tk.Canvas(account, width=32, height=32, highlightthickness=0, borderwidth=0)
+        self.avatar.pack(side="left", padx=(0, 10))
+        who = ttk.Frame(account, style="Sidebar.TFrame")
+        who.pack(side="left", fill="x", expand=True)
+        self.side_name = ttk.Label(who, text="Not signed in", style="SidebarName.TLabel")
+        self.side_name.pack(anchor="w")
+        self.side_detail = ttk.Label(who, text="", style="SidebarMuted.TLabel")
+        self.side_detail.pack(anchor="w")
+        self.new_note_btn = ttk.Button(f, text="+   New note", style="NewNote.TButton", command=self.new_note)
+        self.new_note_btn.pack(fill="x", pady=(0, 10))
+        self.new_note_btn.state(["disabled"])
+
+        row = ttk.Frame(f, style="Sidebar.TFrame")
+        row.pack(fill="x", pady=(0, 8))
         self.url_var = tk.StringVar()
-        url_entry = ttk.Entry(row, textvariable=self.url_var)
+        url_entry = ttk.Entry(row, textvariable=self.url_var, style="Sidebar.TEntry")
         url_entry.pack(side="left", fill="x", expand=True)
         url_entry.bind("<Return>", lambda _e: self.load_from_url())
-        _placeholder(url_entry, self.url_var, URL_HINT)
-        ttk.Button(row, text="Load", width=6, command=self.load_from_url).pack(side="left", padx=(4, 0))
+        _placeholder(url_entry, self.url_var, URL_HINT, "Sidebar.TEntry", "SidebarHint.TEntry")
+        ttk.Button(row, text="Load", width=6, style="Sidebar.TButton",
+                   command=self.load_from_url).pack(side="left", padx=(6, 0))
 
-        sections = ttk.PanedWindow(f, orient="vertical")
+        # Offline library, change logs and settings at the foot of the sidebar.
+        nav = ttk.Frame(f, style="Sidebar.TFrame")
+        nav.pack(side="bottom", fill="x", pady=(6, 0))
+        for label, command in (("Offline library", self.open_offline_library),
+                               ("Change logs", self.open_change_logs), ("Settings", self.open_settings)):
+            ttk.Button(nav, text=label, style="Nav.TButton", command=command).pack(fill="x")
+        ttk.Label(f, wraplength=270, style="SidebarMuted.TLabel", justify="left", text=(
+            "Double-click a page or database to load it. Guest workspaces show only the "
+            "pages and databases shared with you."
+        )).pack(side="bottom", anchor="w", pady=(6, 0))
+
+        sections = ttk.PanedWindow(f, orient="vertical", style="Sidebar.TPanedwindow")
         sections.pack(fill="both", expand=True)
 
         # Recent: pages and databases you opened, grouped by workspace like the tree below.
-        recent_frame = ttk.Frame(sections)
-        ttk.Label(recent_frame, text="Recent", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
-        recent_box = ttk.Frame(recent_frame)
-        recent_box.pack(fill="both", expand=True, pady=(2, 6))
-        self.recent_tree = ttk.Treeview(recent_box, show="tree", selectmode="browse", columns=("when",), height=6)
-        self.recent_tree.column("#0", stretch=True, width=230)
-        self.recent_tree.column("when", width=80, stretch=False, anchor="e")
-        rsb = ttk.Scrollbar(recent_box, orient="vertical", command=self.recent_tree.yview)
-        self.recent_tree.configure(yscrollcommand=rsb.set)
+        recent_frame = ttk.Frame(sections, style="Sidebar.TFrame")
+        ttk.Label(recent_frame, text="RECENT", style="SidebarSection.TLabel").pack(anchor="w", padx=4)
+        recent_box = ttk.Frame(recent_frame, style="Sidebar.TFrame")
+        recent_box.pack(fill="both", expand=True, pady=(2, 8))
+        self.recent_tree = ttk.Treeview(recent_box, show="tree", selectmode="browse", columns=("when",), height=6,
+                                        style="Sidebar.Treeview")
+        self.recent_tree.column("#0", stretch=True, width=200)
+        self.recent_tree.column("when", width=70, stretch=False, anchor="e")
+        rsb = ttk.Scrollbar(recent_box, orient="vertical", command=self.recent_tree.yview,
+                            style="Sidebar.Vertical.TScrollbar")
+        self.recent_tree.configure(yscrollcommand=_autohide(rsb))
         self.recent_tree.pack(side="left", fill="both", expand=True)
-        rsb.pack(side="right", fill="y")
         self.recent_tree.bind("<Double-1>", self._on_recent_activate)
         self.recent_tree.bind("<Return>", self._on_recent_activate)
         self.recent_tree.bind("<Button-3>", self._recent_menu)
@@ -282,23 +291,17 @@ class App:
         sections.add(recent_frame, weight=1)
         self.guest_tree = self._workspace_section(sections, "Guest workspaces", weight=2)
         self.ws_tree = self._workspace_section(sections, "Workspaces", weight=1)
-
-        ttk.Label(f, wraplength=330, style="Muted.TLabel", justify="left", text=(
-            "Double-click a page or database to load it. Guest workspaces show only the "
-            "pages and databases shared with you."
-        )).pack(anchor="w", pady=(6, 0))
         return f
 
     def _workspace_section(self, sections: ttk.PanedWindow, title: str, weight: int) -> ttk.Treeview:
-        section = ttk.Frame(sections)
-        ttk.Label(section, text=title, font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
-        frame = ttk.Frame(section)
-        frame.pack(fill="both", expand=True, pady=(2, 6))
-        tree = ttk.Treeview(frame, show="tree", selectmode="browse", height=5)
-        sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=sb.set)
+        section = ttk.Frame(sections, style="Sidebar.TFrame")
+        ttk.Label(section, text=title.upper(), style="SidebarSection.TLabel").pack(anchor="w", padx=4)
+        frame = ttk.Frame(section, style="Sidebar.TFrame")
+        frame.pack(fill="both", expand=True, pady=(2, 8))
+        tree = ttk.Treeview(frame, show="tree", selectmode="browse", height=5, style="Sidebar.Treeview")
+        sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview, style="Sidebar.Vertical.TScrollbar")
+        tree.configure(yscrollcommand=_autohide(sb))
         tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
         tree.bind("<<TreeviewOpen>>", self._on_tree_open)
         tree.bind("<Double-1>", self._on_tree_activate)
         tree.bind("<Return>", self._on_tree_activate)
@@ -310,20 +313,17 @@ class App:
         """Evernote-style: the note list (cards, or the table) in the middle, the open note on the right."""
         split = ttk.PanedWindow(parent, orient="horizontal")
 
-        top = ttk.Frame(split, padding=(8, 6, 4, 6))
+        top = ttk.Frame(split, padding=(14, 10, 8, 4))
         title_row = ttk.Frame(top)
         title_row.pack(fill="x")
-        self.feed_title = ttk.Label(title_row, text=START_TITLE, font=("TkDefaultFont", 14, "bold"))
+        self.feed_title = ttk.Label(title_row, text=START_TITLE, style="Title.TLabel")
         self.feed_title.pack(side="left")
         self.feed_link = ttk.Label(title_row, text="", style="Link.TLabel", cursor="hand2")
         self.feed_link.pack(side="left", padx=10)
         self.feed_link.bind("<Button-1>", lambda _e: self.feed and webbrowser.open(self.feed.url))
-        self.new_note_btn = ttk.Button(title_row, text="＋ New note", command=self.new_note)
-        self.new_note_btn.pack(side="right")
-        self.new_note_btn.state(["disabled"])
 
         bar = ttk.Frame(top)
-        bar.pack(fill="x", pady=6)
+        bar.pack(fill="x", pady=8)
         self.filter_var = tk.StringVar()
         filt = ttk.Entry(bar, textvariable=self.filter_var)
         filt.pack(side="left", fill="x", expand=True)
@@ -373,22 +373,25 @@ class App:
         self.table.bind("<Control-C>", lambda _e: self._copy_rows())
 
         # The open note: read it, or edit it in place.
-        self.note_area = ttk.Frame(split, padding=(4, 6, 8, 6))
-        self.reader = ttk.Frame(self.note_area)
+        self.note_area = ttk.Frame(split, style="Surface.TFrame")
+        self.reader = ttk.Frame(self.note_area, style="Surface.TFrame")
         self.reader.pack(fill="both", expand=True)
-        rbar = ttk.Frame(self.reader)
-        rbar.pack(fill="x", pady=(0, 4))
-        self.access_label = ttk.Label(rbar, text="", style="Muted.TLabel")
+        rbar = ttk.Frame(self.reader, padding=(20, 8, 12, 8), style="Bar.TFrame")
+        rbar.pack(fill="x")
+        ttk.Separator(self.reader, orient="horizontal").pack(fill="x")
+        self.access_label = ttk.Label(rbar, text="", style="Surface.TLabel")
         self.access_label.pack(side="left")
-        self.edit_btn = ttk.Button(rbar, text="✏ Edit", command=self.edit_note)
-        self.edit_btn.pack(side="right")
-        self.edit_btn.state(["disabled"])
+        self.btn_export = ttk.Button(rbar, text="Export…", command=self.export)
+        self.btn_export.pack(side="right")
         ttk.Button(rbar, text="Open in Notion",
                    command=lambda: (self._current_entry() and self._current_entry().url
-                                    and webbrowser.open(self._current_entry().url))).pack(side="right", padx=4)
-        body = ttk.Frame(self.reader)
+                                    and webbrowser.open(self._current_entry().url))).pack(side="right", padx=6)
+        self.edit_btn = ttk.Button(rbar, text="Edit", style="Accent.TButton", command=self.edit_note)
+        self.edit_btn.pack(side="right")
+        self.edit_btn.state(["disabled"])
+        body = ttk.Frame(self.reader, style="Surface.TFrame")
         body.pack(fill="both", expand=True)
-        self.preview = tk.Text(body, relief="flat", borderwidth=1, highlightthickness=1, width=40)
+        self.preview = tk.Text(body, relief="flat", borderwidth=0, highlightthickness=0, width=40, padx=26, pady=14)
         psb = ttk.Scrollbar(body, orient="vertical", command=self.preview.yview)
         self.preview.configure(yscrollcommand=psb.set)
         self.preview.pack(side="left", fill="both", expand=True)
@@ -427,8 +430,7 @@ class App:
         feed = self.feed
         items = []
         for e in self.shown if feed else []:
-            title, snippet, details = card_text(feed, e)
-            items.append((e.id, title, snippet, details))
+            items.append((e.id, *card_parts(feed, e)))
         self.cards.set_items(items)
         sel = self.table.selection()
         self.cards.select(sel[0] if sel else None)
@@ -544,6 +546,23 @@ class App:
         mode = "session" if self.creds.mode == auth.MODE_SESSION else "integration"
         text = f"Signed in as {self.account_name} ({mode})"
         self.user_label.configure(text=text + ("  ·  ⚠ Offline: saved copies" if self.offline else ""))
+        self._show_account(self.account_name, "Offline: saved copies" if self.offline else
+                           ("Signed in" if mode == "session" else "Integration"))
+
+    def _show_account(self, name: str, detail: str) -> None:
+        """The sidebar's account header: initials in a circle, name and how you are connected."""
+        th = theming.current()
+        words = [w for w in name.replace("@", " ").replace(".", " ").split() if w[:1].isalnum()]
+        initials = "".join(w[0] for w in words[:2]).upper()
+        c = self.avatar
+        c.delete("all")
+        c.configure(background=th.side_bg)
+        if initials:
+            c.create_oval(1, 1, 31, 31, fill=th.accent, outline="")
+            c.create_text(16, 16, text=initials, fill=th.accent_text, font=(theming.ui_family(), 9, "bold"))
+        self.side_name.configure(text=name or "Not signed in")
+        self.side_detail.configure(text=detail)
+        self._account_shown = (name, detail)
 
     def sign_out(self) -> None:
         also = (" and clear the Notion login in the sign-in window"
@@ -557,6 +576,7 @@ class App:
         self.source = self.creds = None
         self.account_name = ""
         self.user_label.configure(text="Not signed in")
+        self._show_account("", "")
         self._set_signed_in(False)
 
     def _reset_view(self) -> None:
@@ -606,9 +626,7 @@ class App:
 
     def _set_signed_in(self, on: bool) -> None:
         state_on, state_off = (["!disabled"], ["disabled"])
-        self.btn_login.state(state_off if on else state_on)
-        for b in (self.btn_logout, self.btn_refresh, self.btn_reload, self.btn_export):
-            b.state(state_on if on else state_off)
+        self.btn_export.state(state_on if on else state_off)
         self.file_menu.entryconfigure(0, state="disabled" if on else "normal")
         self.file_menu.entryconfigure(1, state="normal" if on else "disabled")
 
@@ -1567,17 +1585,29 @@ def _note(text: str) -> Block:
     return Block(type="paragraph", rich_text=[RichText(text, italic=True)])
 
 
-def _placeholder(entry: ttk.Entry, var: tk.StringVar, text: str) -> None:
+def _autohide(sb: ttk.Scrollbar):
+    """A yscrollcommand that shows the scroll bar only while there is something to scroll."""
+    def set_(first, last) -> None:
+        if float(first) <= 0.0 and float(last) >= 1.0:
+            sb.pack_forget()
+        elif not sb.winfo_ismapped():
+            sb.pack(side="right", fill="y")
+        sb.set(first, last)
+    return set_
+
+
+def _placeholder(entry: ttk.Entry, var: tk.StringVar, text: str, style: str = "TEntry",
+                 hint_style: str = "Hint.TEntry") -> None:
     """Grey hint text shown while the entry is empty and unfocused (ttk has no placeholder option)."""
     def show(_e=None) -> None:
         if not var.get():
-            entry.configure(style="Hint.TEntry")
+            entry.configure(style=hint_style)
             var.set(text)
 
     def hide(_e=None) -> None:
-        if var.get() == text and str(entry.cget("style")) == "Hint.TEntry":
+        if var.get() == text and str(entry.cget("style")) == hint_style:
             var.set("")
-            entry.configure(style="TEntry")
+            entry.configure(style=style)
 
     entry.bind("<FocusIn>", hide, add="+")
     entry.bind("<FocusOut>", show, add="+")

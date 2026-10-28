@@ -39,7 +39,7 @@ from notion_feed_reader.ui.note_cards import NoteCardDelegate
 from notion_feed_reader.ui.note_editor import NoteEditorPanel
 from notion_feed_reader.notes import Permission
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
-from notion_feed_reader.ui.theming import ThemeManager, preview_css
+from notion_feed_reader.ui.theming import ThemeManager, preview_css, sidebar_palette
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
 from notion_feed_reader.ui.workers import SOURCE_LOCK, Task, TaskRunner
 
@@ -88,6 +88,7 @@ class MainWindow(QMainWindow):
         self.user_label = QLabel("Not signed in")
         self.statusBar().addPermanentWidget(self.user_label)
         self._set_signed_in(False)
+        self._show_account("", "")
 
         geometry = self.settings.value("geometry")
         if geometry:
@@ -95,10 +96,6 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ build
     def _build_actions(self) -> None:
-        tb = self.addToolBar("Main")
-        tb.setObjectName("main_toolbar")
-        tb.setMovable(False)
-        tb.setIconSize(QSize(16, 16))
         self.act_login = QAction("Sign in…", self, triggered=self.sign_in)
         self.act_logout = QAction("Sign out", self, triggered=self.sign_out)
         self.act_refresh = QAction("Refresh workspaces", self, triggered=self.refresh_workspaces,
@@ -117,9 +114,6 @@ class MainWindow(QMainWindow):
                                         shortcut=QKeySequence("Ctrl+Shift+S"))
         self.act_offline_library = QAction("Offline library…", self, triggered=self.open_offline_library,
                                            shortcut=QKeySequence("Ctrl+Shift+O"))
-        for a in (self.act_login, self.act_logout, None, self.act_refresh, self.act_reload, None, self.act_export,
-                  self.act_changelog, None, self.act_settings):
-            tb.addSeparator() if a is None else tb.addAction(a)
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addActions([self.act_login, self.act_logout])
@@ -172,11 +166,39 @@ class MainWindow(QMainWindow):
     def _build_workspace_dock(self) -> None:
         dock = QDockWidget("Workspaces", self)
         dock.setObjectName("workspaces_dock")
-        dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
+        dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        dock.setTitleBarWidget(QWidget())  # no title strip: the sidebar is part of the window
         w = QWidget()
+        w.setObjectName("sidebar")
+        w.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        w.setAutoFillBackground(True)
+        self.sidebar = w
+
+        # Who is signed in, and the big New note button.
+        self.avatar = QLabel("")
+        self.avatar.setObjectName("avatar")
+        self.avatar.setFixedSize(32, 32)
+        self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.side_name = QLabel("Not signed in")
+        self.side_name.setStyleSheet("font-weight: 600;")
+        self.side_detail = QLabel("")
+        self.side_detail.setProperty("muted", True)
+        who = QVBoxLayout()
+        who.setSpacing(0)
+        who.addWidget(self.side_name)
+        who.addWidget(self.side_detail)
+        account = QHBoxLayout()
+        account.setSpacing(10)
+        account.addWidget(self.avatar)
+        account.addLayout(who, 1)
+        self.new_note_btn = QPushButton("+   New note")
+        self.new_note_btn.setObjectName("newNote")
+        self.new_note_btn.setToolTip("Add a note to this page or database (Ctrl+N)")
+        self.new_note_btn.clicked.connect(self.new_note)
+        self.new_note_btn.setEnabled(False)
 
         self.url_edit = QLineEdit()
-        self.url_edit.setPlaceholderText("Paste a Notion page or database link…")
+        self.url_edit.setPlaceholderText("Paste a Notion link…")
         self.url_edit.returnPressed.connect(self.load_from_url)
         load_btn = QPushButton("Load")
         load_btn.clicked.connect(self.load_from_url)
@@ -207,33 +229,54 @@ class MainWindow(QMainWindow):
             tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             tree.customContextMenuRequested.connect(lambda pos, t=tree: self._tree_menu(pos, t))
 
-        hint = QLabel("<small>Double-click a page or database to load it. Guest workspaces "
-                      "show only the pages and databases shared with you.</small>")
+        hint = QLabel("Double-click a page or database to load it. Guest workspaces "
+                      "show only the pages and databases shared with you.")
         hint.setWordWrap(True)
+        hint.setProperty("muted", True)
+        hint.setStyleSheet("font-size: 8pt; padding: 0 4px;")
 
         def section(title: str, widget: QWidget) -> QWidget:
             box = QWidget()
             lay = QVBoxLayout(box)
             lay.setContentsMargins(0, 4, 0, 0)
-            lay.addWidget(QLabel(f"<b>{title}</b>"))
+            lay.setSpacing(2)
+            label = QLabel(title.upper())
+            label.setProperty("section", True)
+            lay.addWidget(label)
             lay.addWidget(widget, 1)
             return box
 
         split = QSplitter(Qt.Orientation.Vertical)
+        split.setHandleWidth(6)
         split.addWidget(section("Recent", self.recent_tree))
         split.addWidget(section("Guest workspaces", self.guest_tree))
         split.addWidget(section("Workspaces", self.tree))
         split.setSizes([200, 240, 200])
 
+        # Offline library, change logs and settings at the foot of the sidebar.
+        nav = QVBoxLayout()
+        nav.setSpacing(0)
+        for label, action in (("Offline library", self.act_offline_library), ("Change logs", self.act_changelog),
+                              ("Settings", self.act_settings)):
+            b = QPushButton(label)
+            b.setProperty("nav", True)
+            b.setToolTip(f"{action.text().rstrip('…')} ({action.shortcut().toString()})")
+            b.clicked.connect(action.trigger)
+            nav.addWidget(b)
+
         layout = QVBoxLayout(w)
-        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setContentsMargins(12, 14, 12, 10)
+        layout.setSpacing(10)
+        layout.addLayout(account)
+        layout.addWidget(self.new_note_btn)
         layout.addLayout(row)
         layout.addWidget(split, 1)
         layout.addWidget(hint)
+        layout.addLayout(nav)
         dock.setWidget(w)
         self._rebuild_recent()
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
-        self.resizeDocks([dock], [360], Qt.Orientation.Horizontal)
+        self.resizeDocks([dock], [300], Qt.Orientation.Horizontal)
 
     def _build_central(self) -> None:
         """Evernote-style: the note list (cards, or the table) in the middle, the open note on the right."""
@@ -241,10 +284,6 @@ class MainWindow(QMainWindow):
         self.feed_title.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.feed_title.setOpenExternalLinks(True)
         self.feed_title.setWordWrap(True)
-        self.new_note_btn = QPushButton("＋ New note")
-        self.new_note_btn.setToolTip("Add a note to this page or database (Ctrl+N)")
-        self.new_note_btn.clicked.connect(self.new_note)
-        self.new_note_btn.setEnabled(False)
 
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Search notes…")
@@ -255,6 +294,7 @@ class MainWindow(QMainWindow):
         check_none.clicked.connect(lambda: self.model.set_checked(self.model.entries, False))
         self.tick_buttons = [check_all, check_none]
         self.count_label = QLabel("")
+        self.count_label.setObjectName("countLabel")
         self.filters_btn = QToolButton()
         self.filters_btn.setText("Filters")
         self.filters_btn.setCheckable(True)
@@ -278,12 +318,18 @@ class MainWindow(QMainWindow):
 
         head = QHBoxLayout()
         head.addWidget(self.feed_title, 1)
-        head.addWidget(self.new_note_btn, 0, Qt.AlignmentFlag.AlignTop)
+        switch = QWidget()
+        switch.setObjectName("viewSwitch")
+        switch.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        sl = QHBoxLayout(switch)
+        sl.setContentsMargins(3, 3, 3, 3)
+        sl.setSpacing(2)
+        sl.addWidget(self.view_cards)
+        sl.addWidget(self.view_table)
         bar = QHBoxLayout()
         bar.addWidget(self.filter_edit, 1)
         bar.addWidget(self.filters_btn)
-        bar.addWidget(self.view_cards)
-        bar.addWidget(self.view_table)
+        bar.addWidget(switch)
         counts = QHBoxLayout()
         counts.addWidget(check_all)
         counts.addWidget(check_none)
@@ -323,6 +369,8 @@ class MainWindow(QMainWindow):
         self.cards.setSelectionModel(self.table.selectionModel())
         self.cards.setItemDelegate(self.card_delegate)
         self.cards.setUniformItemSizes(True)
+        self.cards.setMouseTracking(True)
+        self.cards.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)  # whole note, like the table
         self.cards.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cards.customContextMenuRequested.connect(self._cards_menu)
@@ -332,8 +380,11 @@ class MainWindow(QMainWindow):
         self.list_stack.addWidget(self.table)
 
         middle = QWidget()
+        middle.setObjectName("notePane")
+        middle.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         ml = QVBoxLayout(middle)
-        ml.setContentsMargins(0, 0, 4, 0)
+        ml.setContentsMargins(14, 10, 8, 4)
+        ml.setSpacing(8)
         ml.addLayout(head)
         ml.addLayout(bar)
         ml.addWidget(self.filter_panel)
@@ -349,18 +400,31 @@ class MainWindow(QMainWindow):
         self.access_label.setWordWrap(True)
         self.open_btn = QPushButton("Open in Notion")
         self.open_btn.clicked.connect(self._open_selected_in_notion)
-        self.edit_btn = QPushButton("✏ Edit")
+        self.edit_btn = QPushButton("Edit")
+        self.edit_btn.setProperty("primary", True)
         self.edit_btn.setToolTip("Edit this note (F2)")
         self.edit_btn.clicked.connect(self.edit_note)
         self.edit_btn.setEnabled(False)
+        self.export_btn = export_btn = QPushButton("Export…")
+        export_btn.setToolTip("Export notes to Markdown, HTML or Word (Ctrl+E)")
+        export_btn.clicked.connect(self.export)
         reader = QWidget()
+        reader.setObjectName("noteReader")
+        reader.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         rl = QVBoxLayout(reader)
-        rl.setContentsMargins(4, 0, 0, 0)
-        rbar = QHBoxLayout()
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(0)
+        rbar_box = QWidget()
+        rbar_box.setObjectName("readerBar")
+        rbar_box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        rbar = QHBoxLayout(rbar_box)
+        rbar.setContentsMargins(24, 8, 16, 8)
         rbar.addWidget(self.access_label, 1)
-        rbar.addWidget(self.open_btn)
         rbar.addWidget(self.edit_btn)
-        rl.addLayout(rbar)
+        rbar.addWidget(self.open_btn)
+        rbar.addWidget(export_btn)
+        rl.addWidget(rbar_box)
+        self.preview.setStyleSheet("QTextBrowser { padding: 12px 28px; }")
         rl.addWidget(self.preview, 1)
         self.editor = NoteEditorPanel()
         self.editor.save_requested.connect(self._save_note)
@@ -373,11 +437,12 @@ class MainWindow(QMainWindow):
         splitter.addWidget(middle)
         splitter.addWidget(self.note_stack)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([440, 760])
+        splitter.setHandleWidth(1)
+        splitter.setSizes([400, 800])
 
         central = QWidget()
         cl = QVBoxLayout(central)
-        cl.setContentsMargins(8, 0, 8, 0)
+        cl.setContentsMargins(0, 0, 0, 0)
         cl.addWidget(splitter)
         self.setCentralWidget(central)
         self._set_view(str(self.settings.value("note_view", "cards")))
@@ -495,6 +560,16 @@ class MainWindow(QMainWindow):
         mode = "session" if self.creds.mode == auth.MODE_SESSION else "integration"
         text = f"Signed in as {self.account_name} ({mode})"
         self.user_label.setText(text + ("  ·  ⚠ Offline: saved copies" if self.offline else ""))
+        self._show_account(self.account_name, "Offline: saved copies" if self.offline else
+                           ("Signed in" if mode == "session" else "Integration"))
+
+    def _show_account(self, name: str, detail: str) -> None:
+        """The sidebar's account header: initials, name and how you are connected."""
+        words = [w for w in name.replace("@", " ").replace(".", " ").split() if w[:1].isalnum()]
+        self.avatar.setText("".join(w[0] for w in words[:2]).upper() if words else "")
+        self.avatar.setVisible(bool(words))
+        self.side_name.setText(name or "Not signed in")
+        self.side_detail.setText(detail)
 
     def sign_out(self) -> None:
         also = (" and clear the Notion login in the sign-in window"
@@ -510,6 +585,7 @@ class MainWindow(QMainWindow):
         self.creds = None
         self.account_name = ""
         self.user_label.setText("Not signed in")
+        self._show_account("", "")
         self._set_signed_in(False)
 
     def _clear_feed(self) -> None:
@@ -561,6 +637,7 @@ class MainWindow(QMainWindow):
         self.act_reload.setEnabled(on)
         self.act_export.setEnabled(on)
         self.act_save_offline.setEnabled(on)
+        self.export_btn.setEnabled(on)
 
     def _on_error(self, what: str):
         def handler(exc: Exception) -> None:
@@ -959,6 +1036,9 @@ class MainWindow(QMainWindow):
                                 f'style="font-size:small; color:{link}">open in Notion</a></h2>')
 
     def _on_theme_changed(self, theme) -> None:
+        self.sidebar.setPalette(sidebar_palette(theme))
+        self.card_delegate.theme = theme
+        self.cards.viewport().update()
         self._render_feed_title()
         css = preview_css(theme, self.prefs.preview_font_size)
         self.preview.document().setDefaultStyleSheet(css)
@@ -1249,7 +1329,7 @@ class MainWindow(QMainWindow):
         self.edit_btn.setEnabled(can and entry is not None)
         self.act_edit_note.setEnabled(can and entry is not None)
         reason = perm.reason if perm and not perm.can_write else ""
-        self.access_label.setText(f"<span style='color:palette(placeholder-text)'>🔒 Read only</span>" if reason else "")
+        self.access_label.setText("🔒 Read only" if reason else "")
         self.access_label.setToolTip(reason)
         for w in (self.new_note_btn, self.edit_btn):
             w.setToolTip(reason or w.toolTip())
