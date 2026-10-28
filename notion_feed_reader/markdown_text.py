@@ -257,7 +257,13 @@ def parse_markdown(text: str, soft_breaks: bool = False) -> list[Block]:
                 quoted.append(mq.group(1))
                 i += 1
             inner = parse_markdown("\n".join(quoted), soft_breaks)
-            if inner and inner[0].type == "paragraph":
+            if quoted and quoted[0].startswith("💡 ") and inner and inner[0].type == "paragraph":
+                # "> 💡 text" is how a Notion callout is written out (exports, the note editor).
+                runs = inner[0].rich_text
+                runs[0].text = runs[0].text[len("💡 "):] if runs and runs[0].text.startswith("💡 ") else runs[0].text
+                blocks.append(Block(type="callout", icon="💡", rich_text=[r for r in runs if r.text],
+                                    children=inner[1:]))
+            elif inner and inner[0].type == "paragraph":
                 blocks.append(Block(type="quote", rich_text=inner[0].rich_text, children=inner[1:]))
             else:
                 blocks.append(Block(type="quote", children=inner))

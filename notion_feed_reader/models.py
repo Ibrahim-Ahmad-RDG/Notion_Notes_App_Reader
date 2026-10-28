@@ -86,6 +86,8 @@ class Feed:
     url: str = ""
     property_names: list[str] = field(default_factory=list)
     property_types: dict[str, str] = field(default_factory=dict)
+    # Field name -> the database's options (select, status, multi-select), for the note editor.
+    property_options: dict[str, list[str]] = field(default_factory=dict)
     entries: list[Entry] = field(default_factory=list)
     kind: str = ""            # "database" or "page"
     workspace: str = ""       # workspace name, when known

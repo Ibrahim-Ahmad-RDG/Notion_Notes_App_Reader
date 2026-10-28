@@ -32,6 +32,9 @@ from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
+from notion_feed_reader.tk_ui.note_cards import CardList
+from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel
+from notion_feed_reader.notes import Permission, card_text
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import edit_menu, theming
@@ -64,6 +67,10 @@ class App:
         self.feedlog_lock = threading.Lock()  # one feed change-log check at a time (same snapshot files)
         self.offline_store = open_store(log_dir())       # offline library (SQLite)
         self.offline_task: Optional[Task] = None         # "Save for offline use" download
+        self.feed_permission: Optional[Permission] = None  # may this account add/edit notes in the feed?
+        self._permission_feed_id: Optional[str] = None
+        self.select_after_load = ""                      # note to select once the feed reloads (after saving)
+        self.edit_when_loaded = ""                       # note to open in the editor once its content loads
         self.checked: set[str] = set()
         self.shown: list[Entry] = []
         self.sort_column = 0
@@ -121,6 +128,9 @@ class App:
         self.table.tag_configure("odd", background=theme.alt_row)
         self.renderer.apply_theme(theme)
         self.hover.popup.apply_theme(theme)
+        if hasattr(self, "cards"):
+            self.cards.redraw()
+            self.editor.apply_theme()
         entry = self._current_entry()
         if entry:
             self._show_entry(entry)
@@ -148,6 +158,8 @@ class App:
         self.file_menu.add_command(label="Account & login options…", command=lambda: self.open_settings("Account"))
         self.file_menu.add_separator()
         self.file_menu.add_command(label="Export…", accelerator="Ctrl+E", command=self.export)
+        self.file_menu.add_command(label="New note", accelerator="Ctrl+N", command=self.new_note)
+        self.file_menu.add_command(label="Edit note", accelerator="F2", command=self.edit_note)
         self.file_menu.add_command(label="Save for offline use", accelerator="Ctrl+Shift+S",
                                    command=lambda: self.save_for_offline())
         self.file_menu.add_separator()
@@ -193,6 +205,8 @@ class App:
         self.root.bind_all("<Control-q>", lambda _e: self.close())
         self.root.bind_all("<Control-r>", lambda _e: self.reload_feed())
         self.root.bind_all("<Control-l>", lambda _e: self.open_change_logs())
+        self.root.bind_all("<Control-n>", lambda _e: self.new_note())
+        self.root.bind_all("<F2>", lambda _e: self.edit_note())
         self.root.bind_all("<Control-S>", lambda _e: self.save_for_offline())  # Ctrl+Shift+S
         self.root.bind_all("<Control-O>", lambda _e: self.open_offline_library())  # Ctrl+Shift+O
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
@@ -293,9 +307,10 @@ class App:
         return tree
 
     def _build_feed_panel(self, parent) -> ttk.PanedWindow:
-        split = ttk.PanedWindow(parent, orient="vertical")
+        """Evernote-style: the note list (cards, or the table) in the middle, the open note on the right."""
+        split = ttk.PanedWindow(parent, orient="horizontal")
 
-        top = ttk.Frame(split, padding=(8, 6, 8, 0))
+        top = ttk.Frame(split, padding=(8, 6, 4, 6))
         title_row = ttk.Frame(top)
         title_row.pack(fill="x")
         self.feed_title = ttk.Label(title_row, text=START_TITLE, font=("TkDefaultFont", 14, "bold"))
@@ -303,6 +318,9 @@ class App:
         self.feed_link = ttk.Label(title_row, text="", style="Link.TLabel", cursor="hand2")
         self.feed_link.pack(side="left", padx=10)
         self.feed_link.bind("<Button-1>", lambda _e: self.feed and webbrowser.open(self.feed.url))
+        self.new_note_btn = ttk.Button(title_row, text="＋ New note", command=self.new_note)
+        self.new_note_btn.pack(side="right")
+        self.new_note_btn.state(["disabled"])
 
         bar = ttk.Frame(top)
         bar.pack(fill="x", pady=6)
@@ -313,19 +331,30 @@ class App:
         self.filter_var.trace_add("write", lambda *_: self._refresh_table())
         self.filters_btn = ttk.Button(bar, text="Filters ▾", command=self._toggle_filters)
         self.filters_btn.pack(side="left", padx=(4, 0))
-        ttk.Button(bar, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)).pack(side="left", padx=4)
-        ttk.Button(bar, text="Untick all",
-                   command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False)).pack(side="left")
-        self.count_label = ttk.Label(bar, text="", style="Muted.TLabel")
-        self.count_label.pack(side="left", padx=(8, 0))
+        self.view_var = tk.StringVar(value=self.settings.get("note_view", "cards"))
+        for value, label in (("cards", "Cards"), ("table", "Table")):
+            ttk.Radiobutton(bar, text=label, value=value, variable=self.view_var, style="Toolbutton",
+                            command=lambda: self._set_view(self.view_var.get())).pack(side="left", padx=(4, 0))
+
+        counts = ttk.Frame(top)
+        counts.pack(fill="x")
+        self.tick_buttons = [
+            ttk.Button(counts, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)),
+            ttk.Button(counts, text="Untick all",
+                       command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False))]
+        self.count_label = ttk.Label(counts, text="", style="Muted.TLabel")
+        self.count_label.pack(side="right")
 
         self.filter_panel = FilterPanel(top, on_change=self._on_filters_changed)
         self.filter_panel.add_btn.state(["disabled"])
         self.filters_visible = False
 
-        table_frame = ttk.Frame(top)
+        self.list_area = ttk.Frame(top)
+        self.list_area.pack(fill="both", expand=True, pady=(4, 0))
+        self.cards = CardList(self.list_area, on_select=self._on_card_select,
+                              on_double=lambda _i: self.edit_note(), on_menu=self._cards_menu)
+        table_frame = ttk.Frame(self.list_area)
         self.table_frame = table_frame
-        table_frame.pack(fill="both", expand=True)
         self.table = ttk.Treeview(table_frame, show="headings", selectmode="browse")
         ys = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
         xs = ttk.Scrollbar(table_frame, orient="horizontal", command=self.table.xview)
@@ -343,19 +372,66 @@ class App:
         self.table.bind("<Control-c>", lambda _e: self._copy_rows())
         self.table.bind("<Control-C>", lambda _e: self._copy_rows())
 
-        bottom = ttk.Frame(split, padding=(8, 0, 8, 6))
-        self.preview = tk.Text(bottom, relief="flat", borderwidth=1, highlightthickness=1)
-        psb = ttk.Scrollbar(bottom, orient="vertical", command=self.preview.yview)
+        # The open note: read it, or edit it in place.
+        self.note_area = ttk.Frame(split, padding=(4, 6, 8, 6))
+        self.reader = ttk.Frame(self.note_area)
+        self.reader.pack(fill="both", expand=True)
+        rbar = ttk.Frame(self.reader)
+        rbar.pack(fill="x", pady=(0, 4))
+        self.access_label = ttk.Label(rbar, text="", style="Muted.TLabel")
+        self.access_label.pack(side="left")
+        self.edit_btn = ttk.Button(rbar, text="✏ Edit", command=self.edit_note)
+        self.edit_btn.pack(side="right")
+        self.edit_btn.state(["disabled"])
+        ttk.Button(rbar, text="Open in Notion",
+                   command=lambda: (self._current_entry() and self._current_entry().url
+                                    and webbrowser.open(self._current_entry().url))).pack(side="right", padx=4)
+        body = ttk.Frame(self.reader)
+        body.pack(fill="both", expand=True)
+        self.preview = tk.Text(body, relief="flat", borderwidth=1, highlightthickness=1, width=40)
+        psb = ttk.Scrollbar(body, orient="vertical", command=self.preview.yview)
         self.preview.configure(yscrollcommand=psb.set)
         self.preview.pack(side="left", fill="both", expand=True)
         psb.pack(side="right", fill="y")
         self.renderer = PreviewRenderer(self.preview)
         self.renderer.set_base_size(self.prefs.preview_font_size)
         self.renderer.clear(START_HINT)
+        self.editor = NoteEditorPanel(self.note_area, on_save=self._save_note, on_cancel=self._leave_editor,
+                                      font_size=self.prefs.preview_font_size + 1)
 
-        split.add(top, weight=1)
-        split.add(bottom, weight=1)
+        split.add(top, weight=2)
+        split.add(self.note_area, weight=3)
+        self._set_view(self.view_var.get())
         return split
+
+    def _set_view(self, view: str) -> None:
+        cards = view != "table"
+        self.view_var.set("cards" if cards else "table")
+        (self.table_frame if cards else self.cards).pack_forget()
+        (self.cards if cards else self.table_frame).pack(fill="both", expand=True)
+        for b in self.tick_buttons:
+            b.pack_forget()
+            if not cards:
+                b.pack(side="left", padx=(0, 4))
+        self.settings.set("note_view", "cards" if cards else "table")
+
+    def _on_card_select(self, item_id: str) -> None:
+        if self.editing:  # one note at a time: keep the note being edited selected
+            self.cards.select(self.editor.entry.id if self.editor.entry else None)
+            return
+        if self.table.exists(item_id) and self.table.selection() != (item_id,):
+            self.table.selection_set(item_id)
+            self.table.see(item_id)
+
+    def _refresh_cards(self) -> None:
+        feed = self.feed
+        items = []
+        for e in self.shown if feed else []:
+            title, snippet, details = card_text(feed, e)
+            items.append((e.id, title, snippet, details))
+        self.cards.set_items(items)
+        sel = self.table.selection()
+        self.cards.select(sel[0] if sel else None)
 
     def _build_statusbar(self) -> None:
         bar = ttk.Frame(self.root, padding=(8, 2))
@@ -500,6 +576,10 @@ class App:
 
     def _clear_feed(self) -> None:
         """Back to the empty start page: no feed, no table, no preview, no filters."""
+        if self.editing:
+            self._leave_editor(force=True)
+        self.feed_permission = None
+        self._permission_feed_id = None
         self.feed = None
         self.checked.clear()
         self.loading_bodies.clear()
@@ -756,10 +836,15 @@ class App:
                 if self.prefs.offline_enabled and self.prefs.offline_contents:
                     self.save_for_offline(quiet=True)
             self._remember_recent(feed)
+            self._check_permission(feed)
+            target = self.select_after_load.replace("-", "")
+            self.select_after_load = ""
             rows = self.table.get_children()
-            if rows:
-                self.table.selection_set(rows[0])
-                self.table.focus(rows[0])
+            chosen = next((r for r in rows if target and r.replace("-", "") == target), rows[0] if rows else None)
+            if chosen:
+                self.table.selection_set(chosen)
+                self.table.focus(chosen)
+                self.table.see(chosen)
 
         def fail(exc: Exception) -> None:
             self.feed_title.configure(text=previous)
@@ -814,6 +899,7 @@ class App:
             self.table.selection_set(keep)
             self.table.see(keep[0])
         self._update_counts()
+        self._refresh_cards()
 
     def _update_counts(self) -> None:
         total = len(self.feed.entries) if self.feed else 0
@@ -822,7 +908,7 @@ class App:
     def _toggle_filters(self) -> None:
         self.filters_visible = not self.filters_visible
         if self.filters_visible:
-            self.filter_panel.pack(fill="x", pady=(0, 6), before=self.table_frame)
+            self.filter_panel.pack(fill="x", pady=(0, 6), before=self.list_area)
             if self.feed and not self.filter_panel.rows:
                 self.filter_panel.add_filter()
         else:
@@ -883,6 +969,11 @@ class App:
 
     def _on_select(self, _event=None) -> None:
         entry = self._current_entry()
+        if self.editing and self.editor.entry and entry is not self.editor.entry and                 self.table.exists(self.editor.entry.id):
+            self.table.selection_set(self.editor.entry.id)  # keep the note being edited selected
+            return
+        self.cards.select(entry.id if entry else None)
+        self._update_note_buttons()
         if not entry:
             return
         self._show_entry(entry)
@@ -899,6 +990,10 @@ class App:
             self.loading_bodies.discard(id(e))
             if self._current_entry() is e:
                 self._show_entry(e)
+                if self.edit_when_loaded == e.id:
+                    self.edit_when_loaded = ""
+                    self.show_status("")
+                    self.edit_note()
             self.hover.refresh(("entry", e.id))
 
         def fail(exc: Exception, e=entry) -> None:
@@ -1166,6 +1261,136 @@ class App:
                         always=self.prefs.changelog_always, checked_by=self.account_name, source=source,
                         on_done=ok, on_failed=fail, lock=self.feedlog_lock)
 
+    # ------------------------------------------------------------------ notes
+    def _check_permission(self, feed: Feed) -> None:
+        """Ask Notion (in the background) whether this account may add and edit notes in ``feed``."""
+        if self._permission_feed_id != feed.id:  # the same database reloaded keeps its answer meanwhile
+            self.feed_permission = None
+        self._permission_feed_id = feed.id
+        self._update_note_buttons()
+        if self.offline or feed.saved_at:
+            self.feed_permission = Permission(False, "Offline: saved copies can be read but not changed.")
+            self._update_note_buttons()
+            return
+
+        def ok(permission) -> None:
+            if self.feed is feed:
+                self.feed_permission = permission
+                self._update_note_buttons()
+
+        def fail(exc: Exception) -> None:
+            if self.feed is feed:
+                self.feed_permission = Permission(False, f"Could not check your access: {exc}")
+                self._update_note_buttons()
+
+        check = getattr(self.source, "permission", None)
+        if check is None:
+            ok(Permission(False, "This sign-in method cannot add or edit notes."))
+            return
+        self.runner.run(check, feed, on_done=ok, on_failed=fail)
+
+    @property
+    def editing(self) -> bool:
+        return bool(self.editor.winfo_ismapped() or self.editor.winfo_manager())
+
+    def _update_note_buttons(self) -> None:
+        perm = self.feed_permission
+        can = bool(self.feed and perm and perm.can_write and not self.offline and not self.editing)
+        entry = self._current_entry()
+        self.new_note_btn.state(["!disabled"] if can else ["disabled"])
+        self.edit_btn.state(["!disabled"] if can and entry is not None else ["disabled"])
+        reason = perm.reason if perm and not perm.can_write else ""
+        self.access_label.configure(text="🔒 Read only" if reason else "")
+        self.access_reason = reason
+
+    def new_note(self) -> None:
+        if not (self.feed and self.feed_permission and self.feed_permission.can_write) or self.editing:
+            if self.feed_permission and self.feed_permission.reason:
+                self.show_status(self.feed_permission.reason, 10000)
+            return
+        self.editor.start_new(self.feed)
+        self._enter_editor()
+
+    def edit_note(self) -> None:
+        entry = self._current_entry()
+        if not (entry and self.feed and self.feed_permission and self.feed_permission.can_write) or self.editing:
+            if self.feed_permission and self.feed_permission.reason:
+                self.show_status(self.feed_permission.reason, 10000)
+            return
+        if not entry.body_loaded:  # open the editor once the page content is here
+            self.edit_when_loaded = entry.id
+            self.show_status("Loading the note's page content…")
+            self._ensure_body(entry)
+            return
+        self.editor.start_edit(self.feed, entry)
+        self._enter_editor()
+
+    def _enter_editor(self) -> None:
+        self.reader.pack_forget()
+        self.editor.pack(fill="both", expand=True)
+        self.hover.hide()
+        self._set_list_enabled(False)  # one note at a time: save or cancel first
+        self._update_note_buttons()
+
+    def _set_list_enabled(self, on: bool) -> None:
+        self.cards.canvas.configure(state="normal" if on else "disabled")
+        self.list_area.configure(cursor="" if on else "arrow")
+        self._list_locked = not on
+
+    def _confirm_leave_editor(self) -> bool:
+        if not self.editing or not self.editor.dirty:
+            return True
+        return messagebox.askyesno("Unsaved changes", "Discard the changes to this note?", parent=self.root)
+
+    def _leave_editor(self, force: bool = False) -> None:
+        if not force and not self._confirm_leave_editor():
+            return
+        self.editor.pack_forget()
+        self.reader.pack(fill="both", expand=True)
+        self.editor.dirty = False
+        self._set_list_enabled(True)
+        self._update_note_buttons()
+
+    def _save_note(self, draft) -> None:
+        feed, entry, source = self.feed, self.editor.entry, self.source
+        if not (feed and source):
+            return
+        self.editor.set_busy(True)
+
+        def save():
+            return source.update_note(feed, entry, draft) if entry else source.create_note(feed, draft)
+
+        def ok(page_id) -> None:
+            self._leave_editor(force=True)
+            self.show_status(f"Saved “{draft.title.strip()}” to Notion.", 8000)
+            self.select_after_load = page_id or (entry.id if entry else "")
+            self.load_feed(feed.id)
+
+        def fail(exc: Exception) -> None:
+            self.editor.set_busy(False)
+            log_exception(type(exc), exc, exc.__traceback__)
+            messagebox.showwarning("Could not save the note", str(exc), parent=self.root)
+
+        self.runner.run(save, on_done=ok, on_failed=fail)
+
+    def _cards_menu(self, item_id, event) -> None:
+        entry = self._entry(item_id) if item_id else None
+        menu = tk.Menu(self.root, tearoff=False)
+        perm_ok = bool(self.feed_permission and self.feed_permission.can_write and not self.offline)
+        if entry:
+            menu.add_command(label="Edit note", accelerator="F2", command=self.edit_note,
+                             state="normal" if perm_ok else "disabled")
+        menu.add_command(label="New note", accelerator="Ctrl+N", command=self.new_note,
+                         state="normal" if perm_ok else "disabled")
+        if entry:
+            menu.add_separator()
+            menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(entry.url),
+                             state="normal" if entry.url else "disabled")
+            menu.add_command(label="Copy title", command=lambda: self._copy(entry.title, "Title"))
+            menu.add_command(label="Copy link", command=lambda: self._copy(entry.url),
+                             state="normal" if entry.url else "disabled")
+        menu.tk_popup(event.x_root, event.y_root)
+
     # ---------------------------------------------------------------- offline
     def _offline_info(self) -> str:
         feeds = self.offline_store.saved_feeds(self.account_name) if self.account_name else []
@@ -1325,6 +1550,8 @@ class App:
         )
 
     def close(self) -> None:
+        if not self._confirm_leave_editor():
+            return
         self.settings.set("geometry", self.root.geometry())
         self.housekeeping()
         self.runner.close()

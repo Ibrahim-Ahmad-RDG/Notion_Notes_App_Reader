@@ -15,6 +15,7 @@ import requests
 from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode, plain_text
 from notion_feed_reader.notion import AuthError, NetworkError, NotionError
 from notion_feed_reader.notion.ids import from_iso, page_url, to_uuid
+from notion_feed_reader.notion.official_write import OfficialWriter
 
 API_URL = "https://api.notion.com/v1/"
 NOTION_VERSION = "2022-06-28"
@@ -26,7 +27,7 @@ _SIMPLE_TEXT_BLOCKS = {
 _FILE_BLOCKS = {"video", "file", "pdf", "audio"}
 
 
-class OfficialNotionClient:
+class OfficialNotionClient(OfficialWriter):
     def __init__(self, token: str, timeout: float = 30.0) -> None:
         if not token:
             raise AuthError("No integration token supplied.")
@@ -184,12 +185,16 @@ class OfficialNotionClient:
         schema: dict = db.get("properties") or {}
         names = [n for n, spec in schema.items() if spec.get("type") != "title"]
         types = {n: schema[n].get("type", "") for n in names}
+        options = {n: [o.get("name", "") for o in (schema[n].get(types[n]) or {}).get("options") or []
+                       if isinstance(o, dict) and o.get("name")]
+                   for n in names if types[n] in ("select", "status", "multi_select")}
         feed = Feed(
             id=db["id"],
             title=plain_text(self.rich_text(db.get("title"))) or "Untitled database",
             url=db.get("url") or page_url(db["id"]),
             property_names=names,
             property_types=types,
+            property_options=options,
             kind="database",
         )
         for page in self._paginate("POST", f"databases/{db['id']}/query", {}):

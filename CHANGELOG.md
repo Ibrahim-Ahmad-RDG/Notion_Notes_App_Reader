@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.18.0] - 2026-10-28
+
+### Added
+- **Write and edit notes**, in both editions, where your Notion access allows it:
+  - **＋ New note** (`Ctrl+N`) adds a note to a database (or a sub-page to a page); **✏ Edit** (`F2`, or
+    double-click a card) edits the selected note in place.
+  - Title, the database's fields (select, status, multi-select with their options; text, dates,
+    checkboxes, numbers, links), and the note text.
+  - **Formatted as you type**, like Evernote: headings, bulleted and numbered lists, to-dos, quotes,
+    callouts, code blocks, tables, dividers, links and images. Markdown typed by hand converts as you type
+    (`## `, `- `, `1. `, `[] `, `> `, `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, three backticks
+    + Enter, `---` + Enter). Toolbar and **right-click → Format / Insert** for every component.
+  - **Save to Notion** (`Ctrl+S`); the list reloads with the note selected; unsaved changes are guarded.
+  - **Permissions**: your access to each page or database is checked; with "can view" or "can comment"
+    access (common in guest workspaces) New and Edit are disabled with **🔒 Read only** and the reason.
+    Offline copies are read-only. Notes whose page has sub-pages, embedded databases or files keep their
+    content: only the title and fields can be edited there.
+  - Both sign-in methods: Notion's web API (transactions) and the official API (integration token).
+  - New in this version: saving has been tested against simulated Notion responses, not yet against
+    the live service. If a save fails, the message and `error.log` (Settings → General → Open app
+    data folder) say why; try it on a page you own first.
+- **Evernote-style layout**, in both editions: workspaces on the left, **note cards** in the middle (title,
+  date and status, the description), the open note on the right. **Cards / Table** switches to the table
+  with every field (remembered).
+- **Theme "Evernote style"**: white note area, soft grey panes, Evernote green (a deeper shade where white
+  text sits on it, for contrast).
+- The guide has a new step, "Write and edit notes", with a screenshot; shortcuts updated.
+
+### Fixed
+- "> 💡 text" (how callouts are written out) is read back as a callout, not a quote.
+- Tests: an occasional Tk start-up failure in the test run (Python 3.14 Tcl) is retried; a racy wait in
+  the Tkinter change-log test.
+
 ## [1.17.0] - 2026-10-27
 
 ### Added

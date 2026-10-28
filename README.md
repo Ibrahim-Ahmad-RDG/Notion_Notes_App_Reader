@@ -1,13 +1,15 @@
 # Notion Notes Reader
 
 > **New here?** Read the step-by-step **[Getting started guide](notion_feed_reader/assets/guide/GETTING_STARTED.md)**,
-> which covers signing in, finding your notes, filtering, exporting and change logs. The same guide is
+> which covers signing in, finding, reading and writing notes, filtering, exporting and change logs. The
+> same guide is
 > built into the app: **Help → Getting started guide** (F1). It opens automatically the first time you
 > start the app.
 
-A desktop tool for browsing, reading, filtering and exporting notes kept in **Notion**, such as
-release notes, meeting notes, project updates or any other database or page, to **Markdown**, **HTML**
-or **Word** (.docx). It also keeps **change logs**: what changed in your workspaces between refreshes, and
+A desktop tool for browsing, reading, **writing**, filtering and exporting notes kept in **Notion**, such
+as release notes, meeting notes, project updates or any other database or page, to **Markdown**, **HTML**
+or **Word** (.docx). The window is laid out like Evernote: workspaces, note cards, and the open note,
+which you can edit in place with formatting as you type. It also keeps **change logs**: what changed in your workspaces between refreshes, and
 who changed it. Everything you open is saved in a local **SQLite** database, so it can be read **offline**.
 
 It signs in to Notion as *you*, so it can see everything your account can see, including pages
@@ -84,7 +86,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    (guest workspaces are marked), with when you last opened each item. Double-click to reopen. Right-click
    to *Pin to top* (pinned items are never dropped), open in Notion, copy the link, remove an item, or
    clear the unpinned ones. The 15 most recent unpinned items are kept between sessions.
-3. **Browse.** Each note is a row. Sort by any column (the newest date comes first by
+3. **Browse.** The middle pane lists the notes as **cards** (title, date and status, the description), or
+   as a **table** with every field (*Cards* / *Table*); the selected note opens on the right. In the table,
+   each note is a row. Sort by any column (the newest date comes first by
    default) and filter with the search box. Select a row to preview it, or double-click to open it in Notion.
    - **Hover** over a note, or a page in the Workspaces panel, to see a preview without selecting
      it. You can move the mouse into the preview to scroll it or click links. Turn this off with
@@ -97,7 +101,8 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      field type, the value pickers offer the values that exist in the database, and every condition must
      match. Filters are remembered for each database.
    - **Themes:** *View → Theme* offers *System* (follows Windows light or dark mode, and switches when
-     Windows does), *Light*, *Dark*, *Sepia*, *Ocean* and *High contrast*. Every theme meets WCAG AA
+     Windows does), *Light*, *Dark*, *Sepia*, *Ocean*, *High contrast* and *Evernote style* (white note
+     area, grey panes, green accent). Every theme meets WCAG AA
      contrast for text, secondary text, links and selected rows. On Windows 11 the title bar takes the
      theme's colours so it blends into the menu bar and toolbar (Windows 10 gets a light or dark title
      bar). The choice is remembered.
@@ -117,12 +122,28 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
        folder.
 
      *Restore defaults* resets the form, and nothing is saved until you press *Apply* or *OK*.
-4. **Export** (`Ctrl+E`):
+4. **Write and edit notes** (where your access allows it):
+   - **＋ New note** (`Ctrl+N`) adds a note to the open database (or a sub-page to a page); **✏ Edit** (`F2`,
+     or double-click a card) edits the selected one, in place in the right-hand pane.
+   - Title, the database's fields (select and status fields offer their options), and the note text,
+     **formatted as you type**: Markdown typed by hand (`## `, `- `, `1. `, `[] `, `> `, `**bold**`,
+     `` `code` ``, three backticks + Enter, `---` + Enter) turns into headings, lists, to-dos, quotes, bold,
+     code and dividers. The toolbar and *right-click → Format / Insert* add headings, lists, to-dos, quotes,
+     callouts, code blocks, tables, dividers, links and images (by link).
+   - **Save to Notion** (`Ctrl+S`) writes the note; the list reloads with it selected. Leaving with unsaved
+     changes asks first.
+   - Access is checked per page or database: with *Can view* or *Can comment* access (common for guests),
+     New and Edit are greyed out with *🔒 Read only* and the reason. Offline saved copies are read-only.
+     A note whose page holds sub-pages, embedded databases or files can only have its title and fields
+     edited, so nothing is lost.
+   - Writes use Notion's web API transactions (*Sign in with Notion* / session token) or the official API
+     (integration token; it needs the *Insert content* and *Update content* capabilities).
+5. **Export** (`Ctrl+E`):
    - Markdown, a standalone HTML page (light and dark theme, table of contents), or a Word document
      (Word's own heading, list and table styles, so the Navigation Pane lists every note)
    - ticked rows, or every row currently shown
    - one combined document, or one file per note plus an index
-5. **Change logs** (*View → Change logs…*, `Ctrl+L`):
+6. **Change logs** (*View → Change logs…*, `Ctrl+L`):
    - **Refresh workspaces** (`F5`) compares every workspace, your own and guest ones, with the previous
      refresh in the background. **Loading or reloading** a page or database (`Ctrl+R`) does the same for
      that one feed.
@@ -142,7 +163,7 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    - Snapshots used for the comparison are kept per account in the app data folder (`snapshots\`), so
      switching accounts never reports the other account's workspaces as removed. Up to 25 databases per
      workspace are compared note by note.
-6. **Offline library** (*View → Offline library…*, `Ctrl+Shift+O`):
+7. **Offline library** (*View → Offline library…*, `Ctrl+Shift+O`):
    - Everything loaded is saved in `offline.sqlite3` in the app data folder (SQLite, per account): the
      workspace tree, each page or database with its notes, and each note's page content that was opened.
      *File → Save for offline use* (`Ctrl+Shift+S`) saves the page content of every note at once.
