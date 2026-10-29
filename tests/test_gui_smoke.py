@@ -73,6 +73,22 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     assert "(guest)" in guest.text(0) and guest.isExpanded()
     _wait(app, lambda: guest.childCount() == 2 and guest.child(0).text(0).endswith("DW Release Notes"))
     assert guest.child(1).text(0).endswith("DW Overview")
+    assert w.guest_refresh_btn.isEnabled() and not w.guest_refresh_btn.icon().isNull()
+    # Right-click > Refresh this workspace: loads just that workspace's pages again.
+    from notion_feed_reader import feed_view
+    assert feed_view.refresh_label(guest.data(0, Qt.ItemDataRole.UserRole)) == "Refresh this workspace"
+    from PyQt6.QtWidgets import QMenu
+    shown = []
+    monkeypatch.setattr(QMenu, "exec", lambda menu, *a: shown.append([x.text() for x in menu.actions()]))
+    w._tree_menu(w.guest_tree.visualItemRect(guest).center(), w.guest_tree)
+    assert shown[-1] == ["Refresh this workspace", "Refresh workspaces"]
+    w._tree_menu(w.guest_tree.visualItemRect(guest.child(0)).center(), w.guest_tree)
+    assert shown[-1][0] == "Load into the table" and shown[-1][-1] == "Refresh workspaces"
+    before = guest.child(0)
+    w.refresh_tree_item(guest)
+    _wait(app, lambda: guest.childCount() == 2 and guest.child(0) is not before
+          and guest.child(0).text(0).endswith("DW Release Notes"))
+    assert guest.isExpanded()
     assert [w.tree.topLevelItem(i).text(0) for i in range(w.tree.topLevelItemCount())] == ["🏢 My workspace"]
     w._on_tree_activated(guest.child(0))  # double-click a shared database loads it
     _wait(app, lambda: w.feed is not None)
