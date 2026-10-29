@@ -90,6 +90,11 @@ you opened in the middle, and the selected note on the right. The left panel has
 
 You can also paste a Notion link into the box at the top of the left panel and click **Load**.
 
+**More room to read:** the **sidebar button** left of the page title (also **View → Show sidebar**,
+**Ctrl+\**) hides the left panel and shows it again; the app remembers your choice. If you have
+dragged the panes or window into a shape you don't like, **View → Reset layout** puts the sidebar, the
+panes and the window back as they were on first start.
+
 > When you close the app it clears the page or database on screen, so it starts on an empty page saying
 > **Please select a feed to get started**. To carry on where you left off instead, tick
 > **Reopen what I was viewing last time** in **Settings → General**.
@@ -291,6 +296,7 @@ in to this Windows account can read them, so delete them on a shared computer.
 | Ctrl+Shift+S | Save the current page or database for offline use |
 | Ctrl+Shift+O | Offline library |
 | F5 | Refresh workspaces |
+| Ctrl+\\ | Hide or show the sidebar |
 | Ctrl+, | Settings |
 | Ctrl+Q | Exit |
 | Space | Tick or untick the selected row (Tkinter version) |

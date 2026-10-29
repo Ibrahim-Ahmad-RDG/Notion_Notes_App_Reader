@@ -86,6 +86,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    (guest workspaces are marked), with when you last opened each item. Double-click to reopen. Right-click
    to *Pin to top* (pinned items are never dropped), open in Notion, copy the link, remove an item, or
    clear the unpinned ones. The 15 most recent unpinned items are kept between sessions.
+   The sidebar button left of the page title (*View → Show sidebar*, `Ctrl+\`) hides the left panel for
+   more room and shows it again (remembered); *View → Reset layout* puts the sidebar, panes and window back as
+   on first start.
 3. **Browse.** The middle pane lists the notes as **cards** (title, date and status, the description), or
    as a **table** with every field (*Cards* / *Table*); the selected note opens on the right. In the table,
    each note is a row. Sort by any column (the newest date comes first by
