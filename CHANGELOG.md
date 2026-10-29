@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.1] - 2026-10-29
+
+### Fixed
+- **Dark, Sepia, Ocean and High contrast themes**: the sidebar and the note list had the same
+  background, so they ran together. Each theme's sidebar is now a shade darker, as in Light (both
+  editions).
+
 ## [2.6.0] - 2026-10-29
 
 ### Added
