@@ -152,6 +152,10 @@ def _modern_styles(style: ttk.Style, t: Theme, native: bool) -> None:
                     darkcolor=side, anchor="w", padding=(10, 5), relief="flat", focuscolor=side)
     style.map("Nav.TButton", background=[("active", side_in), ("pressed", t.side_active)],
               foreground=[("active", t.side_text)], bordercolor=[("active", side_in)])
+    style.configure("SidebarIcon.TButton", background=side, bordercolor=side, lightcolor=side, darkcolor=side,
+                    padding=(3, 2), relief="flat", focuscolor=side, width=-2)
+    style.map("SidebarIcon.TButton", background=[("active", side_in), ("pressed", t.side_active)],
+              bordercolor=[("active", side_in)], lightcolor=[("active", side_in)], darkcolor=[("active", side_in)])
     for name, fg in (("Sidebar.TEntry", t.side_text), ("SidebarHint.TEntry", t.side_muted)):
         style.configure(name, fieldbackground=side_in, foreground=fg, insertcolor=t.side_text,
                         bordercolor=side_in, lightcolor=side_in, darkcolor=side_in, padding=(6, 4))

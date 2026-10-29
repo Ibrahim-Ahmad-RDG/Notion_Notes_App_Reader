@@ -63,8 +63,10 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
 
     w = MainWindow()
+    assert not w.refresh_btn.isEnabled() and not w.reload_btn.isEnabled()  # not signed in yet
     creds = auth.Credentials(auth.MODE_SESSION, "x")
     w._activate(creds, "Test User", source=FakeSource())
+    assert w.refresh_btn.isEnabled() and w.reload_btn.isEnabled() and not w.refresh_btn.icon().isNull()
     # Guest workspaces get their own section, opened to show what was shared; own workspaces stay below.
     _wait(app, lambda: w.guest_tree.topLevelItemCount() == 1 and "Altodata" in w.guest_tree.topLevelItem(0).text(0))
     guest = w.guest_tree.topLevelItem(0)
@@ -78,6 +80,9 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
 
     w.load_feed("db")
     _wait(app, lambda: w.feed is not None)
+    w.feed.title = "Stale title"
+    w.reload_btn.click()  # the Reload button loads the open database again
+    _wait(app, lambda: w.feed is not None and w.feed.title != "Stale title")
     assert w.proxy.rowCount() == 3
     # Default sort: newest release date first.
     assert w.proxy.visible_entries()[0].title == "Release 1.2.0"

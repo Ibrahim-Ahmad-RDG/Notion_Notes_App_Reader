@@ -33,7 +33,7 @@ from notion_feed_reader.recent import UNKNOWN_WORKSPACE, RecentList, relative_ti
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
-from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel
+from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel, _tooltip
 from notion_feed_reader.notes import Permission, card_parts
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
@@ -326,12 +326,21 @@ class App:
         self.node_tree: dict[str, ttk.Treeview] = {}  # tree item -> the tree it lives in
         sections.add(recent_frame, weight=1)
         self.guest_tree = self._workspace_section(sections, "Guest workspaces", weight=2)
-        self.ws_tree = self._workspace_section(sections, "Workspaces", weight=1)
+        self.ws_tree = self._workspace_section(sections, "Workspaces", weight=1, refresh=True)
         return f
 
-    def _workspace_section(self, sections: ttk.PanedWindow, title: str, weight: int) -> ttk.Treeview:
+    def _workspace_section(self, sections: ttk.PanedWindow, title: str, weight: int,
+                           refresh: bool = False) -> ttk.Treeview:
         section = ttk.Frame(sections, style="Sidebar.TFrame")
-        ttk.Label(section, text=title.upper(), style="SidebarSection.TLabel").pack(anchor="w", padx=4)
+        head = ttk.Frame(section, style="Sidebar.TFrame")
+        head.pack(fill="x")
+        ttk.Label(head, text=title.upper(), style="SidebarSection.TLabel").pack(side="left", padx=4)
+        if refresh:  # Refresh workspaces: a small button on the heading (also View menu, F5)
+            self.refresh_btn = ttk.Button(head, style="SidebarIcon.TButton", command=self.refresh_workspaces)
+            self.icons.bind(self.refresh_btn, "refresh", "side_muted", disabled="side_input")
+            _tooltip(self.refresh_btn, "Refresh workspaces: load the workspace lists again (F5)")
+            self.refresh_btn.pack(side="right", padx=(0, 4))
+            self.refresh_btn.state(["disabled"])
         frame = ttk.Frame(section, style="Sidebar.TFrame")
         frame.pack(fill="both", expand=True, pady=(2, 8))
         tree = ttk.Treeview(frame, show="tree", selectmode="browse", height=5, style="Sidebar.Treeview")
@@ -375,6 +384,12 @@ class App:
             self.icons.bind(b, value, "muted", disabled=None, selected="text")
             b.pack(side="left")
         self.filters_btn.pack(side="right", padx=(4, 0))
+        # Reload feed: load the open page or database again from Notion (also View menu, Ctrl+R).
+        self.reload_btn = ttk.Button(bar, style="Toolbutton", command=self.reload_feed)
+        self.icons.bind(self.reload_btn, "refresh", "muted")
+        _tooltip(self.reload_btn, "Reload feed: load this page or database again from Notion (Ctrl+R)")
+        self.reload_btn.pack(side="right", padx=(4, 0))
+        self.reload_btn.state(["disabled"])
         filt.pack(side="left", fill="x", expand=True)
 
         counts = ttk.Frame(top)
@@ -681,6 +696,8 @@ class App:
     def _set_signed_in(self, on: bool) -> None:
         state_on, state_off = (["!disabled"], ["disabled"])
         self.btn_export.state(state_on if on else state_off)
+        self.refresh_btn.state(state_on if on else state_off)
+        self.reload_btn.state(state_on if on else state_off)
         self.file_menu.entryconfigure(0, state="disabled" if on else "normal")
         self.file_menu.entryconfigure(1, state="normal" if on else "disabled")
 
