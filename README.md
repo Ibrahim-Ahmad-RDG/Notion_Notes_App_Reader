@@ -104,8 +104,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      field type, the value pickers offer the values that exist in the database, and every condition must
      match. Filters are remembered for each database.
    - **Themes:** *View → Theme* offers *System* (the default: *Evernote style* in Windows light mode,
-     *Dark* in dark mode, switching when Windows does), *Light*, *Dark*, *Sepia*, *Ocean*, *High contrast*
-     and *Evernote style* (dark sidebar, grey note list, white notes, green accent). Every theme meets WCAG AA
+     *Dark* in dark mode, switching when Windows does), *Light*, *Dark*, *Sepia*, *Ocean*, *Blue*,
+     *Purple*, *High contrast* and *Evernote style* (dark sidebar, grey note list, white notes, green accent;
+     *Blue* and *Purple* are laid out the same way, with a deep blue or purple sidebar). Every theme meets WCAG AA
      contrast for text, secondary text, links and selected rows. On Windows 11 the title bar takes the
      theme's colours so it blends into the menu bar (Windows 10 gets a light or dark title
      bar). The choice is remembered.
