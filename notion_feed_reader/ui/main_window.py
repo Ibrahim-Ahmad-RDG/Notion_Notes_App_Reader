@@ -28,6 +28,7 @@ from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.errors import log_dir, log_exception
 from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
+from notion_feed_reader.ui.about_dialog import AboutDialog
 from notion_feed_reader.ui.changelog_dialog import ChangeLogDialog
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
@@ -1586,13 +1587,9 @@ class MainWindow(QMainWindow):
         menu.exec(self.recent_tree.viewport().mapToGlobal(pos))
 
     def _about(self) -> None:
-        QMessageBox.about(
-            self, "About",
-            f"<b>{APP_NAME}</b> {__version__}<br><br>Reads Notion pages and databases, including "
-            "workspaces you are a guest in, exports them as Markdown, HTML or Word, and keeps change logs "
-            "of what changed between refreshes.<br><br>"
-            f"Settings: {_esc(self.settings.fileName())}<br>Python {_esc(sys.version.split()[0])}",
-        )
+        dialog = AboutDialog(self, self.account_name, self.settings.fileName(), open_guide=self.open_guide)
+        dialog.exec()
+        dialog.deleteLater()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if not self._confirm_leave_editor():

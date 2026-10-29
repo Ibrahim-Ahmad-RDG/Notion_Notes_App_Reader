@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.1] - 2026-10-29
+
+### Changed
+- **A new About window** (*Help → About*) in both editions, in the app's theme: the app icon, name and
+  version, what the app does at a glance, and who is signed in, where the settings are kept and what it
+  runs on. **Copy details** copies them (handy for a bug report), and a link opens the
+  **Getting started guide**.
+
 ## [2.4.0] - 2026-10-29
 
 ### Added
