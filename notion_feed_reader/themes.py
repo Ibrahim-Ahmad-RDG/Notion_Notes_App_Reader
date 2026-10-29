@@ -126,7 +126,24 @@ EVERNOTE = Theme("evernote", "Evernote style", False,
                  sidebar="#1e2227", sidebar_text="#e6e8eb", sidebar_muted="#a4acb6", sidebar_active="#2e3f35",
                  pane="#f6f7f8")
 
-THEMES: dict[str, Theme] = {t.key: t for t in (LIGHT, DARK, SEPIA, OCEAN, HIGH_CONTRAST, EVERNOTE)}
+# Laid out like the Evernote style: a deep coloured sidebar beside a light note list and white notes.
+BLUE = Theme("blue", "Blue", False,
+             window="#f5f8fc", surface="#ffffff", button="#ffffff", input="#ffffff",
+             text="#1b2433", muted="#56657a", border="#dfe6ef",
+             accent="#1d5fd1", accent_text="#ffffff", link="#1a5ac7",
+             alt_row="#f5f8fc", code_bg="#eef3f9", callout_bg="#edf3fd",
+             sidebar="#14294a", sidebar_text="#e6eef9", sidebar_muted="#a3b4cc", sidebar_active="#24427a",
+             pane="#f2f6fb")
+
+PURPLE = Theme("purple", "Purple", False,
+               window="#f7f5fb", surface="#ffffff", button="#ffffff", input="#ffffff",
+               text="#221d2e", muted="#635a74", border="#e4dfee",
+               accent="#6b3fc4", accent_text="#ffffff", link="#6b3fc4",
+               alt_row="#f7f5fb", code_bg="#f3effa", callout_bg="#f3eefc",
+               sidebar="#2a1f42", sidebar_text="#ece6f7", sidebar_muted="#b3a8c9", sidebar_active="#44336b",
+               pane="#f4f1fa")
+
+THEMES: dict[str, Theme] = {t.key: t for t in (LIGHT, DARK, SEPIA, OCEAN, BLUE, PURPLE, HIGH_CONTRAST, EVERNOTE)}
 
 SYSTEM = "system"
 DEFAULT = SYSTEM
