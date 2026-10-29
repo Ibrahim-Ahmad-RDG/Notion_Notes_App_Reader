@@ -53,6 +53,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     assert app.refresh_btn.instate(["disabled"]) and app.reload_btn.instate(["disabled"])  # not signed in
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
     assert app.refresh_btn.instate(["!disabled"]) and app.reload_btn.instate(["!disabled"])
+    assert app.guest_refresh_btn.instate(["!disabled"])
     assert not app.side_email.winfo_ismapped() and not app.side_email.winfo_manager()
     app._show_account("Alex Example <alex@example.com>", "Signed in")
     assert app.side_name.cget("text") == "Alex Example" and app.side_email.cget("text") == "alex@example.com"
@@ -67,6 +68,28 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     _wait(root, lambda: [gt.item(c, "text").split("  ", 1)[-1].strip() for c in gt.get_children(ws)]
           == ["DW Release Notes", "DW Overview"])
     assert [app.ws_tree.item(i, "text").strip() for i in app.ws_tree.get_children()] == ["My workspace"]
+    # Right-click > Refresh this workspace: loads just that workspace's pages again.
+    shown = []
+
+    def popup(menu, *_a):
+        shown.append([menu.entrycget(i, "label") for i in range(menu.index("end") + 1)
+                      if menu.type(i) == "command"])
+
+    monkeypatch.setattr(tk.Menu, "tk_popup", popup)
+    gt.see(ws)
+    root.update()
+
+    class _Click:
+        widget, x_root, y_root = gt, 0, 0
+        y = gt.bbox(ws)[1] + 2
+
+    app._tree_menu(_Click())
+    assert shown[-1] == ["Refresh this workspace", "Refresh workspaces"]
+    before = gt.get_children(ws)
+    app.refresh_tree_item(ws)
+    _wait(root, lambda: len(gt.get_children(ws)) == 2 and gt.get_children(ws)[0] not in before
+          and gt.item(gt.get_children(ws)[0], "text").strip().endswith("DW Release Notes"))
+    assert gt.item(ws, "open") and not any(i in app.tree_nodes for i in before)
     assert app.tree_icons[(str(app.ws_tree), app.ws_tree.get_children()[0])] == "workspace"  # drawn line icon
     db_row = gt.get_children(ws)[0]
     gt.focus(db_row)

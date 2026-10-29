@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.5.0] - 2026-10-29
+
+### Added
+- **Refresh from the Guest workspaces heading** (both editions): the ⟳ button is now on the
+  **Guest workspaces** heading too, not only on **Workspaces**.
+- **Right-click a workspace to refresh it** (both editions): *Refresh this workspace* loads just that
+  workspace's pages again, without reloading every workspace. Teamspaces offer *Refresh this teamspace*,
+  pages with sub-pages *Refresh sub-pages*, and every right-click menu in the workspace lists has
+  *Refresh workspaces* (F5).
+
 ## [2.4.2] - 2026-10-29
 
 ### Fixed

@@ -259,18 +259,23 @@ class MainWindow(QMainWindow):
             lay.addWidget(widget, 1)
             return box
 
-        # Refresh workspaces: a small button on the Workspaces heading (also View menu, F5).
-        self.refresh_btn = QToolButton()
-        self.refresh_btn.setProperty("section", True)
-        self.refresh_btn.setToolTip("Refresh workspaces: load the workspace lists again (F5)")
-        self.refresh_btn.clicked.connect(self.act_refresh.trigger)
-        self.act_refresh.changed.connect(lambda: self.refresh_btn.setEnabled(self.act_refresh.isEnabled()))
-        self.refresh_btn.setEnabled(self.act_refresh.isEnabled())
+        # Refresh workspaces: a small button on both workspace headings (also View menu, F5).
+        def refresh_button() -> QToolButton:
+            btn = QToolButton()
+            btn.setProperty("section", True)
+            btn.setToolTip("Refresh workspaces: load the workspace lists again (F5)")
+            btn.clicked.connect(self.act_refresh.trigger)
+            self.act_refresh.changed.connect(lambda: btn.setEnabled(self.act_refresh.isEnabled()))
+            btn.setEnabled(self.act_refresh.isEnabled())
+            return btn
+
+        self.guest_refresh_btn = refresh_button()
+        self.refresh_btn = refresh_button()
 
         split = QSplitter(Qt.Orientation.Vertical)
         split.setHandleWidth(6)
         split.addWidget(section("Recent", self.recent_tree))
-        split.addWidget(section("Guest workspaces", self.guest_tree))
+        split.addWidget(section("Guest workspaces", self.guest_tree, self.guest_refresh_btn))
         split.addWidget(section("Workspaces", self.tree, self.refresh_btn))
         split.setSizes([200, 240, 200])
 
@@ -793,14 +798,39 @@ class MainWindow(QMainWindow):
         tree = tree or self.tree
         item = tree.itemAt(pos)
         node = item.data(0, NODE_ROLE) if item else None
-        if not isinstance(node, TreeNode) or node.kind not in ("page", "database"):
+        if not self.act_refresh.isEnabled():
             return
         menu = QMenu(self)
-        menu.addAction("Load into the table", lambda: self.load_feed(node.id))
-        menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(page_url(node.id))))
-        menu.addAction("Copy title", lambda: self._copy(node.title, "Title"))
-        menu.addAction("Copy link", lambda: self._copy(page_url(node.id)))
+        if isinstance(node, TreeNode):
+            tree.setCurrentItem(item)
+            if node.kind in ("page", "database"):
+                menu.addAction("Load into the table", lambda: self.load_feed(node.id))
+                menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(page_url(node.id))))
+                menu.addAction("Copy title", lambda: self._copy(node.title, "Title"))
+                menu.addAction("Copy link", lambda: self._copy(page_url(node.id)))
+                menu.addSeparator()
+            if node.has_children:
+                menu.addAction(icons.icon("refresh", self.theme_manager.theme.text), feed_view.refresh_label(node),
+                               lambda: self.refresh_tree_item(item))
+        menu.addAction(self.act_refresh)
         menu.exec(tree.viewport().mapToGlobal(pos))
+
+    def refresh_tree_item(self, item: QTreeWidgetItem) -> None:
+        """Load one workspace, teamspace or page's contents again, without reloading every workspace."""
+        node = item.data(0, NODE_ROLE)
+        if not isinstance(node, TreeNode) or not node.has_children or not self.source:
+            return
+        self.hover.hide()
+        self.page_previews.clear()
+        item.takeChildren()
+        placeholder = QTreeWidgetItem(["Loading…"])
+        placeholder.setData(0, NODE_ROLE, PLACEHOLDER)
+        item.addChild(placeholder)
+        if item.isExpanded():
+            self._on_tree_expanded(item)
+        else:
+            item.setExpanded(True)  # loads it through itemExpanded
+        self.statusBar().showMessage(f"Refreshing {node.title}…", 3000)
 
     def _copy(self, text: str, what: str = "Link") -> None:
         QGuiApplication.clipboard().setText(text)
@@ -1074,7 +1104,8 @@ class MainWindow(QMainWindow):
 
     def _on_theme_changed(self, theme) -> None:
         self.sidebar.setPalette(sidebar_palette(theme))
-        self.refresh_btn.setIcon(icons.icon("refresh", theme.side_muted, disabled=theme.side_input))
+        for btn in (self.guest_refresh_btn, self.refresh_btn):
+            btn.setIcon(icons.icon("refresh", theme.side_muted, disabled=theme.side_input))
         self.reload_btn.setIcon(icons.icon("refresh", theme.muted, disabled=theme.border))
         self.card_delegate.theme = theme
         self.cards.viewport().update()
