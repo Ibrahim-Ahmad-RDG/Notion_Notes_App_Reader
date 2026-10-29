@@ -6,7 +6,9 @@ and clickable tags for links.
 """
 from __future__ import annotations
 
+import base64
 import textwrap
+import time
 import tkinter as tk
 import webbrowser
 from dataclasses import replace
@@ -47,6 +49,7 @@ class PreviewRenderer:
         self._links: dict[str, str] = {}
         self._bullet_offset = 0
         self._images: list[tk.PhotoImage] = []  # images shown in the text must stay referenced
+        self.image_errors: list[str] = []         # local pictures that could not be shown, and why
         self.image_loader = None                    # TkImageLoader: pictures from the web and from Notion
         self.on_image_ready: Optional[Callable[[], None]] = None  # redraw when a picture has arrived
         # Tables are laid out for the current width, so a document with tables is redrawn on resize.
@@ -144,6 +147,7 @@ class PreviewRenderer:
             self.text.tag_delete(name)
         self._links.clear()
         self._images = []
+        self.image_errors = []
         self._redraw = None
         self._has_tables = False
         if message:
@@ -304,9 +308,18 @@ class PreviewRenderer:
 
     def _local_image(self, b: Block, level: int, max_width: int = 760) -> None:
         """Show an image file (e.g. a screenshot in the guide) in the text, scaled down to fit."""
-        try:
-            image = tk.PhotoImage(master=self.text, file=b.url)
-        except tk.TclError:
+        image = None
+        for attempt in range(3):  # a file just written can be briefly locked (e.g. by a virus scan)
+            try:
+                data = base64.b64encode(Path(b.url).read_bytes())
+                image = tk.PhotoImage(master=self.text, data=data)
+                break
+            except (OSError, tk.TclError) as exc:
+                if attempt == 2:
+                    self.image_errors.append(f"{b.url}: {exc}")
+                else:
+                    time.sleep(0.1)
+        if image is None:
             self._insert(f"🖼  {plain_text(b.caption) or b.url}\n", self._indent_tag(level))
             return
         factor = -(-image.width() // max_width)  # ceil division
