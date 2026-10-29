@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- **Refresh and reload buttons** (both editions): a ⟳ button on the sidebar's **Workspaces** heading
+  refreshes the workspace lists (same as F5), and a ⟳ button beside **Filters** reloads the open page or
+  database from Notion (same as Ctrl+R). Until now both were only in the **View** menu.
+
 ## [2.3.1] - 2026-10-28
 
 ### Changed
