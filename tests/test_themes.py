@@ -83,6 +83,9 @@ def test_status_kinds_are_recognised_by_their_words():
     assert themes.mix("#000000", "#ffffff", 0.5) == "#808080"
 
 
-def test_light_sidebar_stands_apart_from_the_note_list():
-    for theme in (themes.LIGHT, themes.EVERNOTE):
-        assert theme.side_bg.lower() != theme.list_bg.lower(), theme.name
+def test_every_sidebar_stands_apart_from_the_note_list():
+    for theme in themes.THEMES.values():
+        assert themes.contrast(theme.side_bg, theme.list_bg) >= 1.08, theme.name
+        # Sidebar text stays readable on its own background (WCAG AA for normal text).
+        assert themes.contrast(theme.side_text, theme.side_bg) >= 4.5, theme.name
+        assert themes.contrast(theme.side_muted, theme.side_bg) >= 4.5, theme.name
