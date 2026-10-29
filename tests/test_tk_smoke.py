@@ -532,3 +532,24 @@ def test_tk_notes_can_be_added_and_edited_where_access_allows(root, tmp_path, mo
     assert app.table_frame.winfo_manager() == "pack" and app.settings.get("note_view") == "table"
     app._set_view("cards")
     app.close()
+
+
+def test_about_window():
+    from tests.conftest import new_tk_root
+    from notion_feed_reader import __version__, themes
+    from notion_feed_reader.tk_ui import theming
+    from notion_feed_reader.tk_ui.about_window import AboutWindow
+    from notion_feed_reader.tk_ui.icons import Icons
+    root = new_tk_root()
+    try:
+        icons = Icons(root)
+        icons.refresh(themes.DARK)
+        theming.apply(root, themes.DARK)
+        w = AboutWindow(root, "", "C:/settings.json", icons)
+        assert w.version_label.cget("text") == f"Version {__version__} · Tkinter edition"
+        w.copy_details()
+        copied = root.clipboard_get()
+        assert "Signed in: Not signed in" in copied and copied.startswith("Notion Notes Reader Version")
+        w.destroy()
+    finally:
+        root.destroy()

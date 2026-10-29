@@ -490,3 +490,19 @@ def test_notes_can_be_added_and_edited_where_access_allows(app, monkeypatch):
     assert w.list_stack.currentWidget() is w.table and QSettings().value("note_view") == "table"
     w._set_view("cards")
     w.close()
+
+
+def test_about_dialog(app):
+    from PyQt6.QtGui import QGuiApplication
+    from notion_feed_reader import __version__
+    from notion_feed_reader.ui.about_dialog import AboutDialog
+    opened = []
+    d = AboutDialog(None, "Alex Example <alex@example.com>", "C:/settings.ini", open_guide=lambda: opened.append(1))
+    assert d.version_label.text() == f"Version {__version__} · PyQt6 edition"
+    d.copy_details()
+    copied = QGuiApplication.clipboard().text()
+    assert "Signed in: Alex Example · alex@example.com" in copied and "Settings: C:/settings.ini" in copied
+    assert d.copy_btn.text() == "Copied ✓"
+    d._open_guide(lambda: opened.append(1))
+    assert opened == [1]
+    d.deleteLater()
