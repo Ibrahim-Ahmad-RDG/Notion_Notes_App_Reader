@@ -146,8 +146,8 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    - ticked rows, or every row currently shown
    - one combined document, or one file per note plus an index
 6. **Change logs** (*View → Change logs…*, `Ctrl+L`):
-   - **Refresh workspaces** (`F5`) compares every workspace, your own and guest ones, with the previous
-     refresh in the background. **Loading or reloading** a page or database (`Ctrl+R`) does the same for
+   - **Refresh workspaces** (⟳ on the Workspaces heading, `F5`) compares every workspace, your own and guest ones, with the previous
+     refresh in the background. **Loading or reloading** a page or database (⟳ beside Filters, `Ctrl+R`) does the same for
      that one feed.
    - When something changed, a Markdown log is written listing pages and databases added, renamed or
      removed, and database notes added, edited (old → new value for each field, in full) or removed. When a

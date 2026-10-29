@@ -164,6 +164,8 @@ QDockWidget {{ border: 0; }}
     color: {t.side_text}; }}
 #sidebar QPushButton[nav="true"]:hover {{ background: {t.side_input}; }}
 #sidebar QSplitter::handle {{ background: transparent; }}
+#sidebar QToolButton[section="true"] {{ padding: 2px; margin-right: 4px; border-radius: 5px; }}
+#sidebar QToolButton[section="true"]:hover {{ background: {t.side_input}; }}
 #notePane {{ background: {t.list_bg}; }}
 #notePane QLabel {{ background: transparent; }}
 #notePane QListView {{ background: {t.list_bg}; border: 0; outline: 0; }}

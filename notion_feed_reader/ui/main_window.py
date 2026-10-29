@@ -37,6 +37,7 @@ from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.offline_dialog import OfflineDialog, size_text
 from notion_feed_reader.ui.note_cards import NoteCardDelegate
 from notion_feed_reader.ui.note_editor import NoteEditorPanel
+from notion_feed_reader.ui import icons
 from notion_feed_reader.ui.remote_images import ImageLoader, ImageTextBrowser
 from notion_feed_reader.notes import Permission
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
@@ -241,22 +242,35 @@ class MainWindow(QMainWindow):
         hint.setProperty("muted", True)
         hint.setStyleSheet("font-size: 8pt; padding: 0 4px;")
 
-        def section(title: str, widget: QWidget) -> QWidget:
+        def section(title: str, widget: QWidget, button: Optional[QToolButton] = None) -> QWidget:
             box = QWidget()
             lay = QVBoxLayout(box)
             lay.setContentsMargins(0, 4, 0, 0)
             lay.setSpacing(2)
             label = QLabel(title.upper())
             label.setProperty("section", True)
-            lay.addWidget(label)
+            head = QHBoxLayout()
+            head.setContentsMargins(0, 0, 0, 0)
+            head.addWidget(label, 1)
+            if button is not None:
+                head.addWidget(button)
+            lay.addLayout(head)
             lay.addWidget(widget, 1)
             return box
+
+        # Refresh workspaces: a small button on the Workspaces heading (also View menu, F5).
+        self.refresh_btn = QToolButton()
+        self.refresh_btn.setProperty("section", True)
+        self.refresh_btn.setToolTip("Refresh workspaces: load the workspace lists again (F5)")
+        self.refresh_btn.clicked.connect(self.act_refresh.trigger)
+        self.act_refresh.changed.connect(lambda: self.refresh_btn.setEnabled(self.act_refresh.isEnabled()))
+        self.refresh_btn.setEnabled(self.act_refresh.isEnabled())
 
         split = QSplitter(Qt.Orientation.Vertical)
         split.setHandleWidth(6)
         split.addWidget(section("Recent", self.recent_tree))
         split.addWidget(section("Guest workspaces", self.guest_tree))
-        split.addWidget(section("Workspaces", self.tree))
+        split.addWidget(section("Workspaces", self.tree, self.refresh_btn))
         split.setSizes([200, 240, 200])
 
         # Offline library, change logs and settings at the foot of the sidebar.
@@ -310,6 +324,12 @@ class MainWindow(QMainWindow):
         self.filter_panel.set_feed(None, [])
         self.filters_btn.toggled.connect(self._on_filters_toggled)
         self.filter_panel.changed.connect(self._apply_filters)
+        # Reload feed: load the open page or database again from Notion (also View menu, Ctrl+R).
+        self.reload_btn = QToolButton()
+        self.reload_btn.setToolTip("Reload feed: load this page or database again from Notion (Ctrl+R)")
+        self.reload_btn.clicked.connect(self.act_reload.trigger)
+        self.act_reload.changed.connect(lambda: self.reload_btn.setEnabled(self.act_reload.isEnabled()))
+        self.reload_btn.setEnabled(self.act_reload.isEnabled())
         self.view_cards = QToolButton()
         self.view_cards.setText("Cards")
         self.view_cards.setToolTip("Show notes as cards")
@@ -334,6 +354,7 @@ class MainWindow(QMainWindow):
         sl.addWidget(self.view_table)
         bar = QHBoxLayout()
         bar.addWidget(self.filter_edit, 1)
+        bar.addWidget(self.reload_btn)
         bar.addWidget(self.filters_btn)
         bar.addWidget(switch)
         counts = QHBoxLayout()
@@ -1052,6 +1073,8 @@ class MainWindow(QMainWindow):
 
     def _on_theme_changed(self, theme) -> None:
         self.sidebar.setPalette(sidebar_palette(theme))
+        self.refresh_btn.setIcon(icons.icon("refresh", theme.side_muted, disabled=theme.side_input))
+        self.reload_btn.setIcon(icons.icon("refresh", theme.muted, disabled=theme.border))
         self.card_delegate.theme = theme
         self.cards.viewport().update()
         self._render_feed_title()

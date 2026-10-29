@@ -50,7 +50,9 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
 
     app = App(root, Settings(tmp_path / "settings.json"))
+    assert app.refresh_btn.instate(["disabled"]) and app.reload_btn.instate(["disabled"])  # not signed in
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
+    assert app.refresh_btn.instate(["!disabled"]) and app.reload_btn.instate(["!disabled"])
     assert not app.side_email.winfo_ismapped() and not app.side_email.winfo_manager()
     app._show_account("Alex Example <alex@example.com>", "Signed in")
     assert app.side_name.cget("text") == "Alex Example" and app.side_email.cget("text") == "alex@example.com"
@@ -235,6 +237,9 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Test User", source=FakeSource())
     app.load_feed("db")
     _wait(root, lambda: app.feed is not None)
+    app.feed.title = "Stale title"
+    app.reload_btn.invoke()  # the Reload button loads the open database again
+    _wait(root, lambda: app.feed is not None and app.feed.title != "Stale title")
 
     # Getting started guide: contents list, screenshots shown as images, jump to a section, first run.
     guide = app.open_guide()
