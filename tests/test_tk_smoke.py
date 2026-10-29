@@ -90,6 +90,14 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     _wait(root, lambda: len(gt.get_children(ws)) == 2 and gt.get_children(ws)[0] not in before
           and gt.item(gt.get_children(ws)[0], "text").strip().endswith("DW Release Notes"))
     assert gt.item(ws, "open") and not any(i in app.tree_nodes for i in before)
+
+    # Hide the sidebar (View menu, Ctrl+\ or the button by the title), remembered; Reset layout brings it back.
+    sidebar = str(app.sidebar_panel)
+    assert sidebar in app.panes.panes()
+    app.sidebar_btn.invoke()
+    assert sidebar not in app.panes.panes() and app.settings.get("sidebar_visible") is False
+    app.reset_layout()
+    assert app.panes.panes()[0] == sidebar and app.sidebar_var.get() and app.settings.get("sidebar_visible") is True
     assert app.tree_icons[(str(app.ws_tree), app.ws_tree.get_children()[0])] == "workspace"  # drawn line icon
     db_row = gt.get_children(ws)[0]
     gt.focus(db_row)

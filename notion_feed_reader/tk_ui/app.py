@@ -53,6 +53,7 @@ from notion_feed_reader.tk_ui.tasks import SOURCE_LOCK, Task, TaskRunner
 TICK_ON, TICK_OFF = "☑", "☐"
 URL_HINT = "Paste a Notion page or database link…"
 FILTER_HINT = "Filter by any column (version, date, title…)"
+WINDOW_SIZE = "1400x860"  # on first start, and after View > Reset layout
 NODE_ICONS = {"workspace": "workspace", "teamspace": "teamspace", "page": "page", "database": "database"}
 NODE_EMOJI = {"workspace": "🏢", "teamspace": "👥", "page": "📄", "database": "🗃"}  # hover titles
 
@@ -104,6 +105,7 @@ class App:
         self.prefs = Preferences.load(self.settings.get)
         self.export_options = self.prefs.export_options
         self.markdown_var = tk.BooleanVar(value=self.prefs.interpret_markdown)
+        self.sidebar_var = tk.BooleanVar(value=bool(self.settings.get("sidebar_visible", True)))
         self.hover_var = tk.BooleanVar(value=self.prefs.hover_preview)
         self.theme_var = tk.StringVar(value=self.prefs.theme)
         self._system_dark = themes.windows_prefers_dark()
@@ -114,7 +116,7 @@ class App:
         self.tree_icons: dict[tuple[str, str], str] = {}  # (tree name, item id) -> icon shown beside it
 
         root.title(f"{APP_NAME} {__version__} (Tkinter)")
-        root.geometry(self.settings.get("geometry", "1400x860"))
+        root.geometry(self.settings.get("geometry", WINDOW_SIZE))
         root.minsize(900, 560)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -203,6 +205,10 @@ class App:
         view_menu.add_command(label="Refresh workspaces", accelerator="F5", command=self.refresh_workspaces)
         view_menu.add_command(label="Reload feed", accelerator="Ctrl+R", command=self.reload_feed)
         view_menu.add_separator()
+        view_menu.add_checkbutton(label="Show sidebar", accelerator="Ctrl+\\", variable=self.sidebar_var,
+                                  command=self._apply_sidebar)
+        view_menu.add_command(label="Reset layout", command=self.reset_layout)
+        view_menu.add_separator()
         view_menu.add_command(label="Change logs…", accelerator="Ctrl+L", command=self.open_change_logs)
         view_menu.add_command(label="Offline library…", accelerator="Ctrl+Shift+O",
                               command=self.open_offline_library)
@@ -243,6 +249,7 @@ class App:
         self.root.bind_all("<Control-S>", lambda _e: self.save_for_offline())  # Ctrl+Shift+S
         self.root.bind_all("<Control-O>", lambda _e: self.open_offline_library())  # Ctrl+Shift+O
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
+        self.root.bind_all("<Control-backslash>", lambda _e: self.toggle_sidebar())
         self.root.bind_all("<F1>", lambda _e: self.open_guide())
 
     def _post_menu(self, button: ttk.Menubutton, menu: tk.Menu) -> str:
@@ -251,10 +258,13 @@ class App:
         return "break"
 
     def _build_body(self) -> None:
-        panes = ttk.PanedWindow(self.root, orient="horizontal")
+        self.panes = panes = ttk.PanedWindow(self.root, orient="horizontal")
         panes.pack(side="top", fill="both", expand=True)
-        panes.add(self._build_workspace_panel(panes), weight=0)
+        self.sidebar_panel = self._build_workspace_panel(panes)
+        panes.add(self.sidebar_panel, weight=0)
         panes.add(self._build_feed_panel(panes), weight=1)
+        if not self.sidebar_var.get():
+            panes.forget(self.sidebar_panel)
 
     def _build_workspace_panel(self, parent) -> ttk.Frame:
         f = ttk.Frame(parent, padding=(12, 14, 12, 10), width=300, style="Sidebar.TFrame")
@@ -299,7 +309,7 @@ class App:
             "pages and databases shared with you."
         )).pack(side="bottom", anchor="w", pady=(6, 0))
 
-        sections = ttk.PanedWindow(f, orient="vertical", style="Sidebar.TPanedwindow")
+        self.sidebar_sections = sections = ttk.PanedWindow(f, orient="vertical", style="Sidebar.TPanedwindow")
         sections.pack(fill="both", expand=True)
 
         # Recent: pages and databases you opened, grouped by workspace like the tree below.
@@ -357,11 +367,16 @@ class App:
 
     def _build_feed_panel(self, parent) -> ttk.PanedWindow:
         """Evernote-style: the note list (cards, or the table) in the middle, the open note on the right."""
-        split = ttk.PanedWindow(parent, orient="horizontal")
+        self.note_split = split = ttk.PanedWindow(parent, orient="horizontal")
 
         top = ttk.Frame(split, padding=(14, 10, 8, 4))
         title_row = ttk.Frame(top)
         title_row.pack(fill="x")
+        # Hide or show the sidebar (also View menu, Ctrl+\).
+        self.sidebar_btn = ttk.Button(title_row, style="Toolbutton", command=self.toggle_sidebar)
+        self.icons.bind(self.sidebar_btn, "sidebar", "muted")
+        _tooltip(self.sidebar_btn, "Hide or show the sidebar (Ctrl+\\)")
+        self.sidebar_btn.pack(side="left", padx=(0, 6))
         self.feed_title = ttk.Label(title_row, text=START_TITLE, style="Title.TLabel")
         self.feed_title.pack(side="left")
         self.feed_link = ttk.Label(title_row, text="", style="Link.TLabel", cursor="hand2")
@@ -1691,6 +1706,43 @@ class App:
         menu.add_command(label="Clear unpinned", command=lambda: (self.recent.clear_unpinned(), self._save_recent()),
                          state="normal" if any(not i.pinned for i in self.recent) else "disabled")
         theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
+
+    # ----------------------------------------------------------------- layout
+    def toggle_sidebar(self) -> None:
+        self.sidebar_var.set(not self.sidebar_var.get())
+        self._apply_sidebar()
+
+    def _apply_sidebar(self) -> None:
+        """Show or hide the sidebar, as View > Show sidebar says (remembered for next time)."""
+        on = self.sidebar_var.get()
+        self.settings.set("sidebar_visible", on)
+        shown = str(self.sidebar_panel) in self.panes.panes()
+        if on and not shown:
+            self.panes.insert(0, self.sidebar_panel, weight=0)
+            self.root.update_idletasks()
+            self.panes.sashpos(0, self.sidebar_panel.winfo_reqwidth())
+        elif not on and shown:
+            self.panes.forget(self.sidebar_panel)
+
+    def reset_layout(self) -> None:
+        """View > Reset layout: the sidebar shown at its first width, every pane split as on first start,
+        and the window back to its first size in the middle of the screen."""
+        self.sidebar_var.set(True)
+        self._apply_sidebar()
+        self.root.state("normal")
+        width, height = (int(n) for n in WINDOW_SIZE.split("x"))
+        x = max(0, (self.root.winfo_screenwidth() - width) // 2)
+        y = max(0, (self.root.winfo_screenheight() - height) // 2)
+        self.root.geometry(f"{WINDOW_SIZE}+{x}+{y}")
+        self.root.update_idletasks()
+        self.panes.sashpos(0, self.sidebar_panel.winfo_reqwidth())
+        # Sidebar sections share their height 1 : 2 : 1 (Recent, Guest workspaces, Workspaces);
+        # the note list and the open note share theirs 2 : 3.
+        tall = self.sidebar_sections.winfo_height()
+        self.sidebar_sections.sashpos(0, tall // 4)
+        self.sidebar_sections.sashpos(1, tall * 3 // 4)
+        self.note_split.sashpos(0, self.note_split.winfo_width() * 2 // 5)
+        self.show_status("Layout reset.", 3000)
 
     def _about(self) -> AboutWindow:
         return AboutWindow(self.root, self.account_name, str(self.settings.path), self.icons,

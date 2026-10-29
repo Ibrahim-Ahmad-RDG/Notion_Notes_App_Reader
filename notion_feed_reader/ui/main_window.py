@@ -47,6 +47,11 @@ from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_sessio
 from notion_feed_reader.ui.workers import SOURCE_LOCK, Task, TaskRunner
 
 NODE_ROLE = Qt.ItemDataRole.UserRole
+# The first-start layout, which View > Reset layout goes back to.
+WINDOW_SIZE = (1400, 860)
+SIDEBAR_WIDTH = 300
+SIDEBAR_SECTION_SIZES = [200, 240, 200]  # Recent, Guest workspaces, Workspaces
+NOTE_SPLIT_SIZES = [400, 800]  # note list, open note
 PLACEHOLDER = "__placeholder__"
 
 
@@ -54,7 +59,7 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} {__version__}")
-        self.resize(1400, 860)
+        self.resize(*WINDOW_SIZE)
         self.settings = QSettings()
         self.runner = TaskRunner(self)
         self.source = None
@@ -117,6 +122,10 @@ class MainWindow(QMainWindow):
                                         shortcut=QKeySequence("Ctrl+Shift+S"))
         self.act_offline_library = QAction("Offline library…", self, triggered=self.open_offline_library,
                                            shortcut=QKeySequence("Ctrl+Shift+O"))
+        self.act_sidebar = QAction("Show sidebar", self, checkable=True, shortcut=QKeySequence("Ctrl+\\"))
+        self.act_sidebar.setChecked(self.settings.value("sidebar_visible", True, type=bool))
+        self.act_sidebar.toggled.connect(self._set_sidebar_visible)
+        self.act_reset_layout = QAction("Reset layout", self, triggered=self.reset_layout)
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addActions([self.act_login, self.act_logout])
@@ -140,6 +149,8 @@ class MainWindow(QMainWindow):
         self.act_hover.toggled.connect(self._on_hover_toggled)
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_refresh, self.act_reload])
+        view_menu.addSeparator()
+        view_menu.addActions([self.act_sidebar, self.act_reset_layout])
         view_menu.addSeparator()
         view_menu.addAction(self.act_changelog)
         view_menu.addAction(self.act_offline_library)
@@ -168,6 +179,7 @@ class MainWindow(QMainWindow):
 
     def _build_workspace_dock(self) -> None:
         dock = QDockWidget("Workspaces", self)
+        self.dock = dock
         dock.setObjectName("workspaces_dock")
         dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
         dock.setTitleBarWidget(QWidget())  # no title strip: the sidebar is part of the window
@@ -273,11 +285,12 @@ class MainWindow(QMainWindow):
         self.refresh_btn = refresh_button()
 
         split = QSplitter(Qt.Orientation.Vertical)
+        self.sidebar_split = split
         split.setHandleWidth(6)
         split.addWidget(section("Recent", self.recent_tree))
         split.addWidget(section("Guest workspaces", self.guest_tree, self.guest_refresh_btn))
         split.addWidget(section("Workspaces", self.tree, self.refresh_btn))
-        split.setSizes([200, 240, 200])
+        split.setSizes(SIDEBAR_SECTION_SIZES)
 
         # Offline library, change logs and settings at the foot of the sidebar.
         nav = QVBoxLayout()
@@ -302,7 +315,8 @@ class MainWindow(QMainWindow):
         dock.setWidget(w)
         self._rebuild_recent()
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
-        self.resizeDocks([dock], [300], Qt.Orientation.Horizontal)
+        self.resizeDocks([dock], [SIDEBAR_WIDTH], Qt.Orientation.Horizontal)
+        dock.setVisible(self.act_sidebar.isChecked())
 
     def _build_central(self) -> None:
         """Evernote-style: the note list (cards, or the table) in the middle, the open note on the right."""
@@ -348,7 +362,14 @@ class MainWindow(QMainWindow):
         self.view_cards.clicked.connect(lambda: self._set_view("cards"))
         self.view_table.clicked.connect(lambda: self._set_view("table"))
 
+        # Hide or show the sidebar (also View menu, Ctrl+\).
+        self.sidebar_btn = QToolButton()
+        self.sidebar_btn.clicked.connect(self.act_sidebar.toggle)
+        self.act_sidebar.toggled.connect(self._show_sidebar_tip)
+        self._show_sidebar_tip(self.act_sidebar.isChecked())
+
         head = QHBoxLayout()
+        head.addWidget(self.sidebar_btn, 0, Qt.AlignmentFlag.AlignTop)
         head.addWidget(self.feed_title, 1)
         switch = QWidget()
         switch.setObjectName("viewSwitch")
@@ -471,11 +492,12 @@ class MainWindow(QMainWindow):
         self.note_stack.addWidget(self.editor)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.note_split = splitter
         splitter.addWidget(middle)
         splitter.addWidget(self.note_stack)
         splitter.setStretchFactor(1, 1)
         splitter.setHandleWidth(1)
-        splitter.setSizes([400, 800])
+        splitter.setSizes(NOTE_SPLIT_SIZES)
 
         central = QWidget()
         cl = QVBoxLayout(central)
@@ -1104,6 +1126,7 @@ class MainWindow(QMainWindow):
 
     def _on_theme_changed(self, theme) -> None:
         self.sidebar.setPalette(sidebar_palette(theme))
+        self.sidebar_btn.setIcon(icons.icon("sidebar", theme.muted))
         for btn in (self.guest_refresh_btn, self.refresh_btn):
             btn.setIcon(icons.icon("refresh", theme.side_muted, disabled=theme.side_input))
         self.reload_btn.setIcon(icons.icon("refresh", theme.muted, disabled=theme.border))
@@ -1616,6 +1639,30 @@ class MainWindow(QMainWindow):
         clear = menu.addAction("Clear unpinned", lambda: (self.recent.clear_unpinned(), self._save_recent()))
         clear.setEnabled(any(not i.pinned for i in self.recent))
         menu.exec(self.recent_tree.viewport().mapToGlobal(pos))
+
+    # ----------------------------------------------------------------- layout
+    def _set_sidebar_visible(self, on: bool) -> None:
+        self.settings.setValue("sidebar_visible", on)
+        self.dock.setVisible(on)
+
+    def _show_sidebar_tip(self, on: bool) -> None:
+        self.sidebar_btn.setToolTip(("Hide the sidebar" if on else "Show the sidebar") + " (Ctrl+\\)")
+
+    def reset_layout(self) -> None:
+        """View > Reset layout: the sidebar shown at its first width, every pane split as on first start,
+        and the window back to its first size in the middle of the screen."""
+        self.act_sidebar.setChecked(True)
+        if self.isMaximized() or self.isFullScreen():
+            self.showNormal()
+        self.resize(*WINDOW_SIZE)
+        screen = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        frame = self.frameGeometry()
+        frame.moveCenter(screen.center())
+        self.move(frame.topLeft())
+        self.resizeDocks([self.dock], [SIDEBAR_WIDTH], Qt.Orientation.Horizontal)
+        self.sidebar_split.setSizes(SIDEBAR_SECTION_SIZES)
+        self.note_split.setSizes(NOTE_SPLIT_SIZES)
+        self.statusBar().showMessage("Layout reset.", 3000)
 
     def _about(self) -> None:
         dialog = AboutDialog(self, self.account_name, self.settings.fileName(), open_guide=self.open_guide)

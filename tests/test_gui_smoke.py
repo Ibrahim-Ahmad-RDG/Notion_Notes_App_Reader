@@ -89,6 +89,19 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     _wait(app, lambda: guest.childCount() == 2 and guest.child(0) is not before
           and guest.child(0).text(0).endswith("DW Release Notes"))
     assert guest.isExpanded()
+
+    # Hide the sidebar (View menu, Ctrl+\ or the button by the title), remembered; Reset layout brings it back.
+    from PyQt6.QtCore import QSettings
+    assert not w.dock.isHidden() and not w.sidebar_btn.icon().isNull()
+    w.sidebar_btn.click()
+    assert w.dock.isHidden() and not w.act_sidebar.isChecked()
+    assert QSettings().value("sidebar_visible", True, type=bool) is False
+    assert w.sidebar_btn.toolTip().startswith("Show")
+    w.note_split.setSizes([700, 500])
+    w.reset_layout()
+    assert not w.dock.isHidden() and w.act_sidebar.isChecked()
+    assert QSettings().value("sidebar_visible", False, type=bool) is True
+    assert (w.width(), w.height()) == (1400, 860)
     assert [w.tree.topLevelItem(i).text(0) for i in range(w.tree.topLevelItemCount())] == ["🏢 My workspace"]
     w._on_tree_activated(guest.child(0))  # double-click a shared database loads it
     _wait(app, lambda: w.feed is not None)
