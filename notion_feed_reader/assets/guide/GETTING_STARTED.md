@@ -197,7 +197,7 @@ on the left; press **Apply** or **OK** to use your changes, or **Restore default
 - **Account:** who you are signed in as, **Sign in… / Switch account…**, **Sign out**, and login options:
   keep me signed in, sign in automatically, and which tab the sign-in window opens on.
 - **Appearance:** **Theme**: click a picture of the app in System, Evernote style, Light, Dark, Sepia,
-  Ocean or High contrast; text size,
+  Ocean, Blue, Purple or High contrast; text size,
   Markdown formatting and hover previews.
 - **Export:** the defaults for the export window and your default export folder.
 - **Change log:** turn change logs on or off and choose the folder they are saved in (Step 9).
