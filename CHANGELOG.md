@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.4.0] - 2026-10-29
 
 ### Added
 - **Refresh and reload buttons** (both editions): a ⟳ button on the sidebar's **Workspaces** heading
