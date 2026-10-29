@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0] - 2026-10-29
+
+### Added
+- **Blue and Purple themes** (both editions): a deep blue or purple sidebar beside a light note list and
+  white notes, with a matching accent, laid out like the Evernote style. Pick them in *View → Theme* or
+  *Settings → Appearance*.
+
 ## [2.6.1] - 2026-10-29
 
 ### Fixed
