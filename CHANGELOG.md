@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.2] - 2026-10-29
+
+### Fixed
+- **Light theme**: the sidebar and the note list had the same grey, so they ran together. The sidebar is
+  now a shade darker, as in the other designs (both editions).
+
 ## [2.4.1] - 2026-10-29
 
 ### Changed

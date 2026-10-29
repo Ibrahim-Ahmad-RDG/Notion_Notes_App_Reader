@@ -85,7 +85,8 @@ LIGHT = Theme("light", "Light", False,
               window="#f3f3f2", surface="#ffffff", button="#fbfbfb", input="#ffffff",
               text="#1f2328", muted="#5f6670", border="#d0d4d9",
               accent="#0b63c1", accent_text="#ffffff", link="#0b63c1",
-              alt_row="#f6f7f8", code_bg="#f1f0ec", callout_bg="#f1f0ec")
+              alt_row="#f6f7f8", code_bg="#f1f0ec", callout_bg="#f1f0ec",
+              sidebar="#e6e8eb")  # a shade darker than the note list, so the two panes stand apart
 
 DARK = Theme("dark", "Dark", True,
              window="#1e1f22", surface="#26282c", button="#2f3136", input="#2b2d31",
