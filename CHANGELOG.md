@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.6.0] - 2026-10-29
+
+### Added
+- **Hide or show the sidebar** (both editions): the sidebar button left of the page title, *View → Show
+  sidebar* or **Ctrl+\** hides the left panel for more room to read, and shows it again. The app
+  remembers your choice.
+- **View → Reset layout** (both editions): puts the sidebar, the pane splits and the window back as they
+  were on first start, with the window centred on the screen.
+
 ## [2.5.0] - 2026-10-29
 
 ### Added
