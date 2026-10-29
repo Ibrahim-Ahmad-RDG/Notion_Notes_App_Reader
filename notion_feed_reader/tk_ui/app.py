@@ -31,6 +31,7 @@ from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import UNKNOWN_WORKSPACE, RecentList, relative_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
+from notion_feed_reader.tk_ui.about_window import AboutWindow
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
 from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel, _tooltip
@@ -1664,16 +1665,9 @@ class App:
                          state="normal" if any(not i.pinned for i in self.recent) else "disabled")
         theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
 
-    def _about(self) -> None:
-        messagebox.showinfo(
-            "About",
-            f"{APP_NAME} {__version__} (Tkinter edition)\n\n"
-            "Reads Notion pages and databases, including workspaces you are a guest in, exports them "
-            "as Markdown, HTML or Word, and keeps change logs of what changed between refreshes.\n\n"
-            f"Settings: {self.settings.path}\nPython {sys.version.split()[0]}, "
-            f"Tk {self.root.tk.call('info', 'patchlevel')}",
-            parent=self.root,
-        )
+    def _about(self) -> AboutWindow:
+        return AboutWindow(self.root, self.account_name, str(self.settings.path), self.icons,
+                           open_guide=self.open_guide)
 
     def close(self) -> None:
         if not self._confirm_leave_editor():
