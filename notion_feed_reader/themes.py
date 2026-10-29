@@ -92,25 +92,29 @@ DARK = Theme("dark", "Dark", True,
              window="#1e1f22", surface="#26282c", button="#2f3136", input="#2b2d31",
              text="#e6e6e6", muted="#a4abb6", border="#41444a",
              accent="#2f6fde", accent_text="#ffffff", link="#79b0ff",
-             alt_row="#2c2e33", code_bg="#33363c", callout_bg="#30333a")
+             alt_row="#2c2e33", code_bg="#33363c", callout_bg="#30333a",
+             sidebar="#141517")  # a shade darker than the note list, so the two panes stand apart
 
 SEPIA = Theme("sepia", "Sepia", False,
               window="#ece2cf", surface="#f8f1e3", button="#f3e9d6", input="#fbf6ec",
               text="#3b2f22", muted="#6e5d47", border="#d3c3a6",
               accent="#9a4a24", accent_text="#ffffff", link="#8a3f17",
-              alt_row="#f1e6d1", code_bg="#ebdfc8", callout_bg="#eee2ca")
+              alt_row="#f1e6d1", code_bg="#ebdfc8", callout_bg="#eee2ca",
+              sidebar="#e4d7bf", sidebar_muted="#68573f")  # muted text darkened to stay readable on it
 
 OCEAN = Theme("ocean", "Ocean", True,
               window="#0f1d2b", surface="#13263a", button="#1a3047", input="#112234",
               text="#e3eef7", muted="#9db4c9", border="#2a4760",
               accent="#15777b", accent_text="#ffffff", link="#f6a04d",
-              alt_row="#182d44", code_bg="#1c3249", callout_bg="#1a3548")
+              alt_row="#182d44", code_bg="#1c3249", callout_bg="#1a3548",
+              sidebar="#07111b")
 
 HIGH_CONTRAST = Theme("high_contrast", "High contrast", True,
                       window="#000000", surface="#000000", button="#000000", input="#000000",
                       text="#ffffff", muted="#e0e0e0", border="#ffffff",
                       accent="#00e5ff", accent_text="#000000", link="#ffff00",
-                      alt_row="#141414", code_bg="#1c1c1c", callout_bg="#1c1c1c")
+                      alt_row="#141414", code_bg="#1c1c1c", callout_bg="#1c1c1c",
+                      sidebar="#141414")  # near-black, so the sidebar still shows against the black list
 
 # Evernote-style: a dark workspace sidebar, a soft grey note list, white notes and a deep green
 # (the brand green #00a82d is too light for white text, about 3:1). The default in light mode.
