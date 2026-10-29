@@ -75,8 +75,9 @@ you opened in the middle, and the selected note on the right. The left panel has
    pages and databases shared with you.
 2. **Workspaces**: workspaces you are a member of. Click the arrow (or **+**) beside a workspace or page to
    see what is inside. If you are only a guest somewhere, it shows *None of your own — see Guest workspaces*.
-   The **⟳ refresh button** on the **Workspaces** heading loads both workspace lists again (also **F5**),
-   for example after someone shares a new page with you.
+   The **⟳ refresh button** on the **Guest workspaces** and **Workspaces** headings loads both workspace
+   lists again (also **F5**), for example after someone shares a new page with you. To reload just one
+   workspace, **right-click** it and choose **Refresh this workspace** (on a page: **Refresh sub-pages**).
 3. **Double-click** a database (🗃) or a page (📄) to load its notes into the middle pane:
    - a **database** shows one card per item, with its date, status and description;
    - a **page** shows its sub-pages, or the page itself.

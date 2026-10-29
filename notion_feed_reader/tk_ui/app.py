@@ -326,22 +326,22 @@ class App:
         # Guest workspaces (other organisations' workspaces you were invited to) and your own workspaces.
         self.node_tree: dict[str, ttk.Treeview] = {}  # tree item -> the tree it lives in
         sections.add(recent_frame, weight=1)
-        self.guest_tree = self._workspace_section(sections, "Guest workspaces", weight=2)
-        self.ws_tree = self._workspace_section(sections, "Workspaces", weight=1, refresh=True)
+        self.guest_tree, self.guest_refresh_btn = self._workspace_section(sections, "Guest workspaces", weight=2)
+        self.ws_tree, self.refresh_btn = self._workspace_section(sections, "Workspaces", weight=1)
         return f
 
-    def _workspace_section(self, sections: ttk.PanedWindow, title: str, weight: int,
-                           refresh: bool = False) -> ttk.Treeview:
+    def _workspace_section(self, sections: ttk.PanedWindow, title: str,
+                           weight: int) -> tuple[ttk.Treeview, ttk.Button]:
         section = ttk.Frame(sections, style="Sidebar.TFrame")
         head = ttk.Frame(section, style="Sidebar.TFrame")
         head.pack(fill="x")
         ttk.Label(head, text=title.upper(), style="SidebarSection.TLabel").pack(side="left", padx=4)
-        if refresh:  # Refresh workspaces: a small button on the heading (also View menu, F5)
-            self.refresh_btn = ttk.Button(head, style="SidebarIcon.TButton", command=self.refresh_workspaces)
-            self.icons.bind(self.refresh_btn, "refresh", "side_muted", disabled="side_input")
-            _tooltip(self.refresh_btn, "Refresh workspaces: load the workspace lists again (F5)")
-            self.refresh_btn.pack(side="right", padx=(0, 4))
-            self.refresh_btn.state(["disabled"])
+        # Refresh workspaces: a small button on the heading (also View menu, F5)
+        refresh = ttk.Button(head, style="SidebarIcon.TButton", command=self.refresh_workspaces)
+        self.icons.bind(refresh, "refresh", "side_muted", disabled="side_input")
+        _tooltip(refresh, "Refresh workspaces: load the workspace lists again (F5)")
+        refresh.pack(side="right", padx=(0, 4))
+        refresh.state(["disabled"])
         frame = ttk.Frame(section, style="Sidebar.TFrame")
         frame.pack(fill="both", expand=True, pady=(2, 8))
         tree = ttk.Treeview(frame, show="tree", selectmode="browse", height=5, style="Sidebar.Treeview")
@@ -353,7 +353,7 @@ class App:
         tree.bind("<Return>", self._on_tree_activate)
         tree.bind("<Button-3>", self._tree_menu)
         sections.add(section, weight=weight)
-        return tree
+        return tree, refresh
 
     def _build_feed_panel(self, parent) -> ttk.PanedWindow:
         """Evernote-style: the note list (cards, or the table) in the middle, the open note on the right."""
@@ -698,6 +698,7 @@ class App:
         state_on, state_off = (["!disabled"], ["disabled"])
         self.btn_export.state(state_on if on else state_off)
         self.refresh_btn.state(state_on if on else state_off)
+        self.guest_refresh_btn.state(state_on if on else state_off)
         self.reload_btn.state(state_on if on else state_off)
         self.file_menu.entryconfigure(0, state="disabled" if on else "normal")
         self.file_menu.entryconfigure(1, state="normal" if on else "disabled")
@@ -824,16 +825,42 @@ class App:
         tree = event.widget
         iid = tree.identify_row(event.y)
         node = self.tree_nodes.get(iid)
-        if not node or node.kind not in ("page", "database"):
+        if self.refresh_btn.instate(["disabled"]):  # not signed in
             return
-        tree.selection_set(iid)
-        tree.focus(iid)
         menu = tk.Menu(self.root, tearoff=False)
-        menu.add_command(label="Load into the table", command=lambda: self.load_feed(node.id))
-        menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(page_url(node.id)))
-        menu.add_command(label="Copy title", command=lambda: self._copy(node.title, "Title"))
-        menu.add_command(label="Copy link", command=lambda: self._copy(page_url(node.id)))
+        if node:
+            tree.selection_set(iid)
+            tree.focus(iid)
+            if node.kind in ("page", "database"):
+                menu.add_command(label="Load into the table", command=lambda: self.load_feed(node.id))
+                menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(page_url(node.id)))
+                menu.add_command(label="Copy title", command=lambda: self._copy(node.title, "Title"))
+                menu.add_command(label="Copy link", command=lambda: self._copy(page_url(node.id)))
+                menu.add_separator()
+            if node.has_children:
+                menu.add_command(label=feed_view.refresh_label(node), command=lambda: self.refresh_tree_item(iid))
+        menu.add_command(label="Refresh workspaces", accelerator="F5", command=self.refresh_workspaces)
         theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
+
+    def refresh_tree_item(self, iid: str) -> None:
+        """Load one workspace, teamspace or page's contents again, without reloading every workspace."""
+        tree, node = self.node_tree.get(iid), self.tree_nodes.get(iid)
+        if not tree or not node or not node.has_children or not self.source or not tree.exists(iid):
+            return
+        self.hover.hide()
+        self.page_previews.clear()
+        self._forget_tree_children(tree, iid)
+        tree.insert(iid, "end", iid=f"{iid}:placeholder", text="Loading…")
+        tree.item(iid, open=True)
+        self._load_tree_children(iid)
+        self.show_status(f"Refreshing {node.title}…", 3000)
+
+    def _forget_tree_children(self, tree: ttk.Treeview, iid: str) -> None:
+        for child in tree.get_children(iid):
+            self._forget_tree_children(tree, child)
+            self.tree_nodes.pop(child, None)
+            self.node_tree.pop(child, None)
+        tree.delete(*tree.get_children(iid))
 
     def _copy(self, text: str, what: str = "Link") -> None:
         self.root.clipboard_clear()

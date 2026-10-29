@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, Optional
 
 from notion_feed_reader.markdown_text import expand_markdown, is_text_property, strip_markdown
-from notion_feed_reader.models import Block, Entry, Feed, RichText
+from notion_feed_reader.models import Block, Entry, Feed, RichText, TreeNode
 
 HOVER_MAX_BLOCKS = 40
 
@@ -26,6 +26,12 @@ def display_entry(entry: Entry, interpret_markdown: bool = True, max_blocks: Opt
         blocks = blocks[:max_blocks] + [Block(type="paragraph", rich_text=[
             RichText(f"… {more} more block(s). Select the note to read all of it.", italic=True)])]
     return replace(entry, blocks=blocks)
+
+
+def refresh_label(node: TreeNode) -> str:
+    """The sidebar menu item that loads one workspace (or teamspace, or page) again."""
+    return {"workspace": "Refresh this workspace", "teamspace": "Refresh this teamspace"}.get(
+        node.kind, "Refresh sub-pages")
 
 
 def columns(feed: Feed) -> list[str]:
