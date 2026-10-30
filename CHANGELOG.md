@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.8.0] - 2026-10-30
+
+### Added
+- **Manage notes** (both editions, in databases where you can edit). Right-click a card or table row,
+  or use the *File* menu:
+  - **Duplicate note** opens a copy (its fields and page content, titled *… (copy)*) in the editor as a
+    new note.
+  - **Set a field…** gives one field the same value on every ticked note (or the selected one), e.g.
+    *Status → Done*.
+  - **Delete…** moves the ticked notes (or the selected one) to Notion's Trash, after asking; they can be
+    restored from Trash in Notion.
+  - **File → Manage notes…** (Ctrl+Shift+M) lists every note of the database with search, sortable
+    columns and tick boxes, and the same actions.
+- **Profile picture in the sidebar** (both editions): your Notion profile photo, a picture from this
+  computer, or your initials, chosen in *Settings → Account*.
+
+### Fixed
+- PyQt6 edition: *Settings → Account* showed `<br>` instead of line breaks when the account name included
+  an email address.
+
 ## [2.7.0] - 2026-10-29
 
 ### Added
