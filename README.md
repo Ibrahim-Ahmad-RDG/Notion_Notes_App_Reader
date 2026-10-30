@@ -114,7 +114,9 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      - *General*: reopen what you were viewing last time (off by default), how many recent items to keep (5–50), clear
        the recent list or saved filters, and open the app data folder (settings and error log).
      - *Account* (also *File → Account & login options…*): who you are signed in as, the method, and
-       whether the sign-in is saved. Use *Sign in…* / *Switch account…* and *Sign out* from here. Login
+       whether the sign-in is saved. Use *Sign in…* / *Switch account…* and *Sign out* from here. *Profile
+       picture*: the sidebar shows your Notion profile photo, a picture from this computer (copied into the
+       app data folder), or your initials. Login
        options: keep me signed in (Windows Credential Manager), sign in automatically at start-up, which
        method the sign-in window opens on, and whether signing out also clears the Notion login in the
        sign-in window.
@@ -140,6 +142,11 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
      changes asks first.
    - Access is checked per page or database: with *Can view* or *Can comment* access (common for guests),
      New and Edit are greyed out with *🔒 Read only* and the reason. Offline saved copies are read-only.
+   - **Manage notes** (databases): right-click a card or row, or use the *File* menu, to **Duplicate note**
+     (a copy opens in the editor as a new note), **Set a field…** (one value on every ticked note, e.g.
+     *Status → Done*) or **Delete…** (moves the ticked notes to Notion's Trash, after asking).
+     *File → Manage notes…* (`Ctrl+Shift+M`) lists every note with search, sorting and tick boxes and the
+     same actions.
      A note whose page holds sub-pages, embedded databases or files can only have its title and fields
      edited, so nothing is lost.
    - Writes use Notion's web API transactions (*Sign in with Notion* / session token) or the official API

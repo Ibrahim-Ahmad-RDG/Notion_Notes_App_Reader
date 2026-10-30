@@ -23,7 +23,8 @@ import requests
 from notion_feed_reader import images
 
 from notion_feed_reader.models import Block, Entry, Feed, RichText
-from notion_feed_reader.notes import NoteDraft, NoteError, Permission, field_kind, unsupported_blocks, validate
+from notion_feed_reader.notes import (NoteDraft, NoteError, Permission, bulk_value, field_kind, unsupported_blocks,
+                                      validate)
 from notion_feed_reader.notion import AuthError, NotionError
 from notion_feed_reader.notion.ids import to_uuid
 
@@ -153,6 +154,43 @@ class InternalWriter:
         self._transact(space, ops)
         return page_id
 
+    def delete_notes(self: "InternalNotionClient", feed: Feed, entries: list[Entry]) -> int:
+        """Move notes to Notion's Trash, as deleting them in Notion does (they can be restored from there)."""
+        by_space: dict[str, list[dict]] = {}
+        for entry in entries:
+            block = self.get_block(to_uuid(entry.id))
+            if not block:
+                raise NotionError(f"“{entry.title}” was not found (deleted, or no longer shared with you).")
+            space = block.get("space_id", "")
+            ops = by_space.setdefault(space, [])
+            ops.append(self._op("block", block["id"], space, [], "update",
+                                {"alive": False, "last_edited_time": _now_ms()}))
+            if block.get("parent_table") == "block" and block.get("parent_id"):
+                ops.append(self._op("block", block["parent_id"], space, ["content"], "listRemove",
+                                    {"id": block["id"]}))
+        for space, ops in by_space.items():
+            self._transact(space, ops, "delete the notes")
+        return len(entries)
+
+    def set_field(self: "InternalNotionClient", feed: Feed, entries: list[Entry], name: str, value: str) -> int:
+        """Set one field to the same value on several notes of a database."""
+        value = bulk_value(feed, name, value)
+        parent = self.store.block(to_uuid(feed.id)) or self.get_block(to_uuid(feed.id)) or {}
+        collection = self._collection_for(parent)
+        if not collection:
+            raise NotionError("Could not read this database's fields, so the notes cannot be changed.")
+        encoded = self._encode_fields(feed, collection, NoteDraft("-", {name: value}))
+        if not encoded:
+            raise NoteError(f"{name} cannot be changed here.")
+        space, now = parent.get("space_id", ""), _now_ms()
+        ops: list[dict] = []
+        for entry in entries:
+            page_id = to_uuid(entry.id)
+            ops += [self._prop_op(page_id, space, pid, v) for pid, v in encoded.items()]
+            ops.append(self._op("block", page_id, space, [], "update", {"last_edited_time": now}))
+        self._transact(space, ops, "change the notes")
+        return len(entries)
+
     # ------------------------------------------------------------ helpers
     @staticmethod
     def _op(table: str, rid: str, space: str, path: list, command: str, args) -> dict:
@@ -167,7 +205,7 @@ class InternalWriter:
         return cls._op("block", block_id, space, ["properties", prop], "updateBlockPropertyValue",
                        {"primitiveOp": {"command": "set", "args": value}})
 
-    def _transact(self: "InternalNotionClient", space: str, ops: list[dict]) -> None:
+    def _transact(self: "InternalNotionClient", space: str, ops: list[dict], what: str = "save the note") -> None:
         payload = {"requestId": _new_id(), "transactions": [
             {"id": _new_id(), "spaceId": space, "debug": {"userAction": "NotionNotesReader.save"},
              "operations": ops}]}
@@ -184,7 +222,7 @@ class InternalWriter:
         except NotionError as exc:
             if "(403)" in str(exc) or "(401)" in str(exc):
                 raise NotionError("Notion refused the change: your access does not allow editing here.") from exc
-            raise NotionError(f"Notion did not save the note. {exc}") from exc
+            raise NotionError(f"Notion did not {what}. {exc}") from exc
 
     def _encode_fields(self, feed: Feed, collection: dict, draft: NoteDraft) -> dict:
         ids = {spec.get("name"): pid for pid, spec in (collection.get("schema") or {}).items()}

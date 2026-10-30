@@ -72,6 +72,8 @@ class WritableSource(FakeSource):
         self.created: list = []   # (feed id, draft)
         self.updated: list = []   # (entry id, draft)
         self.extra: list[Entry] = []
+        self.deleted: list[str] = []         # entry ids moved to Trash
+        self.fields_set: list = []           # (entry ids, field, value)
 
     def permission(self, feed):
         from notion_feed_reader.notes import Permission
@@ -92,8 +94,22 @@ class WritableSource(FakeSource):
         self.updated.append((entry.id, validate(feed, draft)))
         return entry.id
 
+    def delete_notes(self, feed, entries):
+        self.deleted += [e.id for e in entries]
+        return len(entries)
+
+    def set_field(self, feed, entries, name, value):
+        from notion_feed_reader.notes import bulk_value
+        value = bulk_value(feed, name, value)
+        self.fields_set.append(([e.id for e in entries], name, value))
+        return len(entries)
+
     def load_feed(self, target_id):
         feed = super().load_feed(target_id)
         feed.property_options = {"Version": []}
-        feed.entries += self.extra
+        feed.entries = [e for e in feed.entries + self.extra if e.id not in self.deleted]
+        for ids, name, value in self.fields_set:
+            for e in feed.entries:
+                if e.id in ids:
+                    e.properties[name] = value
         return feed

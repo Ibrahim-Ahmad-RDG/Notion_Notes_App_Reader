@@ -282,6 +282,12 @@ class InternalNotionClient(InternalWriter):
         email = user.get("email", "")
         return f"{name} <{email}>" if name and email else (name or email or "Notion user")
 
+    def profile_photo(self) -> str:
+        """The address of your Notion profile photo ("" when you have none); call after whoami()."""
+        user = self.store.get("notion_user", self.user_id) or {}
+        url = user.get("profile_photo") or ""
+        return f"{self.host}{url}" if url.startswith("/") else url
+
     def user_name(self, uid: str) -> str:
         user = self.store.get("notion_user", uid)
         if user is None:

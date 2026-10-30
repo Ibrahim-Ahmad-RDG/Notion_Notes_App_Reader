@@ -155,6 +155,22 @@ page or database is **Can view** or **Can comment**: ask its owner for **Can edi
 (offline) cannot be changed. A note whose page holds sub-pages, embedded databases or files can only have
 its title and fields edited here, so nothing is lost; edit its page content in Notion.
 
+### Manage notes: delete, duplicate, change several at once
+
+In a database where you can edit, **right-click** a card or a table row, or use the **File** menu:
+
+- **Duplicate note** opens a copy (its fields and page content, titled *… (copy)*) in the editor as a new
+  note. Change what you like, then **Save to Notion**.
+- **Set a field…** gives one field the same value on every **ticked** note (or the selected one), for
+  example **Status → Done** for a whole release. Leave the value empty to clear the field.
+- **Delete…** moves the ticked notes (or the selected one) to **Notion's Trash**, after asking. You can
+  restore them from Trash in Notion.
+
+**File → Manage notes…** (**Ctrl+Shift+M**) opens every note of the database in one list, with a search
+box, sortable columns and tick boxes, and the same three actions. It follows the database as it reloads.
+Managing notes works in databases (a page and its sub-pages are never deleted from here), and not with
+saved copies offline.
+
 ## Step 6: Filter your notes
 
 ![Filters and the hover preview](images/filters.png)
@@ -194,7 +210,9 @@ on the left; press **Apply** or **OK** to use your changes, or **Restore default
 
 - **General:** whether to reopen what you were viewing last time (off by default: the app starts on an
   empty page), how many recent items to keep, and clear the recent list or saved filters.
-- **Account:** who you are signed in as, **Sign in… / Switch account…**, **Sign out**, and login options:
+- **Account:** who you are signed in as, **Sign in… / Switch account…**, **Sign out**; your **profile
+  picture** in the sidebar (your Notion profile photo, a picture from this computer, or your initials);
+  and login options:
   keep me signed in, sign in automatically, and which tab the sign-in window opens on.
 - **Appearance:** **Theme**: click a picture of the app in System, Evernote style, Light, Dark, Sepia,
   Ocean, Blue, Purple or High contrast; text size,
@@ -287,6 +305,7 @@ in to this Windows account can read them, so delete them on a shared computer.
 | Ctrl+E | Export |
 | Ctrl+R | Reload the current page or database |
 | Ctrl+N | New note |
+| Ctrl+Shift+M | Manage notes (delete, duplicate, set a field) |
 | F2 | Edit the selected note |
 | Ctrl+S | Save the note (while editing) |
 | Ctrl+B / Ctrl+I / Ctrl+K | Bold / italic / link (while editing) |

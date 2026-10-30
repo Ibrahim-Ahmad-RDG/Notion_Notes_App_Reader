@@ -64,6 +64,11 @@ def cell_display(feed: Feed, entry: Entry, column: int, interpret_markdown: bool
     return text
 
 
+def field_display(feed: Feed, entry: Entry, name: str) -> str:
+    """One field's value as a table cell shows it (one clean line)."""
+    return cell_display(feed, entry, columns(feed).index(name)) if name in feed.property_names else ""
+
+
 def sort_key(feed: Feed, entry: Entry, column: int, interpret_markdown: bool = True) -> Any:
     """Numbers sort numerically; everything else (including ISO dates) as the displayed text."""
     text = cell_display(feed, entry, column, interpret_markdown)

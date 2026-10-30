@@ -41,6 +41,7 @@ class OfficialNotionClient(OfficialWriter):
         self._users: dict[str, str] = {}
         self._titles: dict[str, str] = {}
         self._workspace_name = "Integration workspace"
+        self._avatar_url = ""
 
     # ------------------------------------------------------------------ HTTP
     def fetch_image(self, url: str) -> bytes:
@@ -102,7 +103,13 @@ class OfficialNotionClient(OfficialWriter):
         me = self._request("GET", "users/me")
         bot = me.get("bot") or {}
         self._workspace_name = bot.get("workspace_name") or self._workspace_name
+        owner = (bot.get("owner") or {}).get("user") or {}  # the person, when the integration is theirs
+        self._avatar_url = owner.get("avatar_url") or ""
         return f"{me.get('name') or 'Integration'} ({self._workspace_name})"
+
+    def profile_photo(self) -> str:
+        """The address of the integration owner's profile photo ("" when Notion gives none)."""
+        return self._avatar_url
 
     # ----------------------------------------------------------- workspace
     def list_workspaces(self) -> list[TreeNode]:

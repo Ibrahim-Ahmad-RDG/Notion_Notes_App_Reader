@@ -1,6 +1,7 @@
 """Settings dialog (PyQt6 edition): sections listed on the left, each page a title and cards of settings."""
 from __future__ import annotations
 
+import html
 from dataclasses import replace
 from typing import Callable, Optional
 
@@ -12,7 +13,7 @@ from PyQt6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget,
 )
 
-from notion_feed_reader import changelog, themes
+from notion_feed_reader import avatar, changelog, images, themes
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.settings_pages import PAGES
@@ -201,6 +202,7 @@ class SettingsDialog(QDialog):
         al = QVBoxLayout(account)
         self.account_label = QLabel()
         self.account_label.setWordWrap(True)
+        self.account_label.setTextFormat(Qt.TextFormat.RichText)  # "Name <email>" must not turn it into plain text
         self.sign_in_btn = QPushButton("Sign in…")
         self.sign_in_btn.clicked.connect(self._do_sign_in)
         self.sign_out_btn = QPushButton("Sign out")
@@ -211,6 +213,25 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         al.addWidget(self.account_label)
         al.addLayout(row)
+
+        picture = self._card("Profile picture")
+        self.avatar_source = QComboBox()
+        for key, label in avatar.SOURCES:
+            self.avatar_source.addItem(label, key)
+        self.avatar_choose = QPushButton("Choose picture…")
+        self.avatar_choose.clicked.connect(self._choose_picture)
+        self.avatar_name = QLabel("")
+        self.avatar_name.setObjectName("settingsHint")
+        self.avatar_source.currentIndexChanged.connect(lambda _i: self._picture_changed())
+        prow = QHBoxLayout()
+        prow.addWidget(self.avatar_source, 1)
+        prow.addWidget(self.avatar_choose)
+        pform = QFormLayout(picture)
+        pform.addRow("Show in the sidebar", prow)
+        pform.addRow("", self.avatar_name)
+        pform.addRow(self._hint("Your Notion profile photo is fetched each time you sign in; without one (or "
+                                "offline) your initials are shown. A picture you choose is copied into the "
+                                "app's data folder."))
 
         options = self._card("Sign-in options")
         self.remember_sign_in = QCheckBox("Keep me signed in on this computer (Windows Credential Manager)")
@@ -232,12 +253,13 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
         layout.addWidget(account)
+        layout.addWidget(picture)
         layout.addWidget(options)
         self.refresh_account()
         return w
 
     def refresh_account(self) -> None:
-        self.account_label.setText("<br>".join(self._account_status()))
+        self.account_label.setText("<br>".join(html.escape(line) for line in self._account_status()))
         signed_in = self._is_signed_in()
         self.sign_in_btn.setText("Switch account…" if signed_in else "Sign in…")
         self.sign_in_btn.setEnabled(self._sign_in is not None)
@@ -439,6 +461,9 @@ class SettingsDialog(QDialog):
         self.auto_sign_in.setEnabled(p.remember_sign_in)
         self.login_method.setCurrentIndex(max(0, self.login_method.findData(p.login_method)))
         self.clear_browser.setChecked(p.clear_browser_on_sign_out)
+        self._avatar_file = p.avatar_file
+        self.avatar_source.setCurrentIndex(max(0, self.avatar_source.findData(p.avatar)))
+        self._picture_changed()
         self.cl_enabled.setChecked(p.changelog_enabled)
         self.cl_feeds.setChecked(p.changelog_feeds)
         self.cl_rows.setChecked(p.changelog_rows)
@@ -465,6 +490,7 @@ class SettingsDialog(QDialog):
                        auto_sign_in=self.auto_sign_in.isChecked(),
                        login_method=self.login_method.currentData(),
                        clear_browser_on_sign_out=self.clear_browser.isChecked(),
+                       avatar=self.avatar_source.currentData(), avatar_file=self._avatar_file,
                        changelog_enabled=self.cl_enabled.isChecked(), changelog_feeds=self.cl_feeds.isChecked(),
                        changelog_rows=self.cl_rows.isChecked(), changelog_always=self.cl_always.isChecked(),
                        changelog_contents=self.cl_contents.isChecked(),
@@ -477,6 +503,25 @@ class SettingsDialog(QDialog):
         folder = QFileDialog.getExistingDirectory(self, "Default export folder", self.export_dir.text())
         if folder:
             self.export_dir.setText(folder)
+
+    def _picture_changed(self) -> None:
+        own = self.avatar_source.currentData() == "file"
+        self.avatar_choose.setVisible(own)
+        name = self._avatar_file.rsplit("\\", 1)[-1].rsplit("/", 1)[-1] if self._avatar_file else ""
+        self.avatar_name.setText(("Chosen: " + name) if own and name else
+                                 "No picture chosen yet: press Choose picture…" if own else "")
+        self.avatar_name.setVisible(own)
+
+    def _choose_picture(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Profile picture", "", avatar.PICTURE_FILTER)
+        if not path:
+            return
+        try:
+            self._avatar_file = avatar.keep_picture(path)
+        except (images.ImageError, OSError) as exc:
+            QMessageBox.warning(self, "Profile picture", str(exc))
+            return
+        self._picture_changed()
 
     def _log_folder(self):
         return replace(self._base, changelog_dir=self.cl_dir.text().strip()).changelog_folder
