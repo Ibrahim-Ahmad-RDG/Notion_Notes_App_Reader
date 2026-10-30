@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import tkinter as tk
 from dataclasses import replace
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
-from notion_feed_reader import changelog, themes
+from notion_feed_reader import avatar, changelog, images, themes
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.settings_pages import PAGES
@@ -19,6 +20,7 @@ LAYOUTS = [("One combined document", False), ("One file per note + index", True)
 SCOPES = [("Ticked notes", True), ("All notes shown", False)]
 THEME_LABELS = dict(themes.CHOICES)
 METHODS = [(label, key) for key, label in LOGIN_METHODS]  # (label, value) like the lists above
+PICTURES = [(label, key) for key, label in avatar.SOURCES]
 
 
 class SettingsDialog(_Modal):
@@ -49,7 +51,7 @@ class SettingsDialog(_Modal):
             "props": tk.BooleanVar(), "body": tk.BooleanVar(), "export_md": tk.BooleanVar(),
             "export_dir": tk.StringVar(),
             "remember_sign_in": tk.BooleanVar(), "auto_sign_in": tk.BooleanVar(), "login_method": tk.StringVar(),
-            "clear_browser": tk.BooleanVar(),
+            "clear_browser": tk.BooleanVar(), "avatar": tk.StringVar(),
             "cl_enabled": tk.BooleanVar(), "cl_feeds": tk.BooleanVar(), "cl_rows": tk.BooleanVar(),
             "cl_always": tk.BooleanVar(), "cl_dir": tk.StringVar(), "cl_contents": tk.BooleanVar(),
             "off_enabled": tk.BooleanVar(), "off_contents": tk.BooleanVar(),
@@ -153,6 +155,22 @@ class SettingsDialog(_Modal):
         self.sign_out_btn = ttk.Button(row, text="Sign out", command=self._do_sign_out)
         self.sign_out_btn.pack(side="left", padx=6)
 
+        picture = self._card(page, "Profile picture")
+        prow = ttk.Frame(picture, style="Surface.TFrame")
+        prow.pack(anchor="w")
+        self._text(prow, "Show in the sidebar").pack(side="left")
+        ttk.Combobox(prow, textvariable=self.v["avatar"], state="readonly", width=30,
+                     values=[label for label, _ in PICTURES]).pack(side="left", padx=10)
+        self.avatar_choose = ttk.Button(prow, text="Choose picture…", command=self._choose_picture)
+        self.avatar_name = self._text(picture, "", muted=True)
+        self.avatar_hint = self._text(
+            picture, "Your Notion profile photo is fetched each time you sign in; without one (or offline) your "
+                     "initials are shown. A picture you choose is copied into the app's data folder.",
+            muted=True, wraplength=480, justify="left")
+        self.avatar_hint.pack(anchor="w", pady=(10, 0))
+        self.v["avatar"].trace_add("write", lambda *_: self._picture_changed())
+        self._picture_changed()
+
         options = self._card(page, "Sign-in options")
         self._check(options, "Keep me signed in on this computer (Windows Credential Manager)",
                     self.v["remember_sign_in"], command=self._sync_remember).pack(anchor="w")
@@ -169,6 +187,30 @@ class SettingsDialog(_Modal):
                             "you stay signed in until the app closes.", muted=True, wraplength=480,
                    justify="left").pack(anchor="w", pady=(10, 0))
         self.refresh_account()
+
+    def _picture_changed(self) -> None:
+        own = _value(PICTURES, self.v["avatar"].get()) == "file"
+        if own:
+            self.avatar_choose.pack(side="left")
+            name = Path(self._avatar_file).name if getattr(self, "_avatar_file", "") else ""
+            self.avatar_name.configure(text=f"Chosen: {name}" if name else
+                                       "No picture chosen yet: press Choose picture…")
+            self.avatar_name.pack(anchor="w", pady=(6, 0), before=self.avatar_hint)
+        else:
+            self.avatar_choose.pack_forget()
+            self.avatar_name.pack_forget()
+
+    def _choose_picture(self) -> None:
+        path = filedialog.askopenfilename(parent=self, title="Profile picture",
+                                          filetypes=[("Pictures", " ".join(avatar.PICTURE_PATTERNS))])
+        if not path:
+            return
+        try:
+            self._avatar_file = avatar.keep_picture(path)
+        except (images.ImageError, OSError) as exc:
+            messagebox.showwarning("Profile picture", str(exc), parent=self)
+            return
+        self._picture_changed()
 
     def refresh_account(self) -> None:
         self.account_label.configure(text="\n".join(self._account_status()))
@@ -310,6 +352,8 @@ class SettingsDialog(_Modal):
         v["auto_sign_in"].set(p.auto_sign_in)
         v["login_method"].set(_label(METHODS, p.login_method))
         v["clear_browser"].set(p.clear_browser_on_sign_out)
+        self._avatar_file = p.avatar_file
+        v["avatar"].set(_label(PICTURES, p.avatar))
         v["cl_enabled"].set(p.changelog_enabled)
         v["cl_feeds"].set(p.changelog_feeds)
         v["cl_rows"].set(p.changelog_rows)
@@ -336,6 +380,7 @@ class SettingsDialog(_Modal):
                        remember_sign_in=v["remember_sign_in"].get(), auto_sign_in=v["auto_sign_in"].get(),
                        login_method=_value(METHODS, v["login_method"].get()),
                        clear_browser_on_sign_out=v["clear_browser"].get(),
+                       avatar=_value(PICTURES, v["avatar"].get()), avatar_file=self._avatar_file,
                        changelog_enabled=v["cl_enabled"].get(), changelog_feeds=v["cl_feeds"].get(),
                        changelog_rows=v["cl_rows"].get(), changelog_always=v["cl_always"].get(),
                        changelog_contents=v["cl_contents"].get(),

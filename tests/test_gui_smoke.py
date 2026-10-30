@@ -521,6 +521,96 @@ def test_notes_can_be_added_and_edited_where_access_allows(app, monkeypatch):
     w.close()
 
 
+def test_notes_can_be_managed_and_the_avatar_shows_a_picture(app, monkeypatch, tmp_path):
+    from PyQt6.QtGui import QColor, QImage
+    from notion_feed_reader import auth
+    from notion_feed_reader.preferences import Preferences
+    from notion_feed_reader.ui.main_window import MainWindow
+    from notion_feed_reader.ui.manage_dialog import SetFieldDialog
+    from tests.fakes import WritableSource
+
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
+    photo = tmp_path / "photo.png"
+    image = QImage(40, 30, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#cc3366"))
+    image.save(str(photo))
+
+    class PhotoSource(WritableSource):
+        def profile_photo(self):
+            return "https://example.com/me.png"
+
+        def fetch_image(self, url):
+            return photo.read_bytes()
+
+    src = PhotoSource()
+    w = MainWindow()
+    w._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Alex Example <alex@example.com>", source=src)
+    w.load_feed("db")
+    _wait(app, lambda: w.feed is not None and w.feed_permission is not None and w.changelog_task is None)
+    # The Notion profile photo replaces the initials once it arrives; Settings can choose initials instead.
+    _wait(app, lambda: w.notion_photo is not None)
+    assert w.avatar.text() == "" and w.avatar.pixmap() is not None and not w.avatar.pixmap().isNull()
+    w.apply_preferences(replace_prefs(w.prefs, avatar="initials"))
+    assert w.avatar.text() == "AE"
+    w.apply_preferences(replace_prefs(w.prefs, avatar="file", avatar_file=str(photo)))
+    assert w.avatar.text() == "" and not w.avatar.pixmap().isNull()
+
+    # Tick two notes: Delete and Set a field act on both, after asking.
+    entries = list(w.model.entries)
+    w.model.set_checked(entries[:2], True)
+    assert w.act_delete.isEnabled() and w.act_delete.text() == "Delete 2 notes…"
+    asked = []
+    monkeypatch.setattr(MainWindow, "_confirm_delete", lambda self, e: asked.append(len(e)) or False)
+    w.delete_notes()
+    assert asked == [2] and src.deleted == []  # answered No: nothing deleted
+    monkeypatch.setattr(MainWindow, "_confirm_delete", lambda self, e: True)
+    w.delete_notes()
+    _wait(app, lambda: len(w.model.entries) == 1)
+    assert sorted(src.deleted) == sorted(e.id for e in entries[:2]) and not w.model.checked
+
+    def fake_exec(dialog):
+        dialog.field.setCurrentText("Version")
+        dialog.value_widget.setText("9.9.9")
+        return 1
+    monkeypatch.setattr(SetFieldDialog, "exec", fake_exec)
+    w.table.selectRow(0)
+    w.set_field_on()
+    _wait(app, lambda: src.fields_set and w.model.entries[0].properties["Version"] == "9.9.9")
+    assert src.fields_set == [([entries[2].id], "Version", "9.9.9")]
+
+    # Duplicate: a copy opens in the editor as a new note and saves as one.
+    w.table.selectRow(0)
+    _wait(app, lambda: w._current_entry().body_loaded)
+    w.duplicate_note()
+    assert w.editing and w.editor.entry is None and w.editor.title.text().endswith("(copy)")
+    assert w.editor.field_widgets["Version"].text() == "9.9.9" and w.editor.dirty
+    w.editor._save()
+    _wait(app, lambda: not w.editing and src.created)
+    [(_, draft)] = src.created
+    assert draft.title.endswith("(copy)") and draft.blocks()  # the page content came along
+
+    # The Manage notes window lists the notes and follows reloads.
+    w.open_manage_notes()
+    dialog = w.manage_dialog
+    _wait(app, lambda: dialog.tree.topLevelItemCount() == 2)
+    dialog.search.setText("(copy)")
+    assert sum(not dialog.tree.topLevelItem(i).isHidden() for i in range(2)) == 1
+    dialog.search.clear()
+    dialog._tick_shown(True)
+    assert len(dialog.chosen()) == 2 and dialog.delete_btn.text() == "Delete 2 notes…"
+    assert not dialog.duplicate_btn.isEnabled()  # one note at a time
+    dialog.close()
+    w.close()
+
+
+def replace_prefs(prefs, **changes):
+    from dataclasses import replace
+    return replace(prefs, **changes)
+
+
 def test_about_dialog(app):
     from PyQt6.QtGui import QGuiApplication
     from notion_feed_reader import __version__

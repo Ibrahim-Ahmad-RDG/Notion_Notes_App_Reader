@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 from notion_feed_reader import images
 
 from notion_feed_reader.models import Block, Entry, Feed, RichText
-from notion_feed_reader.notes import NoteDraft, NoteError, Permission, field_kind, unsupported_blocks, validate
+from notion_feed_reader.notes import (NoteDraft, NoteError, Permission, bulk_value, field_kind, unsupported_blocks,
+                                      validate)
 from notion_feed_reader.notion import NotionError
 from notion_feed_reader.notion.ids import to_uuid
 
@@ -127,6 +128,22 @@ class OfficialWriter:
                 self._write("DELETE", f"blocks/{child['id']}", None)
             self._append(page["id"], [block_object(b) for b in new_blocks])
         return page["id"]
+
+    def delete_notes(self: "OfficialNotionClient", feed: Feed, entries: list[Entry]) -> int:
+        """Move notes to Notion's Trash (archive them; they can be restored from Trash in Notion)."""
+        for entry in entries:
+            self._write("PATCH", f"pages/{to_uuid(entry.id)}", {"archived": True})
+        return len(entries)
+
+    def set_field(self: "OfficialNotionClient", feed: Feed, entries: list[Entry], name: str, value: str) -> int:
+        """Set one field to the same value on several notes of a database."""
+        value = bulk_value(feed, name, value)
+        properties = self._encode_fields(feed, NoteDraft("-", {name: value}))
+        if not properties:
+            raise NoteError(f"{name} cannot be changed here.")
+        for entry in entries:
+            self._write("PATCH", f"pages/{to_uuid(entry.id)}", {"properties": properties})
+        return len(entries)
 
     # ------------------------------------------------------------ helpers
     def _upload_images(self: "OfficialNotionClient", blocks: list[Block]) -> list[Block]:

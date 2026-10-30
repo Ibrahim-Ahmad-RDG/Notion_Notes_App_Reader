@@ -565,6 +565,96 @@ def test_tk_notes_can_be_added_and_edited_where_access_allows(root, tmp_path, mo
     app.close()
 
 
+def test_tk_notes_can_be_managed_and_the_avatar_shows_a_picture(root, tmp_path, monkeypatch):
+    from dataclasses import replace
+    from notion_feed_reader.tk_ui import app as app_module
+    from notion_feed_reader.tk_ui.app import App
+    from notion_feed_reader.tk_ui.manage_window import SetFieldDialog
+    from notion_feed_reader.tk_ui.settings import Settings
+    from tests.fakes import WritableSource
+    PIL = pytest.importorskip("PIL.Image")
+
+    vault = {}
+    monkeypatch.setattr(auth, "save", lambda c: vault.__setitem__("c", c) or True)
+    monkeypatch.setattr(auth, "load", lambda: vault.get("c"))
+    monkeypatch.setattr(auth, "clear", lambda: vault.pop("c", None))
+    photo = tmp_path / "photo.png"
+    PIL.new("RGB", (40, 30), "#cc3366").save(photo)
+
+    class PhotoSource(WritableSource):
+        def profile_photo(self):
+            return "https://example.com/me.png"
+
+        def fetch_image(self, url):
+            return photo.read_bytes()
+
+    src = PhotoSource()
+    app = App(root, Settings(tmp_path / "settings.json"))
+    app._activate(auth.Credentials(auth.MODE_SESSION, "x"), "Alex Example <alex@example.com>", source=src)
+    app.load_feed("db")
+    _wait(root, lambda: app.feed is not None and app.feed_permission is not None and app.feed_permission.can_write)
+
+    # The Notion profile photo replaces the initials once it arrives; Settings can choose initials instead.
+    _wait(root, lambda: app.notion_photo is not None)
+    kinds = lambda: {app.avatar.type(i) for i in app.avatar.find_all()}  # noqa: E731
+    assert kinds() == {"image"}
+    app.apply_preferences(replace(app.prefs, avatar="initials"))
+    assert kinds() == {"oval", "text"}
+    app.apply_preferences(replace(app.prefs, avatar="file", avatar_file=str(photo)))
+    assert kinds() == {"image"}
+
+    # Tick two notes: Delete and Set a field act on both, after asking.
+    entries = list(app.feed.entries)
+    app._set_ticks(entries[:2], True)
+    asked = []
+    monkeypatch.setattr(App, "_confirm_delete", lambda self, e: asked.append(len(e)) or False)
+    app.delete_notes()
+    assert asked == [2] and src.deleted == []  # answered No: nothing deleted
+    monkeypatch.setattr(App, "_confirm_delete", lambda self, e: True)
+    app.delete_notes()
+    _wait(root, lambda: len(app.feed.entries) == 1)
+    assert sorted(src.deleted) == sorted(e.id for e in entries[:2]) and not app.checked
+
+    monkeypatch.setattr(SetFieldDialog, "show", lambda self: ("Version", "9.9.9"))
+    app.table.selection_set(app.table.get_children()[0])
+    app.set_field_on()
+    _wait(root, lambda: src.fields_set and app.feed.entries[0].properties["Version"] == "9.9.9")
+    assert src.fields_set == [([entries[2].id], "Version", "9.9.9")]
+
+    # Duplicate: a copy opens in the editor as a new note and saves as one.
+    first = app.table.get_children()[0]
+    app.table.selection_set(first)
+    _wait(root, lambda: app._current_entry().body_loaded)
+    app.duplicate_note()
+    assert app.editing and app.editor.entry is None and app.editor.title_var.get().endswith("(copy)")
+    assert app.editor.field_vars["Version"].get() == "9.9.9" and app.editor.dirty
+    app.editor._save()
+    _wait(root, lambda: not app.editing and src.created)
+    [(_, draft)] = src.created
+    assert draft.title.endswith("(copy)") and draft.blocks()
+
+    # The Manage notes window lists the notes, searches, and follows reloads.
+    window = app.open_manage_notes()
+    _wait(root, lambda: len(window.tree.get_children()) == 2)
+    window.search_var.set("(copy)")
+    assert len(window.tree.get_children()) == 1
+    window.search_var.set("")
+    window._tick_shown(True)
+    assert len(window.chosen()) == 2 and window.delete_btn.cget("text") == "Delete 2 notes…"
+    assert window.duplicate_btn.instate(["disabled"])  # one note at a time
+    window.destroy()
+
+    # A set-field dialog checks the value before closing.
+    dialog = SetFieldDialog(root, app.feed, 2)
+    dialog.field_var.set("Release date")
+    dialog.value_var.set("tomorrow")
+    dialog._ok()
+    assert dialog.result is None and "YYYY-MM-DD" in dialog.error.cget("text")
+    dialog.value_var.set("2026-10-30")
+    dialog._ok()
+    assert dialog.result == ("Release date", "2026-10-30")
+
+
 def test_about_window():
     from tests.conftest import new_tk_root
     from notion_feed_reader import __version__, themes
