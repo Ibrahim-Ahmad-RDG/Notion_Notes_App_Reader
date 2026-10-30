@@ -142,6 +142,53 @@ BLOCK_NAMES = {"child_page": "sub-pages", "child_database": "databases", "file":
                "embed": "embedded content", "unsupported": "special blocks"}
 
 
+# ------------------------------------------------------------ managing notes
+# Delete, duplicate and change a field on several notes at once: database notes only, so a page itself
+# (or a page's sub-pages) is never deleted from here.
+def can_manage(feed: Optional[Feed], permission: Optional[Permission], offline: bool = False) -> Permission:
+    """Whether notes in ``feed`` can be deleted, duplicated and changed in bulk, and why not."""
+    if feed is None:
+        return Permission(False, "Open a database first.")
+    if offline or feed.saved_at:
+        return Permission(False, "Offline: saved copies can be read but not changed.")
+    if feed.kind != "database":
+        return Permission(False, "Deleting, duplicating and changing notes in bulk work in databases; "
+                                 "this is a page.")
+    if permission is None:
+        return Permission(False, "Still checking your access to this database…")
+    return permission if not permission.can_write else Permission(True)
+
+
+def copy_title(title: str) -> str:
+    return f"{title.strip() or 'Untitled'} (copy)"
+
+
+def copy_draft(feed: Feed, entry: Entry) -> NoteDraft:
+    """A new note's draft holding a copy of ``entry``: its fields and page content, and its title + (copy)."""
+    draft = draft_from_entry(feed, entry)
+    draft.title = copy_title(entry.title)
+    return draft
+
+
+def bulk_value(feed: Feed, name: str, value: str) -> str:
+    """Check one field's value before it is set on several notes; returns it tidied (raises NoteError)."""
+    if not field_kind(feed, name):
+        raise NoteError(f"{name} cannot be changed here.")
+    return validate(feed, NoteDraft("-", {name: value})).fields[name]
+
+
+def notes_word(count: int) -> str:
+    return f"{count} note" + ("" if count == 1 else "s")
+
+
+def delete_question(entries: list[Entry], listed: int = 8) -> str:
+    """The question asked before notes are moved to Notion's Trash, naming them."""
+    names = "\n".join(f"•  {e.title or 'Untitled'}" for e in entries[:listed])
+    more = f"\n…and {len(entries) - listed} more" if len(entries) > listed else ""
+    return (f"Move {notes_word(len(entries))} to Notion's Trash?\n\n{names}{more}\n\n"
+            "You can restore them from Trash in Notion.")
+
+
 def draft_from_entry(feed: Feed, entry: Entry) -> NoteDraft:
     """A draft holding a note's current title, editable fields and page content (as Markdown)."""
     from notion_feed_reader.export.markdown import blocks_to_md

@@ -147,6 +147,7 @@ QDockWidget {{ border: 0; }}
 #sidebar QLabel[section="true"] {{ color: {t.side_muted}; font-size: 8pt; font-weight: 600; padding: 6px 8px 2px; }}
 #sidebar QLabel[muted="true"] {{ color: {t.side_muted}; }}
 #sidebar QLabel#avatar {{ background: {t.accent}; color: {t.accent_text}; border-radius: 16px; font-weight: 600; }}
+#sidebar QLabel#avatar[photo="true"] {{ background: transparent; }}
 #sidebar QTreeWidget {{ background: transparent; color: {t.side_text}; border: 0; outline: 0; }}
 #sidebar QTreeWidget::item {{ padding: 4px 2px; border-radius: 6px; }}
 #sidebar QTreeWidget::item:hover {{ background: {t.side_input}; }}

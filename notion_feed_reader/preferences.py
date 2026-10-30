@@ -47,6 +47,8 @@ class Preferences:
     auto_sign_in: bool = True               # use the saved sign-in at start-up
     login_method: str = "browser"           # tab the sign-in window opens on (see LOGIN_METHODS)
     clear_browser_on_sign_out: bool = True  # sign out also clears the Notion login cookies
+    avatar: str = "notion"                  # sidebar picture: see notion_feed_reader.avatar.SOURCES
+    avatar_file: str = ""                   # your own picture (a copy in the app's data folder)
     # Offline library (see notion_feed_reader.offline)
     offline_enabled: bool = True            # keep a copy of everything loaded, for use without a connection
     offline_contents: bool = False          # also download every note's page content when a feed loads
@@ -72,8 +74,10 @@ class Preferences:
         theme = self.theme if self.theme == themes.SYSTEM or self.theme in themes.THEMES else themes.DEFAULT
         fmt = self.export_options.fmt if self.export_options.fmt in FORMATS else "markdown"
         method = self.login_method if self.login_method in dict(LOGIN_METHODS) else "browser"
+        from notion_feed_reader.avatar import SOURCES
+        avatar = self.avatar if self.avatar in dict(SOURCES) else "notion"
         return replace(self, theme=theme, export_options=replace(self.export_options, fmt=fmt),
-                       login_method=method, **values)
+                       login_method=method, avatar=avatar, **values)
 
     # -------------------------------------------------------- persistence
     @classmethod

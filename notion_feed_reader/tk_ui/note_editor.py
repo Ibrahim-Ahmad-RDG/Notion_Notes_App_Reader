@@ -7,8 +7,8 @@ from tkinter import ttk
 from typing import Callable, Optional
 
 from notion_feed_reader.models import Entry, Feed
-from notion_feed_reader.notes import (BLOCK_NAMES, NoteDraft, choices_for, draft_from_entry, editable_fields,
-                                      field_kind, keep_image_captions, unsupported_blocks)
+from notion_feed_reader.notes import (BLOCK_NAMES, NoteDraft, choices_for, copy_draft, draft_from_entry,
+                                      editable_fields, field_kind, keep_image_captions, unsupported_blocks)
 from notion_feed_reader.tk_ui.rich_editor import BLOCK_ACTIONS, FORMAT_ACTIONS, TOOLBAR, TkRichEditor
 
 
@@ -114,18 +114,38 @@ class NoteEditorPanel(ttk.Frame):
             self.banner.pack(fill="x", before=self.text)
         self.text.text.focus_set()
 
-    def _start(self, feed: Feed, entry: Optional[Entry], draft: NoteDraft) -> None:
+    def start_copy(self, feed: Feed, entry: Entry) -> None:
+        """A new note holding a copy of ``entry`` (fields and page content), saved as a new note."""
+        draft = copy_draft(feed, entry)
+        self._start(feed, None, draft, blocks=entry.blocks if draft.content_editable else None)
+        self.context.configure(text=f"Copy of a note in {feed.title}")
+        if not draft.content_editable:
+            kinds = ", ".join(BLOCK_NAMES.get(k, k) for k in unsupported_blocks(entry.blocks))
+            self.banner.configure(text=f"The original's page contains {kinds}, which cannot be copied here: the "
+                                       "copy gets its title and fields, and you can write new page content.")
+            self.banner.pack(fill="x", before=self.text)
+        self.dirty = True  # a copy is unsaved until you press Save
+        self.title.focus_set()
+        self.title.select_range(0, "end")
+
+    def _start(self, feed: Feed, entry: Optional[Entry], draft: NoteDraft,
+               blocks: Optional[list] = None) -> None:
         self._loading = True
         self.feed, self.entry = feed, entry
         self.title_var.set(draft.title)
         self._build_fields(feed, draft)
         self.banner.pack_forget()
-        self.content_editable = draft.content_editable
+        editable = draft.content_editable or entry is None  # a new note (or copy) can always get content
+        self.content_editable = editable
+        self.original_blocks = entry.blocks if entry is not None else blocks  # picture captions
         self.text.set_read_only(False)
-        self.text.set_blocks((entry.blocks or []) if entry is not None and draft.content_editable else [])
-        self.text.set_read_only(not draft.content_editable)
+        if entry is not None:
+            self.text.set_blocks((entry.blocks or []) if draft.content_editable else [])
+        else:
+            self.text.set_blocks(blocks or [])
+        self.text.set_read_only(not editable)
         for b in self.toolbar_buttons.values():
-            b.state(["!disabled"] if draft.content_editable else ["disabled"])
+            b.state(["!disabled"] if editable else ["disabled"])
         self.set_busy(False)
         self._loading = False
         self.dirty = False
@@ -210,7 +230,7 @@ class NoteEditorPanel(ttk.Frame):
             value = var.get()
             fields[name] = ("Yes" if value else "No") if isinstance(var, tk.BooleanVar) else str(value)
         return NoteDraft(self.title_var.get(), fields, "", content_editable=self.content_editable,
-                         prepared_blocks=keep_image_captions(self.text.blocks(), self.entry and self.entry.blocks)
+                         prepared_blocks=keep_image_captions(self.text.blocks(), self.original_blocks)
                          if self.content_editable else [])
 
     def set_busy(self, busy: bool) -> None:

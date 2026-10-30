@@ -9,14 +9,15 @@ from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QTimer, QUrl
-from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QKeySequence
+from PyQt6.QtGui import (QAction, QActionGroup, QDesktopServices, QGuiApplication, QImage, QKeySequence, QPainter,
+                         QPainterPath, QPixmap)
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QAbstractItemView, QDialog, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSizePolicy, QSplitter, QTableView,
     QListView, QStackedWidget, QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from notion_feed_reader import APP_NAME, __version__, auth, changelog
+from notion_feed_reader import APP_NAME, __version__, auth, avatar, changelog
 from notion_feed_reader.export import FORMATS, run_export, safe_filename
 from notion_feed_reader import feed_view, themes
 from notion_feed_reader.export.html import entry_to_html_fragment
@@ -29,6 +30,7 @@ from notion_feed_reader.errors import log_dir, log_exception
 from notion_feed_reader.preferences import Preferences
 from notion_feed_reader.recent import RecentList, relative_time
 from notion_feed_reader.ui.about_dialog import AboutDialog
+from notion_feed_reader.ui.manage_dialog import ManageNotesDialog, SetFieldDialog
 from notion_feed_reader.ui.changelog_dialog import ChangeLogDialog
 from notion_feed_reader.ui.entries_model import ENTRY_ROLE, EntriesModel, EntriesProxy
 from notion_feed_reader.ui.export_dialog import ExportDialog
@@ -40,7 +42,7 @@ from notion_feed_reader.ui.note_cards import NoteCardDelegate
 from notion_feed_reader.ui.note_editor import NoteEditorPanel
 from notion_feed_reader.ui import icons
 from notion_feed_reader.ui.remote_images import ImageLoader, ImageTextBrowser
-from notion_feed_reader.notes import Permission
+from notion_feed_reader.notes import Permission, can_manage, delete_question, notes_word
 from notion_feed_reader.ui.settings_dialog import SettingsDialog
 from notion_feed_reader.ui.theming import ThemeManager, preview_css, sidebar_palette
 from notion_feed_reader.ui.login_dialog import LoginDialog, clear_browser_session
@@ -78,6 +80,9 @@ class MainWindow(QMainWindow):
         self.feed_permission: Optional[Permission] = None  # may this account add/edit notes in the feed?
         self.select_after_load = ""                      # note to select once the feed reloads (after saving)
         self.edit_when_loaded = ""                       # note to open in the editor once its content loads
+        self.copy_when_loaded = ""                       # note to duplicate once its content loads
+        self.manage_dialog: Optional[ManageNotesDialog] = None
+        self.notion_photo: Optional[bytes] = None        # your Notion profile photo, fetched after signing in
         self.prefs = Preferences.load(self._qget)
         self.export_options = self.prefs.export_options
 
@@ -116,8 +121,14 @@ class MainWindow(QMainWindow):
                                      shortcut=QKeySequence("Ctrl+L"))
         self.act_new_note = QAction("New note", self, triggered=self.new_note, shortcut=QKeySequence("Ctrl+N"))
         self.act_edit_note = QAction("Edit note", self, triggered=self.edit_note, shortcut=QKeySequence("F2"))
-        self.act_new_note.setEnabled(False)
-        self.act_edit_note.setEnabled(False)
+        self.act_duplicate = QAction("Duplicate note", self, triggered=lambda: self.duplicate_note())
+        self.act_delete = QAction("Delete note…", self, triggered=lambda: self.delete_notes())
+        self.act_set_field = QAction("Set a field…", self, triggered=lambda: self.set_field_on())
+        self.act_manage = QAction("Manage notes…", self, triggered=self.open_manage_notes,
+                                  shortcut=QKeySequence("Ctrl+Shift+M"))
+        for action in (self.act_new_note, self.act_edit_note, self.act_duplicate, self.act_delete,
+                       self.act_set_field, self.act_manage):
+            action.setEnabled(False)
         self.act_save_offline = QAction("Save for offline use", self, triggered=lambda: self.save_for_offline(),
                                         shortcut=QKeySequence("Ctrl+Shift+S"))
         self.act_offline_library = QAction("Offline library…", self, triggered=self.open_offline_library,
@@ -135,8 +146,9 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.act_export)
         file_menu.addAction(self.act_save_offline)
         file_menu.insertActions(file_menu.actions()[0] if file_menu.actions() else None,
-                                [self.act_new_note, self.act_edit_note])
-        file_menu.insertSeparator(file_menu.actions()[2])
+                                [self.act_new_note, self.act_edit_note, self.act_duplicate, self.act_delete,
+                                 self.act_set_field, self.act_manage])
+        file_menu.insertSeparator(file_menu.actions()[6])
         file_menu.addSeparator()
         file_menu.addAction(self.act_settings)
         file_menu.addSeparator()
@@ -593,11 +605,26 @@ class MainWindow(QMainWindow):
         self._show_connection()
         self._set_signed_in(True)
         self.statusBar().showMessage("Signed in.", 4000)
+        self._load_notion_photo()
         self.refresh_workspaces()
         last = self.settings.value("last_source", "")
         if reopen and self.prefs.reopen_last_feed and last and not self.feed:
             self.url_edit.setText(last)
             self.load_from_url()
+
+    def _load_notion_photo(self) -> None:
+        """Fetch your Notion profile photo in the background; initials show until (or unless) it arrives."""
+        self.notion_photo = None
+        source = self.source
+        if not source or self.offline or not hasattr(source, "profile_photo"):
+            return
+
+        def ok(data) -> None:
+            if self.source is source:
+                self.notion_photo = data
+                self._show_connection()
+
+        self.runner.run(avatar.fetch_notion_photo, source, on_done=ok, on_failed=lambda _exc: None)
 
     def _start_offline(self, creds: auth.Credentials) -> bool:
         """No connection at start-up: open the saved copies of the last account, if there are any."""
@@ -625,9 +652,19 @@ class MainWindow(QMainWindow):
     def _show_account(self, account: str, detail: str) -> None:
         """The sidebar's account header: initials, name, email address and how you are connected."""
         name, email = auth.split_account(account)
-        words = [w for w in name.replace("@", " ").replace(".", " ").split() if w[:1].isalnum()]
-        self.avatar.setText("".join(w[0] for w in words[:2]).upper() if words else "")
-        self.avatar.setVisible(bool(words))
+        letters = avatar.initials(name)
+        photo = avatar.picture(self.prefs.avatar, self.prefs.avatar_file, self.notion_photo) if name else None
+        pix = _round_pixmap(photo, self.avatar.width(), self.devicePixelRatioF()) if photo else None
+        if pix is not None:
+            self.avatar.setText("")
+            self.avatar.setPixmap(pix)
+        else:
+            self.avatar.setPixmap(QPixmap())
+            self.avatar.setText(letters)
+        self.avatar.setProperty("photo", pix is not None)
+        self.avatar.style().unpolish(self.avatar)
+        self.avatar.style().polish(self.avatar)
+        self.avatar.setVisible(bool(letters) or pix is not None)
         self.side_name.setText(name or "Not signed in")
         fm = self.side_email.fontMetrics()
         self.side_email.setText(fm.elidedText(email, Qt.TextElideMode.ElideMiddle, 220))
@@ -648,6 +685,7 @@ class MainWindow(QMainWindow):
         self.source = None
         self.creds = None
         self.account_name = ""
+        self.notion_photo = None
         self.user_label.setText("Not signed in")
         self._show_account("", "")
         self._set_signed_in(False)
@@ -892,6 +930,8 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             ticked = entry.id in self.model.checked
             menu.addAction("Untick" if ticked else "Tick", lambda: self.model.set_checked([entry], not ticked))
+            menu.addSeparator()
+            menu.addActions([self.act_edit_note, self.act_duplicate, self.act_set_field, self.act_delete])
         visible = self.proxy.visible_entries()
         if visible:
             menu.addAction("Tick all shown", lambda: self.model.set_checked(visible, True))
@@ -949,6 +989,11 @@ class MainWindow(QMainWindow):
             self._remember_recent(feed)
             self.card_delegate.feed = feed
             self._check_permission(feed)
+            if self.manage_dialog:
+                if feed.kind == "database":
+                    self.manage_dialog.set_feed(feed)
+                else:
+                    self.manage_dialog.close()
             target = self.select_after_load.replace("-", "")
             self.select_after_load = ""
             rows = [r for r in range(self.proxy.rowCount())
@@ -985,6 +1030,8 @@ class MainWindow(QMainWindow):
         shown = self.proxy.rowCount()
         ticked = len(self.model.checked)
         self.count_label.setText(f"{shown} of {total} shown · {ticked} ticked")
+        if hasattr(self, "access_label"):
+            self._update_note_buttons()  # Delete / Set a field act on the ticked notes
 
     def _current_entry(self) -> Optional[Entry]:
         rows = self.table.selectionModel().selectedRows()
@@ -1013,6 +1060,10 @@ class MainWindow(QMainWindow):
                     self.edit_when_loaded = ""
                     self.statusBar().clearMessage()
                     self.edit_note()
+            if self.copy_when_loaded == e.id:
+                self.copy_when_loaded = ""
+                self.statusBar().clearMessage()
+                self.duplicate_note(e)
             self.cards.viewport().update()  # a card's snippet may come from the page content
             self.hover.refresh(("entry", e.id))
 
@@ -1291,6 +1342,7 @@ class MainWindow(QMainWindow):
             self._on_theme_changed(self.theme_manager.theme)  # text size may have changed
         if self.changelog_dialog:
             self.changelog_dialog.set_folder(prefs.changelog_folder)
+        self._show_account(self.account_name, self.side_detail.text())  # the profile picture may have changed
         self.statusBar().showMessage("Settings saved.", 3000)
 
     # ------------------------------------------------------------- change log
@@ -1421,6 +1473,17 @@ class MainWindow(QMainWindow):
         self.act_new_note.setEnabled(can)
         self.edit_btn.setEnabled(can and entry is not None)
         self.act_edit_note.setEnabled(can and entry is not None)
+        manage = self._manage_reason() == ""
+        targets = self._targets()
+        self.act_manage.setEnabled(bool(self.feed) and not self.editing)
+        self.act_duplicate.setEnabled(manage and entry is not None)
+        self.act_delete.setEnabled(manage and bool(targets))
+        self.act_set_field.setEnabled(manage and bool(targets))
+        self.act_delete.setText(f"Delete {notes_word(len(targets))}…" if len(targets) > 1 else "Delete note…")
+        self.act_set_field.setText(f"Set a field on {notes_word(len(targets))}…" if len(targets) > 1
+                                   else "Set a field…")
+        if self.manage_dialog:
+            self.manage_dialog.refresh_access()
         reason = perm.reason if perm and not perm.can_write else ""
         self.access_label.setText("🔒 Read only" if reason else "")
         self.access_label.setToolTip(reason)
@@ -1446,6 +1509,108 @@ class MainWindow(QMainWindow):
             return
         self.editor.start_edit(self.feed, entry)
         self._enter_editor()
+
+    # ----------------------------------------------------------- manage notes
+    def _manage_reason(self) -> str:
+        """Why notes cannot be deleted, duplicated or changed in bulk now ("" when they can)."""
+        if self.editing:
+            return "Save or cancel the note you are editing first."
+        perm = can_manage(self.feed, self.feed_permission, self.offline)
+        return "" if perm.can_write else perm.reason
+
+    def _targets(self) -> list[Entry]:
+        """The notes an action applies to: the ticked ones, or else the selected note."""
+        if not self.feed:
+            return []
+        ticked = [e for e in self.model.entries if e.id in self.model.checked]
+        entry = self._current_entry()
+        return ticked or ([entry] if entry else [])
+
+    def _can_manage(self) -> bool:
+        reason = self._manage_reason()
+        if reason:
+            self.statusBar().showMessage(reason, 10000)
+        return not reason
+
+    def duplicate_note(self, entry: Optional[Entry] = None) -> None:
+        """Open a copy of a note in the editor, as a new note (saved to Notion when you press Save)."""
+        entry = entry or self._current_entry()
+        if not (entry and self.feed and self._can_manage()):
+            return
+        if not entry.body_loaded:  # copy the page content too: wait for it
+            self.copy_when_loaded = entry.id
+            self.statusBar().showMessage("Loading the note's page content…")
+            self._ensure_body(entry)
+            return
+        self.editor.start_copy(self.feed, entry)
+        self._enter_editor()
+
+    def delete_notes(self, entries: Optional[list[Entry]] = None) -> None:
+        """Move notes to Notion's Trash, after asking."""
+        entries = entries if entries is not None else self._targets()
+        feed, source = self.feed, self.source
+        if not (entries and feed and source and self._can_manage()) or not self._confirm_delete(entries):
+            return
+
+        def ok(count) -> None:
+            self.model.set_checked(entries, False)
+            self.statusBar().showMessage(f"Moved {notes_word(count)} to Notion's Trash.", 8000)
+            self.load_feed(feed.id)
+
+        self.statusBar().showMessage(f"Deleting {notes_word(len(entries))}…")
+        self.runner.run(source.delete_notes, feed, entries, on_done=ok,
+                        on_failed=self._on_error("Could not delete the notes"))
+
+    def _confirm_delete(self, entries: list[Entry]) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, "Delete notes", delete_question(entries), parent=self)
+        delete = box.addButton(f"Delete {notes_word(len(entries))}", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return box.clickedButton() is delete
+
+    def set_field_on(self, entries: Optional[list[Entry]] = None) -> None:
+        """Give one field the same value on several notes (asks which field and value)."""
+        entries = entries if entries is not None else self._targets()
+        feed, source = self.feed, self.source
+        if not (entries and feed and source and self._can_manage()):
+            return
+        dialog = SetFieldDialog(feed, len(entries), self)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        name, value = dialog.value()
+        dialog.deleteLater()
+        if not accepted:
+            return
+
+        def ok(count) -> None:
+            shown = f"“{value}”" if value else "empty"
+            self.statusBar().showMessage(f"Set {name} to {shown} on {notes_word(count)}.", 8000)
+            self.select_after_load = entries[0].id if len(entries) == 1 else ""
+            self.load_feed(feed.id)
+
+        self.statusBar().showMessage(f"Saving {name} on {notes_word(len(entries))}…")
+        self.runner.run(source.set_field, feed, entries, name, value, on_done=ok,
+                        on_failed=self._on_error("Could not change the notes"))
+
+    def open_manage_notes(self) -> None:
+        if not self.feed:
+            return
+        if self.feed.kind != "database":
+            QMessageBox.information(self, "Manage notes", can_manage(self.feed, Permission(True)).reason)
+            return
+        if self.manage_dialog is None:
+            self.manage_dialog = ManageNotesDialog(
+                self.feed, self, delete=self.delete_notes, duplicate=self.duplicate_note,
+                set_field=self.set_field_on, reason=self._manage_reason)
+            self.manage_dialog.finished.connect(self._manage_closed)
+        self.manage_dialog.show()
+        self.manage_dialog.raise_()
+        self.manage_dialog.activateWindow()
+
+    def _manage_closed(self, _result: int = 0) -> None:
+        if self.manage_dialog:
+            self.manage_dialog.deleteLater()
+            self.manage_dialog = None
 
     def _enter_editor(self) -> None:
         self.note_stack.setCurrentWidget(self.editor)
@@ -1497,6 +1662,10 @@ class MainWindow(QMainWindow):
             menu.addAction(self.act_edit_note)
         menu.addAction(self.act_new_note)
         if entry:
+            menu.addAction(self.act_duplicate)
+            menu.addSeparator()
+            menu.addAction(self.act_set_field)
+            menu.addAction(self.act_delete)
             menu.addSeparator()
             menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(entry.url))).setEnabled(bool(entry.url))
             menu.addAction("Copy title", lambda: self._copy(entry.title, "Title"))
@@ -1678,6 +1847,28 @@ class MainWindow(QMainWindow):
         if self.offline_task:
             self.offline_task.cancel()
         super().closeEvent(event)
+
+
+def _round_pixmap(data: bytes, size: int, ratio: float = 1.0) -> Optional[QPixmap]:
+    """A picture cut to a circle ``size`` pixels across (sharp on high-DPI screens), or None if unreadable."""
+    image = QImage.fromData(data)
+    if image.isNull():
+        return None
+    px = max(1, round(size * ratio))
+    image = image.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                         Qt.TransformationMode.SmoothTransformation)
+    x, y = (image.width() - px) // 2, (image.height() - px) // 2
+    out = QPixmap(px, px)
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    path = QPainterPath()
+    path.addEllipse(0, 0, px, px)
+    painter.setClipPath(path)
+    painter.drawImage(0, 0, image, x, y, px, px)
+    painter.end()
+    out.setDevicePixelRatio(ratio)
+    return out
 
 
 def _saved_when(iso: str) -> str:

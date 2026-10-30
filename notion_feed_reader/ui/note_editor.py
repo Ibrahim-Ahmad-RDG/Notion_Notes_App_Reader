@@ -13,8 +13,8 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLa
                              QToolButton, QVBoxLayout, QWidget)
 
 from notion_feed_reader.models import Entry, Feed
-from notion_feed_reader.notes import (BLOCK_NAMES, NoteDraft, choices_for, draft_from_entry, editable_fields,
-                                      field_kind, keep_image_captions, unsupported_blocks)
+from notion_feed_reader.notes import (BLOCK_NAMES, NoteDraft, choices_for, copy_draft, draft_from_entry,
+                                      editable_fields, field_kind, keep_image_captions, unsupported_blocks)
 from notion_feed_reader.ui.rich_editor import FORMAT_ACTIONS, BLOCK_ACTIONS, TOOLBAR, RichNoteEdit
 
 
@@ -144,20 +144,40 @@ class NoteEditorPanel(QWidget):
             self.banner.setVisible(True)
         self.text.setFocus()
 
-    def _start(self, feed: Feed, entry: Optional[Entry], draft: NoteDraft) -> None:
+    def start_copy(self, feed: Feed, entry: Entry) -> None:
+        """A new note holding a copy of ``entry`` (fields and page content), saved as a new note."""
+        draft = copy_draft(feed, entry)
+        self._start(feed, None, draft, blocks=entry.blocks if draft.content_editable else None)
+        self.context.setText(f"<b>Copy of a note</b> in {feed.title}")
+        if not draft.content_editable:
+            kinds = ", ".join(BLOCK_NAMES.get(k, k) for k in unsupported_blocks(entry.blocks))
+            self.banner.setText(f"The original's page contains {kinds}, which cannot be copied here: the copy "
+                                "gets its title and fields, and you can write new page content.")
+            self.banner.setVisible(True)
+        self.dirty = True  # a copy is unsaved until you press Save
+        self.title.setFocus()
+        self.title.selectAll()
+
+    def _start(self, feed: Feed, entry: Optional[Entry], draft: NoteDraft,
+               blocks: Optional[list] = None) -> None:
         self._loading = True
         self.feed, self.entry = feed, entry
         self.title.setText(draft.title)
         self._build_fields(feed, draft)
         self.banner.setVisible(False)
-        self.text.setReadOnly(not draft.content_editable)
+        copying = entry is None and blocks is not None
+        self.original_blocks = entry.blocks if entry is not None else blocks  # picture captions
+        editable = draft.content_editable or entry is None  # a new note (or copy) can always get content
+        self.text.setReadOnly(not editable)
         for b in self.toolbar_buttons.values():
-            b.setEnabled(draft.content_editable)
+            b.setEnabled(editable)
         if entry is not None and draft.content_editable:
             self.text.set_blocks(entry.blocks or [])
+        elif copying:
+            self.text.set_blocks(blocks)
         else:
             self.text.clear()
-        self.content_editable = draft.content_editable
+        self.content_editable = editable
         self.set_busy(False)
         self._loading = False
         self.dirty = False
@@ -204,7 +224,7 @@ class NoteEditorPanel(QWidget):
             else:
                 fields[name] = w.text()
         return NoteDraft(self.title.text(), fields, "", content_editable=self.content_editable,
-                         prepared_blocks=keep_image_captions(self.text.blocks(), self.entry and self.entry.blocks)
+                         prepared_blocks=keep_image_captions(self.text.blocks(), self.original_blocks)
                          if self.content_editable else [])
 
     def set_busy(self, busy: bool) -> None:

@@ -17,7 +17,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
-from notion_feed_reader import APP_NAME, __version__, auth, changelog, feed_view, themes
+from notion_feed_reader import APP_NAME, __version__, auth, avatar, changelog, feed_view, themes
 from notion_feed_reader.errors import log_dir, log_exception
 from notion_feed_reader.export import FORMATS, run_export, safe_filename
 
@@ -35,7 +35,8 @@ from notion_feed_reader.tk_ui.about_window import AboutWindow
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
 from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel, _tooltip
-from notion_feed_reader.notes import Permission, card_parts
+from notion_feed_reader.notes import Permission, can_manage, card_parts, delete_question, notes_word
+from notion_feed_reader.tk_ui.manage_window import ManageNotesWindow, SetFieldDialog
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
 from notion_feed_reader.tk_ui import edit_menu, theming
@@ -94,6 +95,9 @@ class App:
         self._permission_feed_id: Optional[str] = None
         self.select_after_load = ""                      # note to select once the feed reloads (after saving)
         self.edit_when_loaded = ""                       # note to open in the editor once its content loads
+        self.copy_when_loaded = ""                       # note to duplicate once its content loads
+        self.manage_window: Optional[ManageNotesWindow] = None
+        self.notion_photo: Optional[bytes] = None        # your Notion profile photo, fetched after signing in
         self.checked: set[str] = set()
         self.shown: list[Entry] = []
         self.sort_column = 0
@@ -195,6 +199,10 @@ class App:
         self.file_menu.add_command(label="Export…", accelerator="Ctrl+E", command=self.export)
         self.file_menu.add_command(label="New note", accelerator="Ctrl+N", command=self.new_note)
         self.file_menu.add_command(label="Edit note", accelerator="F2", command=self.edit_note)
+        self.file_menu.add_command(label="Duplicate note", command=lambda: self.duplicate_note())
+        self.file_menu.add_command(label="Delete notes…", command=lambda: self.delete_notes())
+        self.file_menu.add_command(label="Set a field…", command=lambda: self.set_field_on())
+        self.file_menu.add_command(label="Manage notes…", accelerator="Ctrl+Shift+M", command=self.open_manage_notes)
         self.file_menu.add_command(label="Save for offline use", accelerator="Ctrl+Shift+S",
                                    command=lambda: self.save_for_offline())
         self.file_menu.add_separator()
@@ -248,6 +256,7 @@ class App:
         self.root.bind_all("<F2>", lambda _e: self.edit_note())
         self.root.bind_all("<Control-S>", lambda _e: self.save_for_offline())  # Ctrl+Shift+S
         self.root.bind_all("<Control-O>", lambda _e: self.open_offline_library())  # Ctrl+Shift+O
+        self.root.bind_all("<Control-M>", lambda _e: self.open_manage_notes())  # Ctrl+Shift+M
         self.root.bind_all("<F5>", lambda _e: self.refresh_workspaces())
         self.root.bind_all("<Control-backslash>", lambda _e: self.toggle_sidebar())
         self.root.bind_all("<F1>", lambda _e: self.open_guide())
@@ -599,11 +608,26 @@ class App:
         self._show_connection()
         self._set_signed_in(True)
         self.show_status("Signed in.", 4000)
+        self._load_notion_photo()
         self.refresh_workspaces()
         last = self.settings.get("last_source", "")
         if reopen and self.prefs.reopen_last_feed and last and not self.feed:
             self.url_var.set(last)
             self.load_from_url()
+
+    def _load_notion_photo(self) -> None:
+        """Fetch your Notion profile photo in the background; initials show until (or unless) it arrives."""
+        self.notion_photo = None
+        source = self.source
+        if not source or self.offline or not hasattr(source, "profile_photo"):
+            return
+
+        def ok(data) -> None:
+            if self.source is source:
+                self.notion_photo = data
+                self._show_account(*getattr(self, "_account_shown", ("", "")))
+
+        self.runner.run(avatar.fetch_notion_photo, source, on_done=ok, on_failed=lambda _exc: None)
 
     def _start_offline(self, creds: auth.Credentials) -> bool:
         """No connection at start-up: open the saved copies of the last account, if there are any."""
@@ -637,7 +661,11 @@ class App:
         c = self.avatar
         c.delete("all")
         c.configure(background=th.side_bg)
-        if initials:
+        photo = avatar.picture(self.prefs.avatar, self.prefs.avatar_file, self.notion_photo) if name else None
+        self._avatar_image = _round_photo(self.root, photo, int(c.cget("width"))) if photo else None
+        if self._avatar_image is not None:
+            c.create_image(16, 16, image=self._avatar_image)
+        elif initials:
             c.create_oval(1, 1, 31, 31, fill=th.accent, outline="")
             c.create_text(16, 16, text=initials, fill=th.accent_text, font=(theming.ui_family(), 9, "bold"))
         self.side_name.configure(text=name or "Not signed in")
@@ -660,6 +688,7 @@ class App:
         self._reset_view()
         self.source = self.creds = None
         self.account_name = ""
+        self.notion_photo = None
         self.user_label.configure(text="Not signed in")
         self._show_account("", "")
         self._set_signed_in(False)
@@ -915,6 +944,12 @@ class App:
             menu.add_separator()
             menu.add_command(label="Untick" if entry.id in self.checked else "Tick",
                              command=lambda: self._toggle(entry.id))
+            menu.add_separator()
+            can_edit = bool(self.feed_permission and self.feed_permission.can_write and not self.offline
+                            and not self.editing)
+            menu.add_command(label="Edit note", accelerator="F2", command=self.edit_note,
+                             state="normal" if can_edit else "disabled")
+            self._add_manage_items(menu, entry)
         if self.shown:
             menu.add_command(label="Tick all shown", command=lambda: self._set_ticks(self.shown, True))
             menu.add_command(label="Untick all", command=lambda: self._set_ticks(self.feed.entries, False))
@@ -971,6 +1006,11 @@ class App:
                     self.save_for_offline(quiet=True)
             self._remember_recent(feed)
             self._check_permission(feed)
+            if self.manage_window is not None and self.manage_window.winfo_exists():
+                if feed.kind == "database":
+                    self.manage_window.set_feed(feed)
+                else:
+                    self.manage_window.destroy()
             target = self.select_after_load.replace("-", "")
             self.select_after_load = ""
             rows = self.table.get_children()
@@ -1128,6 +1168,10 @@ class App:
                     self.edit_when_loaded = ""
                     self.show_status("")
                     self.edit_note()
+            if self.copy_when_loaded == e.id:
+                self.copy_when_loaded = ""
+                self.show_status("")
+                self.duplicate_note(e)
             self.hover.refresh(("entry", e.id))
 
         def fail(exc: Exception, e=entry) -> None:
@@ -1339,6 +1383,7 @@ class App:
             self._show_entry(entry)
         if self._change_logs_open():
             self.changelog_window.set_folder(prefs.changelog_folder)
+        self._show_account(*getattr(self, "_account_shown", ("", "")))  # the profile picture may have changed
         self.show_status("Settings saved.", 3000)
 
     # ------------------------------------------------------------- change log
@@ -1454,6 +1499,8 @@ class App:
         else:
             self.access_label.configure(text="", image="")
         self.access_reason = reason
+        if self.manage_window is not None and self.manage_window.winfo_exists():
+            self.manage_window.refresh_access()
 
     def new_note(self) -> None:
         if not (self.feed and self.feed_permission and self.feed_permission.can_write) or self.editing:
@@ -1525,6 +1572,108 @@ class App:
 
         self.runner.run(save, on_done=ok, on_failed=fail)
 
+    def _add_manage_items(self, menu: tk.Menu, entry: Entry) -> None:
+        """Duplicate, Set a field and Delete, acting on the ticked notes (or else this one)."""
+        state = "normal" if not self._manage_reason() else "disabled"
+        many = len(self._targets())
+        menu.add_command(label="Duplicate note", command=lambda: self.duplicate_note(entry), state=state)
+        menu.add_command(label=f"Set a field on {notes_word(many)}…" if many > 1 else "Set a field…",
+                         command=lambda: self.set_field_on(), state=state)
+        menu.add_command(label=f"Delete {notes_word(many)}…" if many > 1 else "Delete note…",
+                         command=lambda: self.delete_notes(), state=state)
+
+    # ----------------------------------------------------------- manage notes
+    def _manage_reason(self) -> str:
+        """Why notes cannot be deleted, duplicated or changed in bulk now ("" when they can)."""
+        if self.editing:
+            return "Save or cancel the note you are editing first."
+        perm = can_manage(self.feed, self.feed_permission, self.offline)
+        return "" if perm.can_write else perm.reason
+
+    def _targets(self) -> list[Entry]:
+        """The notes an action applies to: the ticked ones, or else the selected note."""
+        if not self.feed:
+            return []
+        ticked = [e for e in self.feed.entries if e.id in self.checked]
+        entry = self._current_entry()
+        return ticked or ([entry] if entry else [])
+
+    def _can_manage(self) -> bool:
+        reason = self._manage_reason()
+        if reason:
+            self.show_status(reason, 10000)
+        return not reason
+
+    def duplicate_note(self, entry: Optional[Entry] = None) -> None:
+        """Open a copy of a note in the editor, as a new note (saved to Notion when you press Save)."""
+        entry = entry or self._current_entry()
+        if not (entry and self.feed and self._can_manage()):
+            return
+        if not entry.body_loaded:  # copy the page content too: wait for it
+            self.copy_when_loaded = entry.id
+            self.show_status("Loading the note's page content…")
+            self._ensure_body(entry)
+            return
+        if self.table.exists(entry.id):
+            self.table.selection_set(entry.id)
+        self.editor.start_copy(self.feed, entry)
+        self._enter_editor()
+
+    def _confirm_delete(self, entries: list[Entry]) -> bool:
+        return messagebox.askyesno("Delete notes", delete_question(entries), icon="warning", default="no",
+                                   parent=self.root)
+
+    def delete_notes(self, entries: Optional[list[Entry]] = None) -> None:
+        """Move notes to Notion's Trash, after asking."""
+        entries = entries if entries is not None else self._targets()
+        feed, source = self.feed, self.source
+        if not (entries and feed and source and self._can_manage()) or not self._confirm_delete(entries):
+            return
+
+        def ok(count) -> None:
+            self.show_status(f"Moved {notes_word(count)} to Notion's Trash.", 8000)
+            self.load_feed(feed.id)
+
+        self.show_status(f"Deleting {notes_word(len(entries))}…")
+        self.runner.run(source.delete_notes, feed, entries, on_done=ok,
+                        on_failed=self._on_error("Could not delete the notes"))
+
+    def set_field_on(self, entries: Optional[list[Entry]] = None) -> None:
+        """Give one field the same value on several notes (asks which field and value)."""
+        entries = entries if entries is not None else self._targets()
+        feed, source = self.feed, self.source
+        if not (entries and feed and source and self._can_manage()):
+            return
+        picked = SetFieldDialog(self.root, feed, len(entries)).show()
+        if not picked:
+            return
+        name, value = picked
+
+        def ok(count) -> None:
+            shown = f"“{value}”" if value else "empty"
+            self.show_status(f"Set {name} to {shown} on {notes_word(count)}.", 8000)
+            self.select_after_load = entries[0].id if len(entries) == 1 else ""
+            self.load_feed(feed.id)
+
+        self.show_status(f"Saving {name} on {notes_word(len(entries))}…")
+        self.runner.run(source.set_field, feed, entries, name, value, on_done=ok,
+                        on_failed=self._on_error("Could not change the notes"))
+
+    def open_manage_notes(self) -> Optional[ManageNotesWindow]:
+        if not self.feed:
+            return None
+        if self.feed.kind != "database":
+            messagebox.showinfo("Manage notes", can_manage(self.feed, Permission(True)).reason, parent=self.root)
+            return None
+        if self.manage_window is None or not self.manage_window.winfo_exists():
+            self.manage_window = ManageNotesWindow(self.root, self.feed, delete=self.delete_notes,
+                                                   duplicate=self.duplicate_note, set_field=self.set_field_on,
+                                                   reason=self._manage_reason)
+        self.manage_window.deiconify()
+        self.manage_window.lift()
+        self.manage_window.focus_set()
+        return self.manage_window
+
     def _cards_menu(self, item_id, event) -> None:
         entry = self._entry(item_id) if item_id else None
         menu = tk.Menu(self.root, tearoff=False)
@@ -1535,6 +1684,7 @@ class App:
         menu.add_command(label="New note", accelerator="Ctrl+N", command=self.new_note,
                          state="normal" if perm_ok else "disabled")
         if entry:
+            self._add_manage_items(menu, entry)
             menu.add_separator()
             menu.add_command(label="Open in Notion", command=lambda: webbrowser.open(entry.url),
                              state="normal" if entry.url else "disabled")
@@ -1758,6 +1908,24 @@ class App:
 
 
 # ---------------------------------------------------------------- helpers
+def _round_photo(master: tk.Misc, data: bytes, size: int):
+    """A picture cut to a smooth circle ``size`` pixels across, as a Tk image (None without Pillow, or unreadable)."""
+    try:
+        import io
+        from PIL import Image, ImageDraw, ImageOps, ImageTk
+    except ImportError:
+        return None
+    try:
+        image = ImageOps.fit(Image.open(io.BytesIO(data)).convert("RGBA"), (size, size), Image.LANCZOS)
+    except Exception:
+        return None
+    big = size * 4  # draw the mask large and shrink it, for a smooth edge
+    mask = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, big - 1, big - 1), fill=255)
+    image.putalpha(mask.resize((size, size), Image.LANCZOS))
+    return ImageTk.PhotoImage(image, master=master)
+
+
 def _saved_when(iso: str) -> str:
     return iso.replace("T", " ")[:16]
 
