@@ -10,4 +10,5 @@ PAGES = [
     ("Export", "Defaults for the Export window.", "export"),
     ("Change log", "Record what changed in Notion between refreshes.", "history"),
     ("Offline", "Keep copies to read without a connection.", "offline"),
+    ("Updates", "Get new versions of the app.", "update"),
 ]

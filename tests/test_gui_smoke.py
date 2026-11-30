@@ -348,7 +348,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     assert "Change log: My workspace" in viewer.view.toPlainText()
     # A custom log folder from Settings → Change log is used straight away.
     dlg = SettingsDialog(Preferences.load(w._qget), w, view_change_logs=w.open_change_logs)
-    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][-2:] == ["Change log", "Offline"]
+    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][-3:] == ["Change log", "Offline", "Updates"]
     assert dlg.cl_enabled.isChecked() and dlg.cl_feeds.isChecked()
     dlg.cl_dir.setText(str(tmp_path / "my logs"))
     dlg.applied.connect(w.apply_preferences)

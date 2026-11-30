@@ -34,6 +34,7 @@ from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_i
 from notion_feed_reader.tk_ui.about_window import AboutWindow
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
+from notion_feed_reader.tk_ui.updates_ui import UpdateBanner, UpdateController
 from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel, _tooltip
 from notion_feed_reader.notes import Permission, can_manage, card_labels, card_parts, delete_question, notes_word
 from notion_feed_reader.tk_ui.manage_window import ManageNotesWindow, SetFieldDialog
@@ -127,6 +128,10 @@ class App:
         self._build_menu()
         self._build_body()
         self._build_statusbar()
+        self.update_banner = UpdateBanner(self.root, before=lambda: self.panes)
+        self.updater = UpdateController(self.root, self.update_banner, get_prefs=lambda: self.prefs,
+                                        save_prefs=self._save_prefs, quit_app=self.close, runner=self.runner,
+                                        status=self.show_status)
         self._set_signed_in(False)
 
         self.hover = HoverController(root, self._hover_content)
@@ -235,6 +240,7 @@ class App:
         view_menu.add_cascade(label="Theme", menu=theme_menu)
         help_menu = tk.Menu(menubar, tearoff=False)
         help_menu.add_command(label="Getting started guide", accelerator="F1", command=self.open_guide)
+        help_menu.add_command(label="Check for updates…", command=lambda: self.updater.check(True))
         help_menu.add_separator()
         help_menu.add_command(label="About", command=self._about)
 
@@ -542,6 +548,7 @@ class App:
 
     # --------------------------------------------------------------- session
     def start(self) -> None:
+        self.root.after(3000, self.updater.auto_check)  # after sign-in has started; it runs in the background
         if not self.settings.get("guide_shown"):
             # First run: the guide is the welcome screen, then sign in.
             self.settings.set("guide_shown", True)
@@ -1347,12 +1354,18 @@ class App:
                               account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
                               sign_in=self.sign_in, sign_out=self.sign_out,
                               view_change_logs=self.open_change_logs,
-                              offline_info=self._offline_info, clear_offline=self.offline_store.clear, tab=tab,
+                              offline_info=self._offline_info, clear_offline=self.offline_store.clear,
+                              check_updates=lambda: self.updater.check(True), tab=tab,
                               icons=self.icons)
 
     def _account_status(self) -> list[str]:
         saved = (auth.load() is not None) if self.creds else None
         return auth.describe(self.creds, self.account_name, saved)
+
+    def _save_prefs(self, prefs: Preferences) -> None:
+        """Store settings changed outside the Settings window (e.g. when updates were last checked)."""
+        prefs.save(self.settings.set)
+        self.prefs = prefs
 
     def apply_preferences(self, prefs: Preferences) -> None:
         """Save the settings and apply them to the running window."""
@@ -1913,6 +1926,7 @@ class App:
             return
         self.settings.set("geometry", self.root.geometry())
         self.housekeeping()
+        self.updater.on_close()  # an update waiting to be installed starts installing once the app has closed
         self.runner.close()
         self.root.destroy()
 

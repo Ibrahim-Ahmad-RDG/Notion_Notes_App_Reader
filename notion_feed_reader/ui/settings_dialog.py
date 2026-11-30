@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget,
 )
 
-from notion_feed_reader import avatar, changelog, images, themes
+from notion_feed_reader import __version__, avatar, changelog, images, themes, updates
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.settings_pages import PAGES
@@ -36,7 +36,8 @@ class SettingsDialog(QDialog):
                  sign_out: Optional[Callable[[], None]] = None,
                  view_change_logs: Optional[Callable[[], None]] = None,
                  offline_info: Optional[Callable[[], str]] = None,
-                 clear_offline: Optional[Callable[[], None]] = None) -> None:
+                 clear_offline: Optional[Callable[[], None]] = None,
+                 check_updates: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setObjectName("settingsDialog")
@@ -55,6 +56,7 @@ class SettingsDialog(QDialog):
             "Account": self._account_tab, "Appearance": self._appearance_tab, "Export": self._export_tab,
             "Change log": lambda: self._changelog_tab(view_change_logs),
             "Offline": lambda: self._offline_tab(offline_info, clear_offline),
+            "Updates": lambda: self._updates_tab(check_updates),
         }
         t = theming.current_theme()
         self.nav = QListWidget()
@@ -435,6 +437,66 @@ class SettingsDialog(QDialog):
         self._refresh_offline()
         return w
 
+    def _updates_tab(self, check_updates) -> QWidget:
+        w = QWidget()
+        self.upd_check = QComboBox()
+        for key, label in updates.CHECKS:
+            self.upd_check.addItem(label, key)
+        self.upd_action = QComboBox()
+        for key, label in updates.ACTIONS:
+            self.upd_action.addItem(label, key)
+        when = self._card("New versions")
+        form = QFormLayout(when)
+        form.addRow("Check for updates", self.upd_check)
+        form.addRow("When there is one", self.upd_action)
+        form.addRow(self._hint("New versions come from the app's GitHub releases. Nothing about you or your Notion "
+                               "account is sent. Installing closes the app, updates it and opens it again; "
+                               "your settings, sign-in and saved notes are kept."
+                               + ("" if updates.can_install() else
+                                  " <i>This copy runs from the source code, so it shows new versions but cannot "
+                                  "install them.</i>")))
+        this = self._card("This version")
+        form = QFormLayout(this)
+        self.upd_info = QLabel()
+        self.upd_info.setWordWrap(True)
+        form.addRow(self.upd_info)
+        row = QHBoxLayout()
+        if check_updates:
+            now = QPushButton("Check for updates now")
+            now.clicked.connect(lambda: (check_updates(), self._refresh_updates()))
+            row.addWidget(now)
+        self.upd_forget = QPushButton("Stop skipping")
+        self.upd_forget.setToolTip("Offer the skipped version again")
+        self.upd_forget.clicked.connect(self._forget_skipped)
+        row.addWidget(self.upd_forget)
+        notes = QPushButton("Release notes")
+        notes.setObjectName("linkButton")
+        notes.setCursor(Qt.CursorShape.PointingHandCursor)
+        notes.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(updates.RELEASES_PAGE)))
+        row.addWidget(notes)
+        row.addStretch(1)
+        form.addRow(row)
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addWidget(when)
+        layout.addWidget(this)
+        layout.addStretch(1)
+        return w
+
+    def _refresh_updates(self, p: Optional[Preferences] = None) -> None:
+        p = p or self._base
+        skipped = getattr(self, "_skipped", p.update_skipped)
+        lines = [f"You have version {__version__}.", updates.checked_text(p.update_last_check) + "."]
+        if skipped:
+            lines.append(f"Version {skipped} is skipped: you are not told about it.")
+        self.upd_info.setText("<br>".join(html.escape(line) for line in lines))
+        self.upd_forget.setVisible(bool(skipped))
+
+    def _forget_skipped(self) -> None:
+        self._skipped = ""
+        self._refresh_updates()
+
     def _refresh_offline(self) -> None:
         self.off_info.setText(self._offline_info() if self._offline_info else "")
 
@@ -474,6 +536,10 @@ class SettingsDialog(QDialog):
         self.off_enabled.setChecked(p.offline_enabled)
         self.off_contents.setChecked(p.offline_contents)
         self.off_contents.setEnabled(p.offline_enabled)
+        self.upd_check.setCurrentIndex(max(0, self.upd_check.findData(p.update_check)))
+        self.upd_action.setCurrentIndex(max(0, self.upd_action.findData(p.update_action)))
+        self._skipped = p.update_skipped
+        self._refresh_updates(p)
 
     def values(self) -> Preferences:
         export = ExportOptions(
@@ -496,7 +562,9 @@ class SettingsDialog(QDialog):
                        changelog_contents=self.cl_contents.isChecked(),
                        changelog_dir=self.cl_dir.text().strip(),
                        offline_enabled=self.off_enabled.isChecked(),
-                       offline_contents=self.off_contents.isChecked()).normalized()
+                       offline_contents=self.off_contents.isChecked(),
+                       update_check=self.upd_check.currentData(), update_action=self.upd_action.currentData(),
+                       update_skipped=getattr(self, "_skipped", self._base.update_skipped)).normalized()
 
     # ------------------------------------------------------------ actions
     def _browse(self) -> None:

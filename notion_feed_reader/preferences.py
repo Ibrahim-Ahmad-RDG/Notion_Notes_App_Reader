@@ -59,6 +59,11 @@ class Preferences:
     changelog_contents: bool = True         # and each note's page content, logged in full when it changes
     changelog_feeds: bool = True            # log changes when a page or database is loaded or reloaded
     changelog_always: bool = False          # write a log even when nothing changed
+    # Updates (see notion_feed_reader.updates)
+    update_check: str = "daily"             # how often to look for a new version: updates.CHECKS
+    update_action: str = "notify"           # what to do when there is one: updates.ACTIONS
+    update_skipped: str = ""                # a version the user chose to skip
+    update_last_check: str = ""             # when updates were last checked (ISO time, UTC)
 
     @property
     def changelog_folder(self):
@@ -76,8 +81,11 @@ class Preferences:
         method = self.login_method if self.login_method in dict(LOGIN_METHODS) else "browser"
         from notion_feed_reader.avatar import SOURCES
         avatar = self.avatar if self.avatar in dict(SOURCES) else "notion"
+        from notion_feed_reader.updates import ACTIONS, CHECKS
+        check = self.update_check if self.update_check in dict(CHECKS) else "daily"
+        action = self.update_action if self.update_action in dict(ACTIONS) else "notify"
         return replace(self, theme=theme, export_options=replace(self.export_options, fmt=fmt),
-                       login_method=method, avatar=avatar, **values)
+                       login_method=method, avatar=avatar, update_check=check, update_action=action, **values)
 
     # -------------------------------------------------------- persistence
     @classmethod

@@ -7,7 +7,9 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
-from notion_feed_reader import avatar, changelog, images, themes
+import webbrowser
+
+from notion_feed_reader import __version__, avatar, changelog, images, themes, updates
 from notion_feed_reader.export import ExportOptions
 from notion_feed_reader.preferences import LIMITS, LOGIN_METHODS, Preferences
 from notion_feed_reader.settings_pages import PAGES
@@ -21,6 +23,8 @@ SCOPES = [("Ticked notes", True), ("All notes shown", False)]
 THEME_LABELS = dict(themes.CHOICES)
 METHODS = [(label, key) for key, label in LOGIN_METHODS]  # (label, value) like the lists above
 PICTURES = [(label, key) for key, label in avatar.SOURCES]
+CHECKS = [(label, key) for key, label in updates.CHECKS]
+ACTIONS = [(label, key) for key, label in updates.ACTIONS]
 
 
 class SettingsDialog(_Modal):
@@ -37,6 +41,7 @@ class SettingsDialog(_Modal):
                  view_change_logs: Optional[Callable[[], None]] = None,
                  offline_info: Optional[Callable[[], str]] = None,
                  clear_offline: Optional[Callable[[], None]] = None,
+                 check_updates: Optional[Callable[[], None]] = None,
                  tab: str = "", icons=None) -> None:
         super().__init__(master, "Settings")
         self._base = prefs
@@ -55,7 +60,9 @@ class SettingsDialog(_Modal):
             "cl_enabled": tk.BooleanVar(), "cl_feeds": tk.BooleanVar(), "cl_rows": tk.BooleanVar(),
             "cl_always": tk.BooleanVar(), "cl_dir": tk.StringVar(), "cl_contents": tk.BooleanVar(),
             "off_enabled": tk.BooleanVar(), "off_contents": tk.BooleanVar(),
+            "upd_check": tk.StringVar(), "upd_action": tk.StringVar(),
         }
+        self._skipped = prefs.update_skipped
         self.icons = icons
         self.body.configure(padding=0)
         main = ttk.Frame(self.body, style="Surface.TFrame")
@@ -74,6 +81,7 @@ class SettingsDialog(_Modal):
             "Account": self._account, "Appearance": self._appearance, "Export": self._export,
             "Change log": lambda f: self._changelog(f, view_change_logs),
             "Offline": lambda f: self._offline(f, offline_info, clear_offline),
+            "Updates": lambda f: self._updates(f, check_updates),
         }
         for n, (name, subtitle, icon) in enumerate(PAGES):
             page = ttk.Frame(notebook, padding=(28, 22, 28, 18), style="Surface.TFrame")
@@ -325,6 +333,48 @@ class SettingsDialog(_Modal):
                 lambda: (clear_offline(), self._refresh_offline()))).pack(anchor="w", pady=(10, 0))
         self._refresh_offline()
 
+    def _updates(self, page, check_updates) -> None:
+        when = self._card(page, "New versions")
+        grid = ttk.Frame(when, style="Surface.TFrame")
+        grid.pack(anchor="w", fill="x")
+        for row, (label, key, choices) in enumerate((("Check for updates", "upd_check", CHECKS),
+                                                     ("When there is one", "upd_action", ACTIONS))):
+            self._text(grid, label).grid(row=row, column=0, sticky="w", pady=3)
+            ttk.Combobox(grid, textvariable=self.v[key], state="readonly", width=46,
+                         values=[c for c, _ in choices]).grid(row=row, column=1, sticky="w", padx=10, pady=3)
+        self._text(when, "New versions come from the app's GitHub releases. Nothing about you or your Notion "
+                         "account is sent. Installing closes the app, updates it and opens it again; your "
+                         "settings, sign-in and saved notes are kept."
+                         + ("" if updates.can_install() else
+                            " This copy runs from the source code, so it shows new versions but cannot install "
+                            "them."), muted=True, wraplength=520, justify="left").pack(anchor="w", pady=(10, 0))
+        this = self._card(page, "This version")
+        self.upd_info = self._text(this, wraplength=520, justify="left")
+        self.upd_info.pack(anchor="w")
+        row = ttk.Frame(this, style="Surface.TFrame")
+        row.pack(anchor="w", pady=(10, 0))
+        if check_updates:
+            ttk.Button(row, text="Check for updates now",
+                       command=lambda: (check_updates(), self._refresh_updates())).pack(side="left")
+        self.upd_forget = ttk.Button(row, text="Stop skipping", command=self._forget_skipped)
+        ttk.Button(row, text="Release notes", command=lambda: webbrowser.open(updates.RELEASES_PAGE)).pack(
+            side="right", padx=(6, 0))
+        self._refresh_updates()
+
+    def _refresh_updates(self) -> None:
+        lines = [f"You have version {__version__}.", updates.checked_text(self._base.update_last_check) + "."]
+        if self._skipped:
+            lines.append(f"Version {self._skipped} is skipped: you are not told about it.")
+        self.upd_info.configure(text="\n".join(lines))
+        if self._skipped:
+            self.upd_forget.pack(side="left", padx=(6, 0))
+        else:
+            self.upd_forget.pack_forget()
+
+    def _forget_skipped(self) -> None:
+        self._skipped = ""
+        self._refresh_updates()
+
     def _refresh_offline(self) -> None:
         self.off_info.configure(text=self._offline_info() if self._offline_info else "")
 
@@ -362,6 +412,11 @@ class SettingsDialog(_Modal):
         v["cl_dir"].set(p.changelog_dir)
         v["off_enabled"].set(p.offline_enabled)
         v["off_contents"].set(p.offline_contents)
+        v["upd_check"].set(_label(CHECKS, p.update_check))
+        v["upd_action"].set(_label(ACTIONS, p.update_action))
+        self._skipped = p.update_skipped
+        if hasattr(self, "upd_info"):
+            self._refresh_updates()
         self._sync_offline()
         self._sync_hover()
         self._sync_remember()
@@ -385,7 +440,10 @@ class SettingsDialog(_Modal):
                        changelog_rows=v["cl_rows"].get(), changelog_always=v["cl_always"].get(),
                        changelog_contents=v["cl_contents"].get(),
                        changelog_dir=v["cl_dir"].get().strip(),
-                       offline_enabled=v["off_enabled"].get(), offline_contents=v["off_contents"].get()).normalized()
+                       offline_enabled=v["off_enabled"].get(), offline_contents=v["off_contents"].get(),
+                       update_check=_value(CHECKS, v["upd_check"].get()),
+                       update_action=_value(ACTIONS, v["upd_action"].get()),
+                       update_skipped=self._skipped).normalized()
 
     # ------------------------------------------------------------ actions
     def _sync_hover(self) -> None:

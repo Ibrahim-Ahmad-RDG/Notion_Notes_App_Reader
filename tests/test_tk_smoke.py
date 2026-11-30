@@ -382,7 +382,7 @@ def test_tk_main_window_flow(root, tmp_path, monkeypatch, private_folders):
     from notion_feed_reader.tk_ui.settings_dialog import SettingsDialog
     dlg = SettingsDialog(root, Preferences.load(app.settings.get), app.apply_preferences,
                          view_change_logs=app.open_change_logs)
-    assert [dlg.notebook.tab(i, "text") for i in range(dlg.notebook.index("end"))][-2:] == ["Change log", "Offline"]
+    assert [dlg.notebook.tab(i, "text") for i in range(dlg.notebook.index("end"))][-3:] == ["Change log", "Offline", "Updates"]
     assert dlg.v["cl_enabled"].get() and dlg.v["cl_feeds"].get()
     dlg.v["cl_dir"].set(str(tmp_path / "my logs"))
     dlg._ok()

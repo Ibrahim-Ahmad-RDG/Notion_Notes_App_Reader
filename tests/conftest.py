@@ -18,6 +18,18 @@ def private_folders(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_update_checks(monkeypatch):
+    """Tests never contact GitHub: the update check and download fail unless a test fakes them."""
+    from notion_feed_reader import updates
+
+    def offline(*_a, **_k):
+        raise updates.UpdateError("Tests do not check for updates.")
+    monkeypatch.setattr(updates, "fetch_latest", offline)
+    monkeypatch.setattr(updates, "download", offline)
+    monkeypatch.setattr(updates, "launch", offline)
+
+
+@pytest.fixture(autouse=True)
 def no_blocking_message_boxes(monkeypatch):
     """A message box nobody answers would hang the run. Boxes are recorded instead (raising inside a Qt
     slot would abort the process) and the test fails afterwards with their text. Tests that expect a box
