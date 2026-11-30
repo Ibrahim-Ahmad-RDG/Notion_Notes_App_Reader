@@ -1,5 +1,8 @@
 """Note cards for the middle pane (PyQt6 edition): a bold title, a snippet, then the date and field labels.
 
+A tick box in each card's top-right corner ticks the note for exporting (as the table's tick column does);
+clicking it does not open the note.
+
 Each card is as tall as its contents at the list's current width: the title wraps onto a second line and
 the labels flow onto more rows when the pane is narrow (a 14-inch laptop), instead of being squashed.
 The selected card is a white rounded card with an accent outline on the grey note list.
@@ -9,8 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from PyQt6.QtCore import QRect, QRectF, QSize, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QWidget
 
 from notion_feed_reader import themes
@@ -58,12 +61,25 @@ class NoteCardDelegate(QStyledItemDelegate):
         sp = card_spacing(width, QFontMetrics(option.font).lineSpacing())
         return sp, width - 2 * sp.margin - 2 * sp.pad
 
+    def _box_size(self, base: QFont) -> int:
+        return QFontMetrics(self._fonts(base)[2]).height() + 2
+
+    def tick_rect(self, option) -> QRect:
+        """Where a card's tick box is (top right, level with the first line of the title)."""
+        sp, _inner = self.spacing(option)
+        m = sp.margin
+        card = option.rect.adjusted(m, m // 2, -m, -(m - m // 2))
+        size = self._box_size(option.font)
+        title_h = QFontMetrics(self._fonts(option.font)[0]).height()
+        return QRect(card.right() - sp.pad - size, card.top() + sp.pad - 2 + (title_h - size) // 2, size, size)
+
     def layout(self, entry: Entry, base: QFont, inner: int, sp: CardSpacing) -> CardLayout:
         """Where everything goes on one card ``inner`` pixels wide (inside the padding)."""
         f_title, f_body, f_small = self._fonts(base)
         fm_title, fm_body, fm_small = QFontMetrics(f_title), QFontMetrics(f_body), QFontMetrics(f_small)
         title, snippet, date, status = card_parts(self.feed, entry)
-        title_lines = wrap_words(title, fm_title.horizontalAdvance, inner, TITLE_LINES) or ["Untitled"]
+        title_width = inner - self._box_size(base) - sp.gap  # the tick box sits beside the title
+        title_lines = wrap_words(title, fm_title.horizontalAdvance, title_width, TITLE_LINES) or ["Untitled"]
         snippet_lines = wrap_words(snippet, fm_body.horizontalAdvance, inner, SNIPPET_LINES) if snippet else []
         labels = []
         for kind, text in card_labels(self.feed, entry, date, status):
@@ -114,6 +130,8 @@ class NoteCardDelegate(QStyledItemDelegate):
         inner = card.toRect().adjusted(sp.pad, sp.pad - 2, -sp.pad, -sp.pad + 2)
         lay = self.layout(entry, option.font, inner.width(), sp)
         top = inner.top()
+        self._paint_tick(painter, self.tick_rect(option),
+                         index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked, hovered or selected)
         painter.setFont(f_title)
         painter.setPen(QColor(t.text))
         for line in lay.title:
@@ -150,6 +168,42 @@ class NoteCardDelegate(QStyledItemDelegate):
                     x += w + sp.label_gap
                 top += label_h + sp.label_gap // 2
         painter.restore()
+
+    def _paint_tick(self, painter: QPainter, box: QRect, ticked: bool, active: bool) -> None:
+        """A rounded tick box: filled with the accent and a white tick when ticked; faint until hovered."""
+        t = self.theme
+        r = QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = r.height() / 4
+        if ticked:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(t.accent))
+            painter.drawRoundedRect(r, radius, radius)
+            path = QPainterPath(QPointF(r.left() + r.width() * 0.24, r.top() + r.height() * 0.52))
+            path.lineTo(QPointF(r.left() + r.width() * 0.43, r.top() + r.height() * 0.70))
+            path.lineTo(QPointF(r.left() + r.width() * 0.77, r.top() + r.height() * 0.32))
+            pen = QPen(QColor(t.accent_text),
+                       max(1.5, r.height() / 8))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(path)
+        else:
+            painter.setPen(QPen(QColor(themes.mix(t.text, t.surface, 0.45 if active else 0.25)), 1.2))
+            painter.setBrush(QColor(t.surface))
+            painter.drawRoundedRect(r, radius, radius)
+
+    def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
+        """A click on the tick box ticks or unticks the note, without opening it."""
+        if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                            QEvent.Type.MouseButtonDblClick) and event.button() == Qt.MouseButton.LeftButton:
+            if self.tick_rect(option).adjusted(-4, -4, 4, 4).contains(event.position().toPoint()):
+                if event.type() == QEvent.Type.MouseButtonRelease:
+                    ticked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
+                    model.setData(index, (Qt.CheckState.Unchecked if ticked else Qt.CheckState.Checked).value,
+                                  Qt.ItemDataRole.CheckStateRole)
+                return True
+        return super().editorEvent(event, model, option, index)
 
 
 def _label_colours(t: Theme, kind: str, text: str) -> tuple[str, str]:

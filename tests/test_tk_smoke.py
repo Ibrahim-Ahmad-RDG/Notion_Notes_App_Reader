@@ -538,6 +538,19 @@ def test_tk_notes_can_be_added_and_edited_where_access_allows(root, tmp_path, mo
     _wait(root, lambda: app.feed is not None and app.feed_permission is not None and app.feed_permission.can_write)
     app._on_card_select(app.cards.items[1][0])  # clicking a card selects that note
     assert app._current_entry().id == app.cards.items[1][0]
+    # The tick box on a card ticks the note for export, without opening it; the buttons show in card view.
+    root.update()
+    app.cards.redraw()
+    first = app.cards.items[0][0]
+    x0, y0, x1, y1 = app.cards.boxes[first]
+    click = type("E", (), {"x": (x0 + x1) // 2, "y": (y0 + y1) // 2})()
+    app.cards._click(click)
+    assert app.checked == {first} and app._current_entry().id == app.cards.items[1][0]
+    assert all(b.winfo_manager() == "pack" for b in app.tick_buttons)
+    assert "1 ticked" in app.count_label.cget("text")
+    app.cards._tick_selected()  # Space on the selected card
+    assert app.checked == {first, app.cards.items[1][0]}
+    app._set_ticks(app.feed.entries, False)
     app.new_note()
     assert app.editing and app.editor.winfo_manager() == "pack"
     app.editor.title_var.set("Release 1.3.0")

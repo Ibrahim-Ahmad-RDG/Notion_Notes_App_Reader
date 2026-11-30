@@ -10,7 +10,7 @@ from typing import Optional
 
 from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import (QAction, QActionGroup, QDesktopServices, QGuiApplication, QImage, QKeySequence, QPainter,
-                         QPainterPath, QPixmap)
+                         QPainterPath, QPixmap, QShortcut)
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDialog, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSizePolicy, QSplitter, QTableView,
@@ -442,6 +442,9 @@ class MainWindow(QMainWindow):
         self.cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cards.customContextMenuRequested.connect(self._cards_menu)
         self.cards.doubleClicked.connect(lambda _i: self.edit_note())
+        tick_key = QShortcut(QKeySequence(Qt.Key.Key_Space), self.cards)
+        tick_key.setContext(Qt.ShortcutContext.WidgetShortcut)
+        tick_key.activated.connect(self._tick_current_card)
         self.list_stack = QStackedWidget()
         self.list_stack.addWidget(self.cards)
         self.list_stack.addWidget(self.table)
@@ -523,8 +526,6 @@ class MainWindow(QMainWindow):
         cards = view != "table"
         self.list_stack.setCurrentWidget(self.cards if cards else self.table)
         (self.view_cards if cards else self.view_table).setChecked(True)
-        for b in self.tick_buttons:
-            b.setVisible(not cards)
         self.settings.setValue("note_view", "cards" if cards else "table")
 
     # --------------------------------------------------------------- session
@@ -1671,7 +1672,23 @@ class MainWindow(QMainWindow):
             menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(entry.url))).setEnabled(bool(entry.url))
             menu.addAction("Copy title", lambda: self._copy(entry.title, "Title"))
             menu.addAction("Copy link", lambda: self._copy(entry.url)).setEnabled(bool(entry.url))
+        if entry or self.proxy.rowCount():
+            menu.addSeparator()
+        if entry:
+            ticked = entry.id in self.model.checked
+            menu.addAction("Untick (not exported)" if ticked else "Tick for export\tSpace",
+                           lambda: self.model.set_checked([entry], not ticked))
+        if self.proxy.rowCount():
+            menu.addAction("Tick all shown", lambda: self.model.set_checked(self.proxy.visible_entries(), True))
+            menu.addAction("Untick all", lambda: self.model.set_checked(self.model.entries, False))
         menu.exec(self.cards.viewport().mapToGlobal(pos))
+
+    def _tick_current_card(self) -> None:
+        """Space on a card ticks or unticks it, like clicking its tick box."""
+        index = self.cards.currentIndex()
+        entry = self.proxy.data(index, ENTRY_ROLE) if index.isValid() else None
+        if entry:
+            self.model.set_checked([entry], entry.id not in self.model.checked)
 
     # ---------------------------------------------------------------- offline
     def _offline_info(self) -> str:

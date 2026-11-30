@@ -423,6 +423,8 @@ class App:
             ttk.Button(counts, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)),
             ttk.Button(counts, text="Untick all",
                        command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False))]
+        for b in self.tick_buttons:  # in both views: ticked notes are what Export can export
+            b.pack(side="left", padx=(0, 4))
         self.count_label = ttk.Label(counts, text="", style="Muted.TLabel")
         self.count_label.pack(side="right")
 
@@ -433,7 +435,8 @@ class App:
         self.list_area = ttk.Frame(top)
         self.list_area.pack(fill="both", expand=True, pady=(4, 0))
         self.cards = CardList(self.list_area, on_select=self._on_card_select,
-                              on_double=lambda _i: self.edit_note(), on_menu=self._cards_menu)
+                              on_double=lambda _i: self.edit_note(), on_menu=self._cards_menu,
+                              on_tick=self._toggle, is_ticked=lambda iid: iid in self.checked)
         table_frame = ttk.Frame(self.list_area)
         self.table_frame = table_frame
         self.table = ttk.Treeview(table_frame, show="headings", selectmode="browse")
@@ -500,10 +503,6 @@ class App:
         self.view_var.set("cards" if cards else "table")
         (self.table_frame if cards else self.cards).pack_forget()
         (self.cards if cards else self.table_frame).pack(fill="both", expand=True)
-        for b in self.tick_buttons:
-            b.pack_forget()
-            if not cards:
-                b.pack(side="left", padx=(0, 4))
         self.settings.set("note_view", "cards" if cards else "table")
 
     def _on_card_select(self, item_id: str) -> None:
@@ -1115,6 +1114,7 @@ class App:
             (self.checked.add if on else self.checked.discard)(e.id)
             if self.table.exists(e.id):
                 self.table.set(e.id, "tick", TICK_ON if on else TICK_OFF)
+        self.cards.redraw()
         self._update_counts()
 
     def _toggle(self, iid: str) -> None:
@@ -1692,6 +1692,15 @@ class App:
             menu.add_command(label="Copy title", command=lambda: self._copy(entry.title, "Title"))
             menu.add_command(label="Copy link", command=lambda: self._copy(entry.url),
                              state="normal" if entry.url else "disabled")
+        if entry or self.shown:
+            menu.add_separator()
+        if entry:
+            menu.add_command(label="Untick (not exported)" if entry.id in self.checked else "Tick for export",
+                             accelerator="" if entry.id in self.checked else "Space",
+                             command=lambda: self._toggle(entry.id))
+        if self.shown:
+            menu.add_command(label="Tick all shown", command=lambda: self._set_ticks(self.shown, True))
+            menu.add_command(label="Untick all", command=lambda: self._set_ticks(self.feed.entries, False))
         theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
 
     # ---------------------------------------------------------------- offline
