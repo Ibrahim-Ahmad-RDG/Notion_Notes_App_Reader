@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.8.1] - 2026-11-30
+
+### Changed
+- **Note cards fit the screen** (both editions). On a narrow note list, such as a 14-inch laptop, cards
+  are no longer squashed: each card shows its **title in bold** (wrapping onto a second line rather than
+  being cut off), and the date, status and other field labels move onto another row when there is no
+  room. Margins, padding and gaps follow the width of the note list and the screen's text size.
+- Cards also show the values of other choice fields (e.g. *Area*, *Tags*) as small grey labels, up to
+  five labels per card.
+
 ## [2.8.0] - 2026-10-30
 
 ### Added
