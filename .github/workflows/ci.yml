@@ -37,4 +37,4 @@ jobs:
           python -m pip install -r requirements-dev.txt
 
       - name: Run tests
-        run: python -u -m pytest -q -p no:cacheprovider tests
+        run: python -X faulthandler -u -m pytest -v -p no:cacheprovider tests
