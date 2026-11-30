@@ -1,18 +1,25 @@
-"""Build Windows executables with PyInstaller.
+"""Build the app with PyInstaller, on Windows or macOS (build on each system for its own builds).
 
     python tools/build_exe.py            # both editions
     python tools/build_exe.py tk         # Tkinter edition only
     python tools/build_exe.py qt         # PyQt6 edition only
 
-Output (in dist/):
+Output (in dist/) on Windows:
     NotionNotesReader.exe                         Tkinter edition, single file
     NotionNotesReader-Qt/NotionNotesReader-Qt.exe PyQt6 edition, folder (QtWebEngine is too
                                             large to unpack from one file on every start)
+    NotionNotesReader-Qt-<version>.zip            the PyQt6 folder, zipped for sharing
+
+on macOS (app bundles, zipped with ditto so the frameworks' links survive):
+    NotionNotesReader-macOS-<version>.zip         NotionNotesReader.app (Tkinter edition)
+    NotionNotesReader-Qt-macOS-<version>.zip      NotionNotesReader-Qt.app (PyQt6 edition)
 
 Requires: pip install pyinstaller (plus requirements.txt / requirements-tk.txt).
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -23,7 +30,9 @@ from notion_feed_reader import APP_NAME, __version__  # noqa: E402
 
 BUILD = ROOT / "build"
 ICON = ROOT / "notion_feed_reader" / "assets" / "app.ico"
-ASSETS = f"{ROOT / 'notion_feed_reader' / 'assets'};notion_feed_reader/assets"
+ASSETS = f"{ROOT / 'notion_feed_reader' / 'assets'}{os.pathsep}notion_feed_reader/assets"
+MAC = sys.platform == "darwin"
+BUNDLE_ID = "io.github.notion-notes-reader"
 
 VERSION_TEMPLATE = """
 VSVersionInfo(
@@ -55,12 +64,15 @@ def version_file(name: str, desc: str) -> str:
 
 
 def common(name: str, desc: str) -> list[str]:
+    # Windows gets a version resource; macOS a bundle identifier (PyInstaller turns the .ico into .icns).
+    platform = (["--osx-bundle-identifier", f"{BUNDLE_ID}.{name.lower()}"] if MAC
+                else ["--version-file", version_file(name, desc)])
     return [
         "--noconfirm", "--clean", "--windowed",
         "--name", name,
         "--icon", str(ICON),
         "--add-data", ASSETS,
-        "--version-file", version_file(name, desc),
+        *platform,
         "--distpath", str(ROOT / "dist"),
         "--workpath", str(BUILD),
         "--specpath", str(BUILD),
@@ -75,12 +87,14 @@ def common(name: str, desc: str) -> list[str]:
 def build_tk() -> None:
     import PyInstaller.__main__
     PyInstaller.__main__.run(common("NotionNotesReader", f"{APP_NAME} (Tkinter)") + [
-        "--onefile",
+        "--onedir" if MAC else "--onefile",  # a macOS app is a bundle (folder) anyway
         "--collect-submodules", "webview",
         "--exclude-module", "PyQt6",
         "--exclude-module", "PyQt5",
         str(ROOT / "packaging" / "tk_main.py"),
     ])
+    if MAC:
+        zip_app("NotionNotesReader", f"NotionNotesReader-macOS-{__version__}.zip")
 
 
 def build_qt() -> None:
@@ -93,11 +107,25 @@ def build_qt() -> None:
         "--exclude-module", "webview",
         str(ROOT / "packaging" / "qt_main.py"),
     ])
+    if MAC:
+        zip_app("NotionNotesReader-Qt", f"NotionNotesReader-Qt-macOS-{__version__}.zip")
+        return
     # The folder build is easier to share as one zip.
     dist = ROOT / "dist"
     archive = shutil.make_archive(str(dist / f"NotionNotesReader-Qt-{__version__}"), "zip",
                                   root_dir=dist, base_dir="NotionNotesReader-Qt")
     print(f"Zipped PyQt6 edition: {archive}")
+
+
+def zip_app(name: str, archive: str) -> None:
+    """Zip dist/<name>.app with ditto, which keeps the symbolic links inside Qt's frameworks
+    (Python's zipfile would turn them into copies and break the app)."""
+    dist = ROOT / "dist"
+    target = dist / archive
+    target.unlink(missing_ok=True)
+    subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(dist / f"{name}.app"),
+                    str(target)], check=True)
+    print(f"Zipped {name}.app: {target}")
 
 
 def main(argv: list[str]) -> int:

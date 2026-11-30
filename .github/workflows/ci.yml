@@ -1,4 +1,4 @@
-# Tests on every push and pull request (both editions, on Windows like the app).
+# Tests on every push and pull request, on Windows and macOS (both editions).
 name: CI
 
 on:
@@ -17,7 +17,12 @@ permissions:
 
 jobs:
   test:
-    runs-on: windows-latest
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen

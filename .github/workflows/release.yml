@@ -1,8 +1,8 @@
 # Publishing a release: push a version tag (git-flow: tag main after merging release/vX.Y.Z), e.g.
 #   git tag -a --cleanup=whitespace v2.10.0 -F notes.txt && git push origin v2.10.0
-# This runs the tests, builds both editions and publishes the GitHub release with the version's
-# CHANGELOG notes and both builds attached (tools/publish_release.py). Running it again for the same
-# tag (Actions → Release → Run workflow) updates the notes and replaces the builds.
+# This tests and builds both editions on Windows and macOS, then publishes the GitHub release with the
+# version's CHANGELOG notes and all four builds attached (tools/publish_release.py). Running it again
+# for the same tag (Actions → Release → Run workflow) updates the notes and replaces the builds.
 name: Release
 
 on:
@@ -18,22 +18,26 @@ concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
-permissions:
-  contents: write   # create the release and upload the builds
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
-  release:
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
-          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -54,15 +58,47 @@ jobs:
             echo "::error::Tag $TAG does not match the version in notion_feed_reader/__init__.py ($version)"
             exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Run tests
-        run: python -u -m pytest -q -p no:cacheprovider tests
+        run: python -X faulthandler -u -m pytest -q -p no:cacheprovider tests
 
       - name: Build both editions
         run: python tools/build_exe.py
 
-      - name: Publish the GitHub release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builds-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the release and upload the builds
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: builds-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/publish_release.py --version ${{ env.VERSION }}
+        run: |
+          version="${TAG#v}"
+          ls -l dist
+          python tools/publish_release.py --version "$version" --dist dist --require-mac

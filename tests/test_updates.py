@@ -67,8 +67,8 @@ def test_the_latest_release_is_read_from_github():
     r = REAL_FETCH(get)
     assert calls == [(updates.LATEST_URL, f"NotionNotesReader/{__version__}")]  # nothing personal is sent
     assert (r.version, r.tag, r.published) == ("9.0.0", "v9.0.0", "2026-12-01")
-    assert updates.asset_for(r, "tk").sha256 == "ab" * 32
-    assert updates.asset_for(r, "qt").name == "NotionNotesReader-Qt-9.0.0.zip"
+    assert updates.asset_for(r, "tk", "win32").sha256 == "ab" * 32
+    assert updates.asset_for(r, "qt", "win32").name == "NotionNotesReader-Qt-9.0.0.zip"
     for status, words in ((404, "No releases"), (403, "limiting"), (500, "500")):
         with pytest.raises(updates.UpdateError, match=words):
             REAL_FETCH(lambda *a, s=status, **k: Resp(status=s))
@@ -232,7 +232,15 @@ def test_tk_update_notification_and_check(monkeypatch, tmp_path):
         assert app.update_banner.action.cget("text") == "Download"
 
         app.update_banner.hide()
-        monkeypatch.setattr(updates_ui.UpdateWindow, "show", lambda self: (self.destroy(), self.SKIP)[1])
+        class SkipWindow:  # stands in for the modal update window (no grab on a headless CI desktop)
+            SKIP, INSTALL, LATER = updates_ui.UpdateWindow.SKIP, updates_ui.UpdateWindow.INSTALL, 0
+
+            def __init__(self, *_a, **_k):
+                pass
+
+            def show(self):
+                return self.SKIP
+        monkeypatch.setattr(updates_ui, "UpdateWindow", SkipWindow)
         app.updater.show_release()
         assert app.prefs.update_skipped == "9.0.0"
         app.updater.auto_check()
