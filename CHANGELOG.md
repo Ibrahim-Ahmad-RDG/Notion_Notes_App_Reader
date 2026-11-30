@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.9.2] - 2026-11-30
+
+### Added
+- **Automatic builds and releases (GitHub Actions).** Every change is tested on Windows and macOS, and
+  each new version is built and published on GitHub automatically, with its release notes.
+- **macOS builds (early).** Releases now include `NotionNotesReader-macOS-<version>.zip` (Tkinter
+  edition) and `NotionNotesReader-Qt-macOS-<version>.zip` (PyQt6 edition). They are not signed: the first
+  time, right-click the app and choose *Open*. On a Mac the update bar opens the release page instead of
+  installing.
+
 ## [2.9.1] - 2026-11-30
 
 ### Fixed
