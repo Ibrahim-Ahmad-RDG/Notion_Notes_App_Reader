@@ -38,6 +38,11 @@ def apply(root: tk.Misc, t: Theme) -> None:
     style.configure("TLabel", background=t.window, foreground=t.text)
     style.configure("Muted.TLabel", foreground=t.muted)
     style.configure("Link.TLabel", foreground=t.link)
+    banner = themes.mix(t.accent, t.window, 0.12)  # the "new version" bar
+    style.configure("Banner.TFrame", background=banner)
+    style.configure("Banner.TLabel", background=banner, foreground=t.text, font=(ui_family(), 10, "bold"))
+    style.configure("Banner.TButton", background=banner, bordercolor=banner, lightcolor=banner, darkcolor=banner)
+    style.map("Banner.TButton", background=[("pressed", t.border), ("active", themes.mix(t.accent, t.window, 0.22))])
     style.configure("Error.TLabel", foreground="#ff8a80" if t.dark else "#b00020")
     style.configure("TButton", background=t.button, foreground=t.text, bordercolor=t.border)
     style.map("TButton", background=[("disabled", t.window), ("pressed", t.border), ("active", t.alt_row)],

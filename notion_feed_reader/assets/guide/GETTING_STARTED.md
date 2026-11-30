@@ -188,8 +188,9 @@ saved copies offline.
 
 ## Step 7: Export to Markdown, HTML or Word
 
-1. Optional: tick the notes you want using the box in the first column (**Tick shown** ticks every row
-   currently shown).
+1. Optional: tick the notes you want. In the cards, click the **tick box** in a card's top-right corner
+   (or select a card and press **Space**); in the table, use the box in the first column. **Tick shown**
+   ticks every note currently shown and **Untick all** clears them; both work in either view.
 2. Click **Export…** above the open note, or press **Ctrl+E**.
 3. Choose:
    - **Format:** Markdown (`.md`), HTML (a stand-alone web page) or a **Word document** (`.docx`), with
@@ -220,6 +221,7 @@ on the left; press **Apply** or **OK** to use your changes, or **Restore default
 - **Export:** the defaults for the export window and your default export folder.
 - **Change log:** turn change logs on or off and choose the folder they are saved in (Step 9).
 - **Offline:** keep copies for reading without a connection, and delete them (Step 10).
+- **Updates:** how often to check for a new version and what to do when there is one (see below).
 
 Click **Apply** or **OK** to save. **Restore defaults** resets the form only.
 
@@ -277,6 +279,24 @@ content saved, and lets you open or delete a saved copy. **Settings → Offline*
 deletes every saved copy. Saved copies are kept per account in the app data folder; anyone who can sign
 in to this Windows account can read them, so delete them on a shared computer.
 
+## Updates
+
+When a new version of the app is out, a bar appears along the top of the window:
+**What's new** shows its release notes, **Install** downloads and installs it, and **✕** hides the bar.
+The app closes, updates itself and opens again; your settings, sign-in and saved notes are kept.
+**Help → Check for updates…** checks straight away.
+
+In **Settings → Updates** choose:
+
+- **Check for updates:** every time the app starts, once a day (the default), once a week, or never
+  (only when you choose **Help → Check for updates…**).
+- **When there is one:** tell me and let me choose when to install (the default); download it, then
+  ask me to install; or download it and install when I close the app.
+
+In the update window, **Skip this version** stops the app telling you about that version (a newer one is
+still offered); **Stop skipping** in **Settings → Updates** undoes it. New versions come from the app's
+GitHub releases page; nothing about you or your Notion account is sent.
+
 ## Signing out and switching account
 
 - **Sign out:** **File → Sign out**, or **Settings → Account → Sign out**. The saved
@@ -318,5 +338,5 @@ in to this Windows account can read them, so delete them on a shared computer.
 | Ctrl+\\ | Hide or show the sidebar |
 | Ctrl+, | Settings |
 | Ctrl+Q | Exit |
-| Space | Tick or untick the selected row (Tkinter version) |
+| Space | Tick or untick the selected card (both versions) or table row (Tkinter version) |
 | Alt+F / Alt+V / Alt+H | Open the File, View or Help menu (Tkinter version) |

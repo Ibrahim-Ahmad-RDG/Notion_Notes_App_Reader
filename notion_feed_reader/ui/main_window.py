@@ -10,7 +10,7 @@ from typing import Optional
 
 from PyQt6.QtCore import QItemSelection, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import (QAction, QActionGroup, QDesktopServices, QGuiApplication, QImage, QKeySequence, QPainter,
-                         QPainterPath, QPixmap)
+                         QPainterPath, QPixmap, QShortcut)
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDialog, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QSizePolicy, QSplitter, QTableView,
@@ -39,6 +39,7 @@ from notion_feed_reader.ui.guide_dialog import GuideDialog
 from notion_feed_reader.ui.hover import HoverController
 from notion_feed_reader.ui.offline_dialog import OfflineDialog, size_text
 from notion_feed_reader.ui.note_cards import NoteCardDelegate
+from notion_feed_reader.ui.updates_ui import UpdateBanner, UpdateController
 from notion_feed_reader.ui.note_editor import NoteEditorPanel
 from notion_feed_reader.ui import icons
 from notion_feed_reader.ui.remote_images import ImageLoader, ImageTextBrowser
@@ -186,6 +187,8 @@ class MainWindow(QMainWindow):
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(QAction("Getting started guide", self, triggered=lambda: self.open_guide(),
                                     shortcut=QKeySequence("F1")))
+        self.act_check_updates = QAction("Check for updates…", self, triggered=lambda: self.updater.check(True))
+        help_menu.addAction(self.act_check_updates)
         help_menu.addSeparator()
         help_menu.addAction(QAction("About", self, triggered=self._about))
 
@@ -442,6 +445,9 @@ class MainWindow(QMainWindow):
         self.cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cards.customContextMenuRequested.connect(self._cards_menu)
         self.cards.doubleClicked.connect(lambda _i: self.edit_note())
+        tick_key = QShortcut(QKeySequence(Qt.Key.Key_Space), self.cards)
+        tick_key.setContext(Qt.ShortcutContext.WidgetShortcut)
+        tick_key.activated.connect(self._tick_current_card)
         self.list_stack = QStackedWidget()
         self.list_stack.addWidget(self.cards)
         self.list_stack.addWidget(self.table)
@@ -515,21 +521,25 @@ class MainWindow(QMainWindow):
         central = QWidget()
         cl = QVBoxLayout(central)
         cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        self.update_banner = UpdateBanner()
+        cl.addWidget(self.update_banner)
         cl.addWidget(splitter)
         self.setCentralWidget(central)
+        self.updater = UpdateController(self, self.update_banner, get_prefs=lambda: self.prefs,
+                                        save_prefs=self._save_prefs, quit_app=self.close, runner=self.runner)
         self._set_view(str(self.settings.value("note_view", "cards")))
 
     def _set_view(self, view: str) -> None:
         cards = view != "table"
         self.list_stack.setCurrentWidget(self.cards if cards else self.table)
         (self.view_cards if cards else self.view_table).setChecked(True)
-        for b in self.tick_buttons:
-            b.setVisible(not cards)
         self.settings.setValue("note_view", "cards" if cards else "table")
 
     # --------------------------------------------------------------- session
     def start(self) -> None:
         """Called once the window is shown: reuse a saved session or ask to sign in."""
+        QTimer.singleShot(3000, self.updater.auto_check)  # after sign-in has started; it runs in the background
         if not self.settings.value("guide_shown", False, type=bool):
             # First run: the guide is the welcome screen, then sign in.
             self.settings.setValue("guide_shown", True)
@@ -1305,7 +1315,8 @@ class MainWindow(QMainWindow):
                                 account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
                                 sign_in=self.sign_in, sign_out=self.sign_out,
                                 view_change_logs=self.open_change_logs,
-                                offline_info=self._offline_info, clear_offline=self.offline_store.clear)
+                                offline_info=self._offline_info, clear_offline=self.offline_store.clear,
+                                check_updates=lambda: self.updater.check(True))
         if tab:
             names = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
             if tab in names:
@@ -1317,6 +1328,11 @@ class MainWindow(QMainWindow):
     def _account_status(self) -> list[str]:
         saved = (auth.load() is not None) if self.creds else None
         return auth.describe(self.creds, getattr(self, "account_name", ""), saved)
+
+    def _save_prefs(self, prefs: Preferences) -> None:
+        """Store settings changed outside the Settings window (e.g. when updates were last checked)."""
+        prefs.save(self._qput)
+        self.prefs = prefs
 
     def apply_preferences(self, prefs: Preferences) -> None:
         """Save the settings and apply them to the running window."""
@@ -1671,7 +1687,23 @@ class MainWindow(QMainWindow):
             menu.addAction("Open in Notion", lambda: QDesktopServices.openUrl(QUrl(entry.url))).setEnabled(bool(entry.url))
             menu.addAction("Copy title", lambda: self._copy(entry.title, "Title"))
             menu.addAction("Copy link", lambda: self._copy(entry.url)).setEnabled(bool(entry.url))
+        if entry or self.proxy.rowCount():
+            menu.addSeparator()
+        if entry:
+            ticked = entry.id in self.model.checked
+            menu.addAction("Untick (not exported)" if ticked else "Tick for export\tSpace",
+                           lambda: self.model.set_checked([entry], not ticked))
+        if self.proxy.rowCount():
+            menu.addAction("Tick all shown", lambda: self.model.set_checked(self.proxy.visible_entries(), True))
+            menu.addAction("Untick all", lambda: self.model.set_checked(self.model.entries, False))
         menu.exec(self.cards.viewport().mapToGlobal(pos))
+
+    def _tick_current_card(self) -> None:
+        """Space on a card ticks or unticks it, like clicking its tick box."""
+        index = self.cards.currentIndex()
+        entry = self.proxy.data(index, ENTRY_ROLE) if index.isValid() else None
+        if entry:
+            self.model.set_checked([entry], entry.id not in self.model.checked)
 
     # ---------------------------------------------------------------- offline
     def _offline_info(self) -> str:
@@ -1847,6 +1879,7 @@ class MainWindow(QMainWindow):
         self.housekeeping()
         if self.offline_task:
             self.offline_task.cancel()
+        self.updater.on_close()  # an update waiting to be installed starts installing once the app has closed
         super().closeEvent(event)
 
 

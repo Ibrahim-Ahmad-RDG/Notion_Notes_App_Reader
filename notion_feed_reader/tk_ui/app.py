@@ -34,6 +34,7 @@ from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_i
 from notion_feed_reader.tk_ui.about_window import AboutWindow
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
+from notion_feed_reader.tk_ui.updates_ui import UpdateBanner, UpdateController
 from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel, _tooltip
 from notion_feed_reader.notes import Permission, can_manage, card_labels, card_parts, delete_question, notes_word
 from notion_feed_reader.tk_ui.manage_window import ManageNotesWindow, SetFieldDialog
@@ -127,6 +128,10 @@ class App:
         self._build_menu()
         self._build_body()
         self._build_statusbar()
+        self.update_banner = UpdateBanner(self.root, before=lambda: self.panes)
+        self.updater = UpdateController(self.root, self.update_banner, get_prefs=lambda: self.prefs,
+                                        save_prefs=self._save_prefs, quit_app=self.close, runner=self.runner,
+                                        status=self.show_status)
         self._set_signed_in(False)
 
         self.hover = HoverController(root, self._hover_content)
@@ -235,6 +240,7 @@ class App:
         view_menu.add_cascade(label="Theme", menu=theme_menu)
         help_menu = tk.Menu(menubar, tearoff=False)
         help_menu.add_command(label="Getting started guide", accelerator="F1", command=self.open_guide)
+        help_menu.add_command(label="Check for updates…", command=lambda: self.updater.check(True))
         help_menu.add_separator()
         help_menu.add_command(label="About", command=self._about)
 
@@ -423,6 +429,8 @@ class App:
             ttk.Button(counts, text="Tick shown", command=lambda: self._set_ticks(self.shown, True)),
             ttk.Button(counts, text="Untick all",
                        command=lambda: self._set_ticks(self.feed.entries if self.feed else [], False))]
+        for b in self.tick_buttons:  # in both views: ticked notes are what Export can export
+            b.pack(side="left", padx=(0, 4))
         self.count_label = ttk.Label(counts, text="", style="Muted.TLabel")
         self.count_label.pack(side="right")
 
@@ -433,7 +441,8 @@ class App:
         self.list_area = ttk.Frame(top)
         self.list_area.pack(fill="both", expand=True, pady=(4, 0))
         self.cards = CardList(self.list_area, on_select=self._on_card_select,
-                              on_double=lambda _i: self.edit_note(), on_menu=self._cards_menu)
+                              on_double=lambda _i: self.edit_note(), on_menu=self._cards_menu,
+                              on_tick=self._toggle, is_ticked=lambda iid: iid in self.checked)
         table_frame = ttk.Frame(self.list_area)
         self.table_frame = table_frame
         self.table = ttk.Treeview(table_frame, show="headings", selectmode="browse")
@@ -500,10 +509,6 @@ class App:
         self.view_var.set("cards" if cards else "table")
         (self.table_frame if cards else self.cards).pack_forget()
         (self.cards if cards else self.table_frame).pack(fill="both", expand=True)
-        for b in self.tick_buttons:
-            b.pack_forget()
-            if not cards:
-                b.pack(side="left", padx=(0, 4))
         self.settings.set("note_view", "cards" if cards else "table")
 
     def _on_card_select(self, item_id: str) -> None:
@@ -543,6 +548,7 @@ class App:
 
     # --------------------------------------------------------------- session
     def start(self) -> None:
+        self.root.after(3000, self.updater.auto_check)  # after sign-in has started; it runs in the background
         if not self.settings.get("guide_shown"):
             # First run: the guide is the welcome screen, then sign in.
             self.settings.set("guide_shown", True)
@@ -1115,6 +1121,7 @@ class App:
             (self.checked.add if on else self.checked.discard)(e.id)
             if self.table.exists(e.id):
                 self.table.set(e.id, "tick", TICK_ON if on else TICK_OFF)
+        self.cards.redraw()
         self._update_counts()
 
     def _toggle(self, iid: str) -> None:
@@ -1347,12 +1354,18 @@ class App:
                               account_status=self._account_status, is_signed_in=lambda: self.creds is not None,
                               sign_in=self.sign_in, sign_out=self.sign_out,
                               view_change_logs=self.open_change_logs,
-                              offline_info=self._offline_info, clear_offline=self.offline_store.clear, tab=tab,
+                              offline_info=self._offline_info, clear_offline=self.offline_store.clear,
+                              check_updates=lambda: self.updater.check(True), tab=tab,
                               icons=self.icons)
 
     def _account_status(self) -> list[str]:
         saved = (auth.load() is not None) if self.creds else None
         return auth.describe(self.creds, self.account_name, saved)
+
+    def _save_prefs(self, prefs: Preferences) -> None:
+        """Store settings changed outside the Settings window (e.g. when updates were last checked)."""
+        prefs.save(self.settings.set)
+        self.prefs = prefs
 
     def apply_preferences(self, prefs: Preferences) -> None:
         """Save the settings and apply them to the running window."""
@@ -1692,6 +1705,15 @@ class App:
             menu.add_command(label="Copy title", command=lambda: self._copy(entry.title, "Title"))
             menu.add_command(label="Copy link", command=lambda: self._copy(entry.url),
                              state="normal" if entry.url else "disabled")
+        if entry or self.shown:
+            menu.add_separator()
+        if entry:
+            menu.add_command(label="Untick (not exported)" if entry.id in self.checked else "Tick for export",
+                             accelerator="" if entry.id in self.checked else "Space",
+                             command=lambda: self._toggle(entry.id))
+        if self.shown:
+            menu.add_command(label="Tick all shown", command=lambda: self._set_ticks(self.shown, True))
+            menu.add_command(label="Untick all", command=lambda: self._set_ticks(self.feed.entries, False))
         theming.style_menu(menu).tk_popup(event.x_root, event.y_root)
 
     # ---------------------------------------------------------------- offline
@@ -1904,6 +1926,7 @@ class App:
             return
         self.settings.set("geometry", self.root.geometry())
         self.housekeeping()
+        self.updater.on_close()  # an update waiting to be installed starts installing once the app has closed
         self.runner.close()
         self.root.destroy()
 

@@ -186,6 +186,17 @@ Requires Python 3.10+ on Windows (it also runs on macOS and Linux).
    - *Settings → Offline*: switch saving off, save every note's content automatically when a feed loads,
      see the space used, or delete every saved copy. Copies are not encrypted; delete them on a shared
      computer.
+8. **Updates** (`notion_feed_reader/updates.py`):
+   - The app reads the latest release from this repository's GitHub releases (public API, no sign-in;
+     nothing about the user or Notion is sent). A newer version shows a bar along the top of the window
+     with *What's new*, *Install* and ✕; *Help → Check for updates…* checks at once.
+   - *Settings → Updates*: check at every start, daily (default), weekly or never; and when there is a
+     new version, notify (default), download then ask, or download and install when the app closes.
+     *Skip this version* stops notifications for that version.
+   - Installing (built app only) downloads the edition's build (`NotionNotesReader.exe` or
+     `NotionNotesReader-Qt-<version>.zip`), only from this repository's releases, checks its size and
+     SHA-256, then a small script waits for the app to close, copies it over the installed one and starts
+     it again. Run from source, the app shows new versions and opens the release page instead.
 
 ### What counts as a "feed"
 
