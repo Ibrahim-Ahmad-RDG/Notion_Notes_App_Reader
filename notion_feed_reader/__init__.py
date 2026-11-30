@@ -1,6 +1,6 @@
 """Notion Notes Reader."""
 
-__version__ = "2.8.1"
+__version__ = "2.9.0"
 APP_NAME = "Notion Notes Reader"
 
 # Name the app's data is stored under (Windows Credential Manager, settings, Recent list,
