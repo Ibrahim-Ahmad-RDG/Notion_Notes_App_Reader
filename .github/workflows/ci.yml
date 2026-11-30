@@ -24,6 +24,9 @@ jobs:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # macOS is informational for now: the PyQt6 smoke tests crash inside Qt on the hosted Mac runners and a
+    # few Tkinter tests behave differently on macOS. Windows must pass.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"

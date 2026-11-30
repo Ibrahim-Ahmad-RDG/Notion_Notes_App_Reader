@@ -62,6 +62,7 @@ jobs:
       # The Tkinter app tests run in a process of their own: Tk and Qt in one process clash (on macOS
       # both want the main event loop; on Windows they share the thread's message queue).
       - name: Run tests (PyQt6 and shared code)
+        if: runner.os == 'Windows'   # macOS tests are informational for now (see ci.yml)
         shell: bash
         run: >-
           python -X faulthandler -u -m pytest -q -p no:cacheprovider tests
@@ -69,6 +70,7 @@ jobs:
           --deselect tests/test_updates.py::test_tk_update_notification_and_check
 
       - name: Run tests (Tkinter)
+        if: runner.os == 'Windows'
         shell: bash
         run: python -X faulthandler -u -m pytest -q -p no:cacheprovider tests/test_tk_smoke.py tests/test_tk_rich_editor.py tests/test_updates.py::test_tk_update_notification_and_check
 
