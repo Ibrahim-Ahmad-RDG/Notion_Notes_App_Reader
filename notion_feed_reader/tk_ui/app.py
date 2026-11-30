@@ -15,6 +15,7 @@ import webbrowser
 from dataclasses import asdict
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 from typing import Optional
 
 from notion_feed_reader import APP_NAME, __version__, auth, avatar, changelog, feed_view, themes
@@ -29,7 +30,7 @@ from notion_feed_reader.notion import AuthError, NetworkError
 from notion_feed_reader.offline import CachedSource, open_store
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.preferences import Preferences
-from notion_feed_reader.recent import UNKNOWN_WORKSPACE, RecentList, relative_time
+from notion_feed_reader.recent import UNKNOWN_WORKSPACE, RecentList, short_time
 from notion_feed_reader.resources import ICON_ICO, icon_pngs, set_hires_window_icon, set_windows_app_id
 from notion_feed_reader.tk_ui.about_window import AboutWindow
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
@@ -1822,11 +1823,26 @@ class App:
             self._set_tree_icon(tree, top, "folder" if group.key == UNKNOWN_WORKSPACE else "workspace")
             for n, item in enumerate(group.items):
                 iid = f"r{g}_{n}"
-                tree.insert(top, "end", iid=iid, text=f" {item.label}", values=(relative_time(item.opened_at),))
+                tree.insert(top, "end", iid=iid, text=f" {item.label}", values=(short_time(item.opened_at),))
                 # Pinned items show a pin instead of the page / database icon.
                 self._set_tree_icon(tree, iid, "pin" if item.pinned else
                                     ("database" if item.kind == "database" else "page"))
                 self.recent_urls[iid] = item.url
+        self._fit_recent_times()
+
+    def _fit_recent_times(self) -> None:
+        """Make the time column as wide as its longest time (at this screen's text size), so it is never
+        cut off; the page names take the rest of the width."""
+        tree = self.recent_tree
+        style = ttk.Style()
+        spec = style.lookup("Sidebar.Treeview", "font") or style.lookup("Treeview", "font") or "TkDefaultFont"
+        try:
+            font = tkfont.nametofont(str(spec))
+        except tk.TclError:
+            font = tkfont.Font(root=self.root, font=spec)  # a font description rather than a named font
+        times = [tree.set(iid, "when") for top in tree.get_children() for iid in tree.get_children(top)]
+        width = max((font.measure(t) for t in times), default=0) + font.measure("00")
+        tree.column("when", width=width, minwidth=width)
 
     def _set_tree_icon(self, tree: ttk.Treeview, iid: str, name: str) -> None:
         self.tree_icons[(str(tree), iid)] = name

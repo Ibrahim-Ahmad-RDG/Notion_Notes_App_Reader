@@ -165,3 +165,26 @@ def relative_time(when: float, now: Optional[float] = None) -> str:
     if days < 7:
         return f"{days} days ago"
     return time.strftime("%d %b %Y", time.localtime(when))
+
+
+def short_time(when: float, now: Optional[float] = None) -> str:
+    """The sidebar's compact form: 'just now', '5m ago', '3h ago', 'yesterday', '4d ago', '12 Nov' (this
+    year) or '12 Nov 25', or '' if unknown. ``relative_time`` gives the full form, for the tooltip."""
+    if when <= 0:
+        return ""
+    now = time.time() if now is None else now
+    seconds = max(0, now - when)
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{int(seconds // 60)}m ago"
+    if seconds < 86400:
+        return f"{int(seconds // 3600)}h ago"
+    days = int(seconds // 86400)
+    if days == 1:
+        return "yesterday"
+    if days < 7:
+        return f"{days}d ago"
+    then = time.localtime(when)
+    same_year = then.tm_year == time.localtime(now).tm_year
+    return time.strftime("%d %b" if same_year else "%d %b %y", then).lstrip("0")

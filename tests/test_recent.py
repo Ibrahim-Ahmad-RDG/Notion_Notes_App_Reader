@@ -79,3 +79,19 @@ def test_relative_time():
     assert relative_time(now - 7200, now) == "2 h ago"
     assert relative_time(now - 90000, now) == "yesterday"
     assert relative_time(now - 3 * 86400, now) == "3 days ago"
+
+
+def test_short_time_fits_the_sidebar():
+    import time
+    from notion_feed_reader.recent import short_time
+    now = time.mktime((2026, 11, 30, 12, 0, 0, 0, 0, -1))
+    assert short_time(0, now) == ""
+    assert short_time(now - 5, now) == "just now"
+    assert short_time(now - 600, now) == "10m ago"
+    assert short_time(now - 7200, now) == "2h ago"
+    assert short_time(now - 90000, now) == "yesterday"
+    assert short_time(now - 3 * 86400, now) == "3d ago"
+    assert short_time(now - 20 * 86400, now) == "10 Nov"
+    assert short_time(time.mktime((2025, 3, 4, 12, 0, 0, 0, 0, -1)), now) == "4 Mar 25"
+    assert max(len(short_time(now - s, now)) for s in (5, 600, 7200, 90000, 3 * 86400, 20 * 86400)) <= 9
+
