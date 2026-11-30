@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.9.0] - 2026-11-30
+
+### Added
+- **Tick notes for export in card view** (both editions). Each card has a tick box in its top-right
+  corner: click it (or select a card and press **Space**) to tick the note without opening it. **Tick
+  shown** and **Untick all** now show in card view too, and a card's right-click menu has *Tick for
+  export*, *Tick all shown* and *Untick all*. Export uses the ticked notes as before.
+- **Updates** (both editions):
+  - A bar along the top of the window says when a new version is out, with *What's new*, *Install* and
+    ✕. **Help → Check for updates…** checks straight away.
+  - **Settings → Updates**: check every time the app starts, once a day (default), once a week or never;
+    and when there is a new version, tell me (default), download it then ask, or download it and install
+    when I close the app. *Skip this version* stops reminders for that version; *Stop skipping* undoes it.
+  - Installing downloads the new build from the app's GitHub releases only, checks its size and
+    checksum, then closes the app, replaces it and opens it again. Settings, sign-in and saved notes are
+    kept. Run from the source code, the app shows new versions and opens the release page instead.
+
 ## [2.8.1] - 2026-11-30
 
 ### Changed

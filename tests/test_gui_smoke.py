@@ -348,7 +348,7 @@ def test_main_window_flow(app, tmp_path, monkeypatch, private_folders):
     assert "Change log: My workspace" in viewer.view.toPlainText()
     # A custom log folder from Settings → Change log is used straight away.
     dlg = SettingsDialog(Preferences.load(w._qget), w, view_change_logs=w.open_change_logs)
-    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][-2:] == ["Change log", "Offline"]
+    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][-3:] == ["Change log", "Offline", "Updates"]
     assert dlg.cl_enabled.isChecked() and dlg.cl_feeds.isChecked()
     dlg.cl_dir.setText(str(tmp_path / "my logs"))
     dlg.applied.connect(w.apply_preferences)
@@ -468,9 +468,24 @@ def test_notes_can_be_added_and_edited_where_access_allows(app, monkeypatch):
     assert w.cards.selectionModel() is w.table.selectionModel()
     w.show()
     from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QStyleOptionViewItem
     second = w.proxy.index(1, 0)
     QTest.mouseClick(w.cards.viewport(), Qt.MouseButton.LeftButton, pos=w.cards.visualRect(second).center())
     assert w._current_entry() is w.proxy.data(second, ENTRY_ROLE)  # clicking a card opens that note
+    # The tick box on a card ticks the note for export, without opening it; the buttons show in card view.
+    first = w.proxy.index(0, 0)
+    opt = QStyleOptionViewItem()
+    opt.rect, opt.font = w.cards.visualRect(first), w.cards.font()
+    QTest.mouseClick(w.cards.viewport(), Qt.MouseButton.LeftButton, pos=w.card_delegate.tick_rect(opt).center())
+    first_entry = w.proxy.data(first, ENTRY_ROLE)
+    assert w.model.checked == {first_entry.id} and w._current_entry() is w.proxy.data(second, ENTRY_ROLE)
+    assert all(b.isVisible() for b in w.tick_buttons) and "1 ticked" in w.count_label.text()
+    QTest.mouseClick(w.cards.viewport(), Qt.MouseButton.LeftButton, pos=w.card_delegate.tick_rect(opt).center())
+    assert not w.model.checked
+    w.cards.setCurrentIndex(second)
+    w._tick_current_card()  # Space
+    assert w.model.checked == {w.proxy.data(second, ENTRY_ROLE).id}
+    w.model.set_checked(w.model.entries, False)
     assert w.side_name.text() == "Alex Example" and w.avatar.text() == "AE"
     assert w.side_email.isHidden()  # no email address known: no empty line
     w._show_account("Alex Example <alex@example.com>", "Signed in")
