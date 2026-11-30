@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.9.1] - 2026-11-30
+
+### Fixed
+- **Sidebar Recent list** (both editions): the time each page was opened was cut off on laptop screens.
+  Times are now shorter (*5m ago*, *3h ago*, *4d ago*, *12 Nov*) and the time column is sized to fit
+  them at your screen's text size; hover a page for the full time.
+
 ## [2.9.0] - 2026-11-30
 
 ### Added
