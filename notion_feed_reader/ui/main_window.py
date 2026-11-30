@@ -28,7 +28,7 @@ from notion_feed_reader.offline import CachedSource, open_store
 from notion_feed_reader.notion.ids import extract_id, page_url
 from notion_feed_reader.errors import log_dir, log_exception
 from notion_feed_reader.preferences import Preferences
-from notion_feed_reader.recent import RecentList, relative_time
+from notion_feed_reader.recent import RecentList, relative_time, short_time
 from notion_feed_reader.ui.about_dialog import AboutDialog
 from notion_feed_reader.ui.manage_dialog import ManageNotesDialog, SetFieldDialog
 from notion_feed_reader.ui.changelog_dialog import ChangeLogDialog
@@ -1805,15 +1805,24 @@ class MainWindow(QMainWindow):
             for item in group.items:
                 icon = "🗃️" if item.kind == "database" else "📄"
                 pin = "📌 " if item.pinned else ""
-                child = QTreeWidgetItem([f"{pin}{icon} {item.label}", relative_time(item.opened_at)])
+                child = QTreeWidgetItem([f"{pin}{icon} {item.label}", short_time(item.opened_at)])
                 child.setData(0, NODE_ROLE, item.url)
-                child.setToolTip(0, f"{item.label}\n{item.workspace or 'Unknown workspace'}\n{item.url}")
+                opened = relative_time(item.opened_at)
+                tip = f"{item.label}\n{item.workspace or 'Unknown workspace'}\n{item.url}"
+                child.setToolTip(0, tip + (f"\nOpened {opened}" if opened else ""))
+                child.setToolTip(1, f"Opened {opened}" if opened else "")
                 child.setForeground(1, self.palette().placeholderText())
                 top.addChild(child)
             top.setExpanded(True)
-        tree.resizeColumnToContents(1)
+        # The time column is as wide as its longest time (plus a little room), so it is never cut off;
+        # the page names take the rest and are elided instead.
         tree.header().setStretchLastSection(False)
         tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        fm = tree.fontMetrics()
+        times = [top_item.child(i).text(1) for t in range(tree.topLevelItemCount())
+                 for top_item in [tree.topLevelItem(t)] for i in range(top_item.childCount())]
+        tree.setColumnWidth(1, max((fm.horizontalAdvance(x) for x in times), default=0) + fm.averageCharWidth() * 2)
 
     def _recent_url(self, item: Optional[QTreeWidgetItem]) -> str:
         return item.data(0, NODE_ROLE) or "" if item else ""
