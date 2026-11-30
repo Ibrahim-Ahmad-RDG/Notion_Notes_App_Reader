@@ -41,5 +41,16 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
 
-      - name: Run tests
-        run: python -X faulthandler -u -m pytest -v -p no:cacheprovider tests
+      # The Tkinter app tests run in a process of their own: Tk and Qt in one process clash (on macOS
+      # both want the main event loop; on Windows they share the thread's message queue).
+      - name: Run tests (PyQt6 and shared code)
+        shell: bash
+        run: >-
+          python -X faulthandler -u -m pytest -v -p no:cacheprovider tests
+          --ignore=tests/test_tk_smoke.py --ignore=tests/test_tk_rich_editor.py
+          --deselect tests/test_updates.py::test_tk_update_notification_and_check
+
+      - name: Run tests (Tkinter)
+        if: success() || failure()
+        shell: bash
+        run: python -X faulthandler -u -m pytest -v -p no:cacheprovider tests/test_tk_smoke.py tests/test_tk_rich_editor.py tests/test_updates.py::test_tk_update_notification_and_check
