@@ -434,7 +434,8 @@ class MainWindow(QMainWindow):
         self.cards.setModelColumn(0)
         self.cards.setSelectionModel(self.table.selectionModel())
         self.cards.setItemDelegate(self.card_delegate)
-        self.cards.setUniformItemSizes(True)
+        self.card_delegate.view = self.cards  # cards follow the list's width and grow to fit
+        self.cards.setResizeMode(QListView.ResizeMode.Adjust)  # re-flow the cards when the pane is resized
         self.cards.setMouseTracking(True)
         self.cards.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)  # whole note, like the table
         self.cards.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -1064,7 +1065,7 @@ class MainWindow(QMainWindow):
                 self.copy_when_loaded = ""
                 self.statusBar().clearMessage()
                 self.duplicate_note(e)
-            self.cards.viewport().update()  # a card's snippet may come from the page content
+            self.cards.doItemsLayout()  # a card's snippet (and so its height) may come from the page content
             self.hover.refresh(("entry", e.id))
 
         def fail(exc: Exception, e=entry) -> None:

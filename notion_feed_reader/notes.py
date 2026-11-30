@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 
 from notion_feed_reader.markdown_text import parse_markdown
 from notion_feed_reader.models import Block, Entry, Feed
@@ -299,3 +299,93 @@ def card_parts(feed: Feed, entry: Entry, snippet_chars: int = 140) -> tuple[str,
     tag = next((entry.properties[n] for n in feed.property_names
                 if feed.property_types.get(n) in ("status", "select") and entry.properties.get(n)), "")
     return entry.title or "Untitled", snippet, date, tag
+
+
+CARD_TAG_FIELDS = ("status", "select", "multi_select")
+MAX_CARD_LABELS = 5
+
+
+def card_labels(feed: Feed, entry: Entry, date: str, status: str) -> list[tuple[str, str]]:
+    """The small labels along the bottom of a note card, as (kind, text): the date ("date"), the status
+    ("status") and the values of the other choice fields ("tag"), at most ``MAX_CARD_LABELS``."""
+    labels = [("date", date)] if date else []
+    if status:
+        labels.append(("status", status))
+    skipped_status = False
+    for name in feed.property_names:
+        if feed.property_types.get(name) not in CARD_TAG_FIELDS:
+            continue
+        value = entry.properties.get(name, "")
+        if not value:
+            continue
+        if not skipped_status and value == status:
+            skipped_status = True  # already shown as the status label
+            continue
+        for part in (p.strip() for p in value.split(",")):
+            if part and (("tag", part) not in labels) and len(labels) < MAX_CARD_LABELS:
+                labels.append(("tag", part))
+    return labels[:MAX_CARD_LABELS]
+
+
+@dataclass(frozen=True)
+class CardSpacing:
+    margin: int     # around each card
+    pad: int        # inside a card
+    gap: int        # between the title, the snippet and the labels
+    label_gap: int  # between two labels
+    radius: int
+
+
+def card_spacing(width: int, line_height: int) -> CardSpacing:
+    """Spacing for note cards in a list ``width`` pixels wide whose body text is ``line_height`` pixels:
+    tighter in a narrow pane (a 14-inch laptop), roomier in a wide one, and in step with the text size,
+    so a high-DPI screen gets proportionally larger gaps rather than squashed ones."""
+    scale = max(0.75, min(2.5, line_height / 17))   # 17 px: 10 pt text at 100 % scaling
+    room = width / scale                             # the width in 100 %-scaling pixels
+    pad = 9 if room < 300 else 12 if room < 420 else 14 if room < 600 else 18
+    margin = 4 if room < 300 else 6 if room < 600 else 8
+    return CardSpacing(margin=round(margin * scale), pad=round(pad * scale), gap=round((4 if room < 300 else 6) * scale),
+                       label_gap=round(6 * scale), radius=round(10 * scale))
+
+
+def wrap_words(text: str, measure: Callable[[str], int], width: int, max_lines: int) -> list[str]:
+    """Word-wrap ``text`` to ``width`` pixels (``measure`` gives a string's width) in at most ``max_lines``
+    lines; a too-long word is cut, and the last line ends in "…" when text is left over."""
+    width = max(width, 1)
+    lines: list[str] = []
+    line = ""
+    for word in text.split():
+        trial = f"{line} {word}" if line else word
+        if not line or measure(trial) <= width:
+            line = trial
+        else:
+            lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    cut = len(lines) > max_lines
+    lines = lines[:max_lines]
+    out = []
+    for i, ln in enumerate(lines):
+        more = cut and i == len(lines) - 1
+        if more or measure(ln) > width:
+            while ln and measure(ln.rstrip() + "…") > width:
+                ln = ln[:-1]
+            ln = ln.rstrip() + "…"
+        out.append(ln)
+    return out
+
+
+def flow_rows(widths: list[int], width: int, gap: int) -> list[list[int]]:
+    """Place items of the given widths left to right, starting a new row when the next one does not fit;
+    returns the item indices of each row (an item wider than a row gets a row of its own)."""
+    rows: list[list[int]] = []
+    used = 0
+    for i, w in enumerate(widths):
+        if rows and used + gap + w <= width:
+            rows[-1].append(i)
+            used += gap + w
+        else:
+            rows.append([i])
+            used = w
+    return rows
