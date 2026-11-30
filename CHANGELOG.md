@@ -407,7 +407,7 @@ A new look for both editions, designed as a mockup first and then built.
 ### Added
 - **Getting started guide**, built into both editions: **Help → Getting started guide** (F1). It is a
   step-by-step tutorial with screenshots, covering starting the app, signing in (all three methods,
-  including what to do when Google or Microsoft login is blocked), finding the Altodata release notes,
+  including what to do when Google or Microsoft login is blocked), finding your team's release notes,
   reading, filtering, exporting, settings and themes, signing out, troubleshooting and keyboard
   shortcuts. A contents list lets you jump to any step.
 - The guide opens automatically the first time the app starts, with a *Continue to sign in* button.
@@ -423,7 +423,7 @@ A new look for both editions, designed as a mockup first and then built.
 ## [1.9.0] - 2026-10-07
 
 ### Changed
-- **Renamed to Notion Notes Reader** (was "Notion DW Release Notes Reader"): window titles, the About box,
+- **Renamed to Notion Notes Reader** (was "Notion Release Notes Reader"): window titles, the About box,
   the Windows file details, and the executables `NotionNotesReader.exe` and
   `NotionNotesReader-Qt-<version>.zip`.
 - Your saved sign-in, settings, Recent list and filters carry over: the app's data keeps its original
@@ -436,7 +436,7 @@ A new look for both editions, designed as a mockup first and then built.
 
 ### Added
 - **Guest workspaces section** in the left panel of both editions, between Recent and Workspaces. It
-  lists the workspaces you are a guest in (such as Altodata), opened automatically to show the pages and
+  lists the workspaces you are a guest in (such as a client's workspace), opened automatically to show the pages and
   databases shared with you. Double-click to load, hover to preview, right-click for Notion links. The
   Workspaces section now lists only workspaces you are a member of, and says so when there are none.
 
@@ -526,7 +526,7 @@ A new look for both editions, designed as a mockup first and then built.
 ### Fixed
 - Markdown in text fields such as **Description** was shown as raw syntax (`## Fixes`, `- item`,
   `**bold**`). It now renders formatted in the preview, hover popups and exports, and the table cell shows
-  clean one-line text ("Fixes · Sync bug · Login DW-9"). Notion's own bold, italics and links in text
+  clean one-line text ("Fixes · Sync bug · Login ABC-9"). Notion's own bold, italics and links in text
   fields are kept as well.
 - Multi-line Markdown inside callouts, quotes, toggles and list items is now formatted too.
 
