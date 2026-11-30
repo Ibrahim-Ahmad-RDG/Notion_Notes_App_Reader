@@ -35,7 +35,7 @@ from notion_feed_reader.tk_ui.about_window import AboutWindow
 from notion_feed_reader.tk_ui.changelog_window import ChangeLogWindow
 from notion_feed_reader.tk_ui.note_cards import CardList
 from notion_feed_reader.tk_ui.note_editor import NoteEditorPanel, _tooltip
-from notion_feed_reader.notes import Permission, can_manage, card_parts, delete_question, notes_word
+from notion_feed_reader.notes import Permission, can_manage, card_labels, card_parts, delete_question, notes_word
 from notion_feed_reader.tk_ui.manage_window import ManageNotesWindow, SetFieldDialog
 from notion_feed_reader.tk_ui.dialogs import ExportDialog, ProgressDialog
 from notion_feed_reader.tk_ui.filter_panel import FilterPanel
@@ -518,7 +518,8 @@ class App:
         feed = self.feed
         items = []
         for e in self.shown if feed else []:
-            items.append((e.id, *card_parts(feed, e)))
+            title, snippet, date, status = card_parts(feed, e)
+            items.append((e.id, title, snippet, card_labels(feed, e, date, status)))
         self.cards.set_items(items)
         sel = self.table.selection()
         self.cards.select(sel[0] if sel else None)

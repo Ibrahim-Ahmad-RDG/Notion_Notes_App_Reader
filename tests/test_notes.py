@@ -216,6 +216,34 @@ def test_cards_show_the_descriptive_text_and_the_date():
     assert card_parts(feed, entry)[2:] == ("2026-10-21", "In progress")  # date and status apart, for the label
 
 
+def test_card_labels_show_the_date_status_and_other_choice_fields():
+    from notion_feed_reader.notes import MAX_CARD_LABELS, card_labels
+    types = {"Date": "date", "Status": "status", "Area": "select", "Tags": "multi_select", "Notes": "text"}
+    feed = Feed(id="db", title="Acme Corp", property_names=list(types), property_types=types)
+    entry = Entry(id="e1", title="Kick-off", properties={
+        "Date": "2026-10-21", "Status": "Done", "Area": "Sales", "Tags": "UI, API, UI", "Notes": "long text"})
+    assert card_labels(feed, entry, "2026-10-21", "Done") == [
+        ("date", "2026-10-21"), ("status", "Done"), ("tag", "Sales"), ("tag", "UI"), ("tag", "API")]
+    many = Entry(id="e2", title="x", properties={"Tags": ", ".join(f"T{i}" for i in range(20))})
+    assert len(card_labels(feed, many, "", "")) == MAX_CARD_LABELS
+    assert card_labels(feed, Entry(id="e3", title="x", properties={}), "", "") == []
+
+
+def test_card_text_wraps_and_labels_flow_onto_more_rows_when_narrow():
+    from notion_feed_reader.notes import flow_rows, wrap_words
+    measure = len  # one pixel per character
+    assert wrap_words("Quarterly planning with Acme Corp", measure, 20, 2) == ["Quarterly planning", "with Acme Corp"]
+    assert wrap_words("Quarterly planning with Acme Corp", measure, 40, 2) == ["Quarterly planning with Acme Corp"]
+    cut = wrap_words("one two three four five six", measure, 9, 2)
+    assert cut == ["one two", "three…"] and all(len(l) <= 9 for l in cut)
+    assert wrap_words("Supercalifragilistic", measure, 8, 2) == ["Superca…"]  # a too-long word is cut
+    assert wrap_words("", measure, 10, 2) == []
+    assert flow_rows([50, 40, 30], 200, 6) == [[0, 1, 2]]          # wide pane: one row
+    assert flow_rows([50, 40, 30], 100, 6) == [[0, 1], [2]]        # narrow pane: the rest moves down
+    assert flow_rows([150, 40], 100, 6) == [[0], [1]]               # too wide for a row: a row of its own
+    assert flow_rows([], 100, 6) == []
+
+
 def test_notion_errors_say_what_was_wrong_and_old_endpoints_are_not_used(monkeypatch):
     """A rejected save shows Notion's debugMessage; a 404 from the new endpoint falls back to saveTransactions."""
     import requests
@@ -251,3 +279,13 @@ def test_pictures_keep_their_captions_through_the_editor():
               Block(type="image", url="file:///C:/new.png")]
     out = keep_image_captions(edited, original)
     assert out[1].caption[0].text == "Chart" and out[2].caption == []
+
+
+def test_card_spacing_follows_the_pane_width_and_the_text_size():
+    from notion_feed_reader.notes import card_spacing
+    narrow, normal, wide = card_spacing(280, 17), card_spacing(400, 17), card_spacing(800, 17)
+    assert narrow.pad < normal.pad < wide.pad and narrow.margin < wide.margin and narrow.gap <= normal.gap
+    hi_dpi = card_spacing(600, 26)           # 150 % scaling: same pane in 100 %-pixels is 400 wide
+    assert hi_dpi.pad == round(normal.pad * 26 / 17) and hi_dpi.radius > normal.radius
+    assert card_spacing(10, 1).pad > 0       # never collapses
+
