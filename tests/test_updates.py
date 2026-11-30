@@ -67,8 +67,8 @@ def test_the_latest_release_is_read_from_github():
     r = REAL_FETCH(get)
     assert calls == [(updates.LATEST_URL, f"NotionNotesReader/{__version__}")]  # nothing personal is sent
     assert (r.version, r.tag, r.published) == ("9.0.0", "v9.0.0", "2026-12-01")
-    assert updates.asset_for(r, "tk").sha256 == "ab" * 32
-    assert updates.asset_for(r, "qt").name == "NotionNotesReader-Qt-9.0.0.zip"
+    assert updates.asset_for(r, "tk", "win32").sha256 == "ab" * 32
+    assert updates.asset_for(r, "qt", "win32").name == "NotionNotesReader-Qt-9.0.0.zip"
     for status, words in ((404, "No releases"), (403, "limiting"), (500, "500")):
         with pytest.raises(updates.UpdateError, match=words):
             REAL_FETCH(lambda *a, s=status, **k: Resp(status=s))
@@ -155,54 +155,6 @@ def _fake_new_version(monkeypatch, version="9.0.0"):
     return release
 
 
-def test_qt_update_notification_and_check(monkeypatch):
-    pytest.importorskip("PyQt6")
-    from PyQt6.QtCore import QCoreApplication, QSettings
-    from PyQt6.QtWidgets import QApplication, QMessageBox
-    # Test settings only, never the real app's (as in test_gui_smoke).
-    QCoreApplication.setOrganizationName("NotionDWFeedReaderTests")
-    QCoreApplication.setApplicationName("NotionDWFeedReaderTests")
-    from notion_feed_reader import auth
-    from notion_feed_reader.ui import updates_ui
-    from notion_feed_reader.ui.main_window import MainWindow
-    from tests.test_gui_smoke import _wait
-
-    monkeypatch.setattr(auth, "save", lambda c: True)
-    monkeypatch.setattr(auth, "load", lambda: None)
-    monkeypatch.setattr(auth, "clear", lambda: None)
-    app = QApplication.instance() or QApplication([])
-    QSettings().clear()
-    w = MainWindow()
-    assert w.act_check_updates.text() == "Check for updates…" and not w.update_banner.isVisible()
-
-    # Up to date: a manual check says so.
-    _fake_new_version(monkeypatch, __version__)
-    said = []
-    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: said.append(a[2])))
-    w.updater.check(manual=True)
-    _wait(app, lambda: said)
-    assert "latest version" in said[0] and w.prefs.update_last_check
-
-    # A newer version found by the automatic check: the bar shows it (nothing is downloaded from source).
-    _fake_new_version(monkeypatch)
-    w.show()
-    w.prefs = Preferences(update_check="startup")
-    w.updater.auto_check()
-    _wait(app, lambda: w.update_banner.isVisible())
-    assert "9.0.0" in w.update_banner.text.text() and w.update_banner.action.text() == "Download"
-
-    # Skipped: the automatic check stays quiet about that version.
-    w.update_banner.hide()
-    monkeypatch.setattr(updates_ui.UpdateDialog, "exec", lambda self: self._done(self.SKIP))
-    w.updater.show_release()
-    assert w.prefs.update_skipped == "9.0.0"
-    w.updater.auto_check()
-    _wait(app, lambda: not w.updater.checking)
-    assert not w.update_banner.isVisible()
-    w.close()
-    QSettings().clear()
-
-
 def test_tk_update_notification_and_check(monkeypatch, tmp_path):
     from tests.conftest import new_tk_root
     from tests.test_tk_smoke import _wait
@@ -232,7 +184,15 @@ def test_tk_update_notification_and_check(monkeypatch, tmp_path):
         assert app.update_banner.action.cget("text") == "Download"
 
         app.update_banner.hide()
-        monkeypatch.setattr(updates_ui.UpdateWindow, "show", lambda self: (self.destroy(), self.SKIP)[1])
+        class SkipWindow:  # stands in for the modal update window (no grab on a headless CI desktop)
+            SKIP, INSTALL, LATER = updates_ui.UpdateWindow.SKIP, updates_ui.UpdateWindow.INSTALL, 0
+
+            def __init__(self, *_a, **_k):
+                pass
+
+            def show(self):
+                return self.SKIP
+        monkeypatch.setattr(updates_ui, "UpdateWindow", SkipWindow)
         app.updater.show_release()
         assert app.prefs.update_skipped == "9.0.0"
         app.updater.auto_check()

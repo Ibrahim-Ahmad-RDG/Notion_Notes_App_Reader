@@ -1,0 +1,116 @@
+# Publishing a release: push a version tag (git-flow: tag main after merging release/vX.Y.Z), e.g.
+#   git tag -a --cleanup=whitespace v2.10.0 -F notes.txt && git push origin v2.10.0
+# This tests and builds both editions on Windows and macOS, then publishes the GitHub release with the
+# version's CHANGELOG notes and all four builds attached (tools/publish_release.py). Running it again
+# for the same tag (Actions → Release → Run workflow) updates the notes and replaces the builds.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and publish (e.g. v2.9.1)"
+        required: true
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Check the tag matches the app's version
+        shell: bash
+        run: |
+          version=$(python -c "import notion_feed_reader as n; print(n.__version__)")
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match the version in notion_feed_reader/__init__.py ($version)"
+            exit 1
+          fi
+
+      # The Tkinter app tests run in a process of their own: Tk and Qt in one process clash (on macOS
+      # both want the main event loop; on Windows they share the thread's message queue).
+      - name: Run tests (PyQt6 and shared code)
+        if: runner.os == 'Windows'   # macOS tests are informational for now (see ci.yml)
+        shell: bash
+        run: >-
+          python -X faulthandler -u -m pytest -q -p no:cacheprovider tests
+          --ignore=tests/test_tk_smoke.py --ignore=tests/test_tk_rich_editor.py
+          --deselect tests/test_updates.py::test_tk_update_notification_and_check
+
+      - name: Run tests (Tkinter)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python -X faulthandler -u -m pytest -q -p no:cacheprovider tests/test_tk_smoke.py tests/test_tk_rich_editor.py tests/test_updates.py::test_tk_update_notification_and_check
+
+      - name: Build both editions
+        run: python tools/build_exe.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builds-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the release and upload the builds
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: builds-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          ls -l dist
+          python tools/publish_release.py --version "$version" --dist dist --require-mac

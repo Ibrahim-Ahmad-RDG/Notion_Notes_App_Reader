@@ -251,10 +251,20 @@ credentials) and shown in a message box. That matters for the `.exe`, which has 
 The output goes to `dist\`, which git ignores: build the executables from a tagged release instead of
 committing them.
 
-### Publishing a release
+### CI/CD (GitHub Actions)
 
-After a release is tagged, pushed and built, publish it on GitHub with its CHANGELOG notes and both
-builds (`NotionNotesReader.exe` and `NotionNotesReader-Qt-<version>.zip`) attached:
+- **CI** (`.github/workflows/ci.yml`): every push to `main`, `develop`, `feature/*`, `release/*` or
+  `hotfix/*`, and every pull request into `main` or `develop`, runs the test suite on Windows.
+- **Release** (`.github/workflows/release.yml`): pushing a version tag (`vX.Y.Z`, on `main` after the
+  release branch is merged) checks the tag matches `__version__`, runs the tests, builds both editions
+  and publishes the GitHub release with the version's CHANGELOG notes and both builds attached. To
+  redo a release, run the workflow by hand (*Actions → Release → Run workflow*) with its tag.
+
+### Publishing a release by hand
+
+The Release workflow does this for you. To publish from your own computer instead, after a release is
+tagged, pushed and built, publish it on GitHub with its CHANGELOG notes and both builds
+(`NotionNotesReader.exe` and `NotionNotesReader-Qt-<version>.zip`) attached:
 
 ```bat
 .venv\Scripts\python tools\publish_release.py --dry-run   & rem check the notes and files

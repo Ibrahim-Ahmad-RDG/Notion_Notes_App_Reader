@@ -640,3 +640,45 @@ def test_about_dialog(app):
     d._open_guide(lambda: opened.append(1))
     assert opened == [1]
     d.deleteLater()
+
+
+def test_update_notification_and_check(app, monkeypatch):
+    """Help → Check for updates and the "new version" bar (the release is faked: nothing contacts GitHub)."""
+    from PyQt6.QtWidgets import QMessageBox
+    from notion_feed_reader import __version__, auth
+    from notion_feed_reader.preferences import Preferences
+    from notion_feed_reader.ui import updates_ui
+    from notion_feed_reader.ui.main_window import MainWindow
+    from tests.test_updates import _fake_new_version
+
+    monkeypatch.setattr(auth, "save", lambda c: True)
+    monkeypatch.setattr(auth, "load", lambda: None)
+    monkeypatch.setattr(auth, "clear", lambda: None)
+    w = MainWindow()
+    assert w.act_check_updates.text() == "Check for updates…" and not w.update_banner.isVisible()
+
+    # Up to date: a manual check says so.
+    _fake_new_version(monkeypatch, __version__)
+    said = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: said.append(a[2])))
+    w.updater.check(manual=True)
+    _wait(app, lambda: said)
+    assert "latest version" in said[0] and w.prefs.update_last_check
+
+    # A newer version found by the automatic check: the bar shows it (nothing is downloaded from source).
+    _fake_new_version(monkeypatch)
+    w.show()
+    w.prefs = Preferences(update_check="startup")
+    w.updater.auto_check()
+    _wait(app, lambda: w.update_banner.isVisible())
+    assert "9.0.0" in w.update_banner.text.text() and w.update_banner.action.text() == "Download"
+
+    # Skipped: the automatic check stays quiet about that version.
+    w.update_banner.hide()
+    monkeypatch.setattr(updates_ui.UpdateDialog, "exec", lambda self: self._done(self.SKIP))
+    w.updater.show_release()
+    assert w.prefs.update_skipped == "9.0.0"
+    w.updater.auto_check()
+    _wait(app, lambda: not w.updater.checking)
+    assert not w.update_banner.isVisible()
+    w.close()

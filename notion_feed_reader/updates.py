@@ -168,12 +168,15 @@ def check(skipped_version: str = "", current: str = __version__, get: Callable =
 
 
 # ------------------------------------------------------------------ download
-def asset_name(edition: str, version: str) -> str:
+def asset_name(edition: str, version: str, platform: str = sys.platform) -> str:
+    """The release file for an edition on this system (see tools/build_exe.py)."""
+    if platform == "darwin":
+        return f"NotionNotesReader{'-Qt' if edition == 'qt' else ''}-macOS-{version}.zip"
     return "NotionNotesReader.exe" if edition == "tk" else f"NotionNotesReader-Qt-{version}.zip"
 
 
-def asset_for(release: Release, edition: str) -> Optional[Asset]:
-    name = asset_name(edition, release.version)
+def asset_for(release: Release, edition: str, platform: str = sys.platform) -> Optional[Asset]:
+    name = asset_name(edition, release.version, platform)
     return next((a for a in release.assets if a.name == name), None)
 
 

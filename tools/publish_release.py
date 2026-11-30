@@ -31,13 +31,19 @@ def release_notes(version: str, changelog: str) -> str:
     raise SystemExit(f"CHANGELOG.md has no section for {version}")
 
 
-def builds(version: str, dist: Path) -> list[Path]:
-    """The files to attach: the Tkinter .exe and the zipped PyQt6 build of this version."""
-    wanted = [dist / "NotionNotesReader.exe", dist / f"NotionNotesReader-Qt-{version}.zip"]
-    missing = [p.name for p in wanted if not p.is_file()]
+WINDOWS_BUILDS = ("NotionNotesReader.exe", "NotionNotesReader-Qt-{v}.zip")
+MAC_BUILDS = ("NotionNotesReader-macOS-{v}.zip", "NotionNotesReader-Qt-macOS-{v}.zip")
+
+
+def builds(version: str, dist: Path, require_mac: bool = False) -> list[Path]:
+    """The files to attach: the Windows builds (always) and the macOS builds (when built, or required)."""
+    windows = [dist / n.format(v=version) for n in WINDOWS_BUILDS]
+    mac = [dist / n.format(v=version) for n in MAC_BUILDS]
+    required = windows + (mac if require_mac else [])
+    missing = [p.name for p in required if not p.is_file()]
     if missing:
-        raise SystemExit(f"Not in dist/: {', '.join(missing)}. Build first: python tools/build_exe.py")
-    return wanted
+        raise SystemExit(f"Not in {dist}: {', '.join(missing)}. Build first: python tools/build_exe.py")
+    return windows + [p for p in mac if p.is_file()]
 
 
 def main() -> None:
@@ -46,10 +52,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--version", default=__version__)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--dist", type=Path, default=ROOT / "dist", help="where the builds are (default dist/)")
+    ap.add_argument("--require-mac", action="store_true", help="fail unless the macOS builds are there too")
     args = ap.parse_args()
     tag = f"v{args.version}"
     notes = release_notes(args.version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
-    files = builds(args.version, ROOT / "dist")
+    files = builds(args.version, args.dist, args.require_mac)
     if args.dry_run:
         print(f"Release {tag}\n\n{notes}\nAttach: " + ", ".join(p.name for p in files))
         return
