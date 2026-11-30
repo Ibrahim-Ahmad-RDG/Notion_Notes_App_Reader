@@ -1,0 +1,59 @@
+# Tests on every push and pull request, on Windows and macOS (both editions).
+name: CI
+
+on:
+  push:
+    branches: [main, develop, "feature/**", "release/**", "hotfix/**"]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # macOS is informational for now: the PyQt6 smoke tests crash inside Qt on the hosted Mac runners and a
+    # few Tkinter tests behave differently on macOS. Windows must pass.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      # The Tkinter app tests run in a process of their own: Tk and Qt in one process clash (on macOS
+      # both want the main event loop; on Windows they share the thread's message queue).
+      - name: Run tests (PyQt6 and shared code)
+        shell: bash
+        run: >-
+          python -X faulthandler -u -m pytest -v -p no:cacheprovider tests
+          --ignore=tests/test_tk_smoke.py --ignore=tests/test_tk_rich_editor.py
+          --deselect tests/test_updates.py::test_tk_update_notification_and_check
+
+      - name: Run tests (Tkinter)
+        if: success() || failure()
+        shell: bash
+        run: python -X faulthandler -u -m pytest -v -p no:cacheprovider tests/test_tk_smoke.py tests/test_tk_rich_editor.py tests/test_updates.py::test_tk_update_notification_and_check
